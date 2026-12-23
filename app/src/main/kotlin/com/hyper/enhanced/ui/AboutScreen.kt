@@ -3,7 +3,7 @@
  * (https://github.com/ReChronoRain/HyperCeiler):
  *   - about_settings.xml (fixed Hero behind scrolling cards)
  *   - AboutAnimationController.java (continuous scroll-linked scale & alpha)
- *   - app_device_info_item2.xml & prefs_about_use.xml typography/grouping
+ *   - prefs_about_use.xml typography/grouping
  * Credits and acknowledgements list belong solely to HyperEnhanced dependencies.
  */
 package com.hyper.enhanced.ui
@@ -11,12 +11,12 @@ package com.hyper.enhanced.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.R
-import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -126,8 +125,6 @@ private val OPEN_SOURCE_REFERENCES = listOf(
 
 @Composable
 fun AboutScreen(
-    env: EnvironmentStatus?,
-    lsposedFramework: String,
     isActiveTab: Boolean,
     bottomNavPadding: Dp,
     onRefreshEnv: () -> Unit
@@ -147,19 +144,6 @@ fun AboutScreen(
 
     var showLicenseDialog by remember { mutableStateOf(false) }
 
-    // Exact HyperCeiler dimens (values/dimens.xml)
-    val heroAreaHeight = 389.dp
-    val actionBarPaddingPx = with(density) { heroAreaHeight.toPx() }.coerceAtLeast(1f)
-    val logoPaddingPx = with(density) { 190.dp.toPx() }.coerceAtLeast(1f)
-    val logoFadeRangePx = with(density) { 76.dp.toPx() }.coerceAtLeast(1f)
-
-    // Only flip boolean when aurora actually scrolls completely out of view (zero recomposition while scrolling)
-    val shouldAnimateAurora by remember {
-        derivedStateOf {
-            isActiveTab && scrollState.value < actionBarPaddingPx * 0.98f
-        }
-    }
-
     val titleGradient = remember(isDark) {
         if (isDark) {
             listOf(Color(0xFF7FA8FF), Color(0xFF9C8CFF), Color(0xFFD596F2))
@@ -169,26 +153,24 @@ fun AboutScreen(
     }
     val heroSubtitleColor = if (isDark) Color(0xFFB7C0DA) else Color(0xFF475470)
 
-    val deviceModel = remember { "${Build.MANUFACTURER} ${Build.MODEL}" }
-    val androidLabel = if (env != null) "${env.androidVersion} (API ${env.sdkInt})" else "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-    val osLabel = env?.hyperOsVersion?.takeIf { it.isNotBlank() } ?: "HyperOS"
-    val runtimeStatus = when {
-        env?.kernelSuRootGranted == true && env.lsposedActive ->
-            "KernelSU 已授权 · ${lsposedFramework.ifBlank { "LSPosed API 102" }}"
-        env?.kernelSuRootGranted == true ->
-            "KernelSU 已授权 · LSPosed 未激活"
-        env != null ->
-            "基础模式（未获取 Root）"
-        else ->
-            "检测中..."
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(baseBg)
     ) {
-        // Layer 0: Fullscreen HyperCeiler BgEffect dynamic shader (continuous alpha 1 -> 0 over 0..389dp)
+        // Dynamic 55% aurora hero matching HyperOS "My Device" & SuperLyric proportions
+        val heroAreaHeight = (maxHeight * 0.55f).coerceIn(420.dp, 560.dp)
+        val actionBarPaddingPx = with(density) { heroAreaHeight.toPx() }.coerceAtLeast(1f)
+        val logoPaddingPx = actionBarPaddingPx * 0.48f
+        val logoFadeRangePx = with(density) { 84.dp.toPx() }.coerceAtLeast(1f)
+
+        val shouldAnimateAurora by remember(isActiveTab, actionBarPaddingPx) {
+            derivedStateOf {
+                isActiveTab && scrollState.value < actionBarPaddingPx * 0.98f
+            }
+        }
+
+        // Layer 0: Fullscreen HyperCeiler BgEffect dynamic shader (fades smoothly 1 -> 0 over hero scroll)
         HyperAuroraBackground(
             baseBackground = baseBg,
             animate = shouldAnimateAurora,
@@ -201,7 +183,7 @@ fun AboutScreen(
                 }
         )
 
-        // Layer 1: Fixed hovering VersionCard Hero behind scrolling cards (AboutAnimationController formula)
+        // Layer 1: Fixed hovering Hero behind scrolling cards (AboutAnimationController formula)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -213,7 +195,6 @@ fun AboutScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // app_logo block: stays crisp until logoPaddingPx, then scales 1.0 -> 0.9 and fades out
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.graphicsLayer {
@@ -233,7 +214,7 @@ fun AboutScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(86.dp)
+                            .size(88.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .background(Color(0xFFCBEED7)),
                         contentAlignment = Alignment.Center
@@ -241,7 +222,7 @@ fun AboutScreen(
                         Image(
                             painter = painterResource(id = R.drawable.ic_launcher_foreground),
                             contentDescription = "HyperEnhanced 图标",
-                            modifier = Modifier.size(129.dp)
+                            modifier = Modifier.size(132.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(18.dp))
@@ -249,7 +230,7 @@ fun AboutScreen(
                         text = "HyperEnhanced",
                         style = TextStyle(
                             brush = Brush.linearGradient(colors = titleGradient),
-                            fontSize = 32.sp,
+                            fontSize = 33.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.2.sp
                         )
@@ -258,7 +239,6 @@ fun AboutScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // version_layout block: fades and scales first as user starts scrolling
                 Text(
                     text = "v$appVersion | Beta",
                     style = MiuixTheme.textStyles.body2,
@@ -275,7 +255,7 @@ fun AboutScreen(
             }
         }
 
-        // Layer 2: Continuous pixel-accurate scrolling content gliding over the fixed Hero
+        // Layer 2: Continuous pixel-accurate scrolling cards gliding cleanly over the fixed Hero
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -284,30 +264,8 @@ fun AboutScreen(
                 .padding(bottom = bottomNavPadding + 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Exact spacer matching HyperCeiler version_card_click_view (389dp)
             Spacer(modifier = Modifier.height(heroAreaHeight))
 
-            // DeviceInfoCard (replicates app_device_info_item2.xml hierarchy)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = deviceModel,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                    )
-                    DeviceInfoItem(title = deviceModel, summary = "设备型号")
-                    DeviceInfoItem(title = androidLabel, summary = "Android 版本")
-                    DeviceInfoItem(title = osLabel, summary = "系统版本")
-                    DeviceInfoItem(title = runtimeStatus, summary = "模块运行环境")
-                }
-            }
-
-            // Integrated modules group (prefs_about_use.xml format)
             SmallTitle(text = "整合模块")
             AboutCreditCard(
                 items = INTEGRATED_MODULES,
@@ -317,7 +275,6 @@ fun AboutScreen(
                 }
             )
 
-            // Open source references group (prefs_about_use.xml format)
             SmallTitle(text = "引用")
             AboutCreditCard(
                 items = OPEN_SOURCE_REFERENCES,
@@ -327,30 +284,19 @@ fun AboutScreen(
                 }
             )
 
-            // Other group (prefs_about.xml bottom section)
             SmallTitle(text = "其他")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Column {
-                    AboutPreferenceRow(
-                        title = "开源协议",
-                        summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
-                        onClick = {
-                            haptics.tap()
-                            showLicenseDialog = true
-                        }
-                    )
-                    AboutPreferenceRow(
-                        title = "重新检测运行环境",
-                        summary = "刷新 Root、LSPosed 与各宿主版本信息",
-                        onClick = {
-                            haptics.tap()
-                            onRefreshEnv()
-                        }
-                    )
-                }
+                AboutPreferenceRow(
+                    title = "开源协议",
+                    summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
+                    onClick = {
+                        haptics.tap()
+                        showLicenseDialog = true
+                    }
+                )
             }
 
             Text(
@@ -454,26 +400,6 @@ fun AboutScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun DeviceInfoItem(
-    title: String,
-    summary: String
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Normal,
-            color = MiuixTheme.colorScheme.onSurface
-        )
-        Text(
-            text = summary,
-            fontSize = 11.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
     }
 }
 

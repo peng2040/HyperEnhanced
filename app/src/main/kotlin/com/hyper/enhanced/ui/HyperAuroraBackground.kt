@@ -113,7 +113,7 @@ private object HyperBgEffectPresets {
     val PHONE_DARK = BgEffectPreset(
         uTranslateY = 0.0f,
         uPoints = floatArrayOf(0.8f, 0.2f, 1.0f, 0.8f, 0.9f, 1.0f, 0.2f, 0.9f, 1.0f, 0.2f, 0.2f, 1.0f),
-        uAlphaMulti = 1.0f,
+        uAlphaMulti = 1.25f,
         uNoiseScale = 1.5f,
         uPointOffset = 0.4f,
         uPointRadiusMulti = 1.0f,
@@ -325,23 +325,19 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
         val s = shader ?: return
         val fw = w.toFloat()
         val fh = h.toFloat()
-        val heroH = if (configuredHeroPx > 0f) configuredHeroPx.coerceAtMost(fh) else fh * 0.45f
-        val normH = heroH / fh
-        // Center square-like aurora field across the top hero region (matching HyperCeiler calcAnimationBound)
-        if (fw <= heroH) {
-            uBound[0] = 0.0f
-            uBound[1] = 1.0f - normH
-            uBound[2] = 1.0f
-            uBound[3] = normH
-        } else {
-            uBound[0] = ((fw - heroH) * 0.5f) / fw
-            uBound[1] = 1.0f - normH
-            uBound[2] = heroH / fw
-            uBound[3] = normH
-        }
+        val heroH = if (configuredHeroPx > 0f) configuredHeroPx.coerceAtMost(fh) else fh * 0.55f
+        val auroraCoverage = (heroH * 1.24f / fh).coerceIn(0.62f, 0.80f)
+        // Spread the aurora field across the full width and ~68% height so it softly frames the first card
+        uBound[0] = 0.0f
+        uBound[1] = 1.0f - auroraCoverage
+        uBound[2] = 1.0f
+        uBound[3] = auroraCoverage
         s.setFloatUniform("uResolution", fw, fh)
         s.setFloatUniform("uBound", uBound)
-        s.setFloatUniform("uFadeBottom", (heroH * 1.18f / fh).coerceIn(0.45f, 0.98f))
+        val fadeStart = (auroraCoverage * 0.72f).coerceIn(0.45f, 0.62f)
+        val fadeEnd = (auroraCoverage * 1.22f).coerceIn(0.78f, 0.96f)
+        s.setFloatUniform("uFadeStart", fadeStart)
+        s.setFloatUniform("uFadeEnd", fadeEnd)
     }
 
     private fun updateMaterials(signedDt: Float, absDt: Float) {
@@ -435,7 +431,8 @@ private const val BG_FRAG_AGSL = """
     uniform float uLightOffset;
     uniform float uAlphaOffset;
     uniform vec3 uBaseColor;
-    uniform float uFadeBottom;
+    uniform float uFadeStart;
+    uniform float uFadeEnd;
 
     vec3 rgb2hsv(vec3 c) {
         vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -511,7 +508,7 @@ private const val BG_FRAG_AGSL = """
         composited += (4.0 / 255.0) * gradientNoise(fragCoord.xy) - (2.0 / 255.0);
 
         // Smooth fade downward into host background color
-        float fade = smoothstep(uFadeBottom * 0.42, uFadeBottom, screenUv.y);
+        float fade = smoothstep(uFadeStart, uFadeEnd, screenUv.y);
         vec3 finalRgb = mix(clamp(composited, 0.0, 1.0), uBaseColor, fade);
         return vec4(finalRgb, 1.0);
     }

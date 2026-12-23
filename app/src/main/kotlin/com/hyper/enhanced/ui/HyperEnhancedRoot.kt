@@ -266,8 +266,6 @@ fun HyperEnhancedRoot(
                                     }
                                 )
                                 else -> AboutScreen(
-                                    env = env,
-                                    lsposedFramework = lsposedFramework,
                                     isActiveTab = pagerState.currentPage == 2 && !pagerState.isScrollInProgress,
                                     bottomNavPadding = bottomNavPadding,
                                     onRefreshEnv = {
