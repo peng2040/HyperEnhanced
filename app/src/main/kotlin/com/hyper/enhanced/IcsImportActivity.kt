@@ -268,18 +268,23 @@ class IcsImportActivity : ComponentActivity() {
                                 }
                             },
                             onSyncNow = {
-                                busyKey = "smart_alarm"
-                                scope.launch {
-                                    repo.saveSmartAlarmConfig(smartAlarmConfig)
-                                    val res = repo.syncSmartAlarms(forceManual = true)
-                                    smartAlarmConfig = res.config
-                                    smartAlarmPreview = res
-                                    sheetStatus = if (res.success) {
-                                        "已同步至小米时钟：${res.summaryMessage}"
-                                    } else {
-                                        res.errorMessage ?: "同步失败"
+                                ensurePermissionsThen(
+                                    needCalendar = false,
+                                    needNotifications = smartAlarmConfig.countdownEnabled
+                                ) {
+                                    busyKey = "smart_alarm"
+                                    scope.launch {
+                                        repo.saveSmartAlarmConfig(smartAlarmConfig)
+                                        val res = repo.syncSmartAlarms(forceManual = true)
+                                        smartAlarmConfig = res.config
+                                        smartAlarmPreview = res
+                                        sheetStatus = if (res.success) {
+                                            "已生效：${res.summaryMessage}"
+                                        } else {
+                                            res.errorMessage ?: "同步失败"
+                                        }
+                                        busyKey = null
                                     }
-                                    busyKey = null
                                 }
                             },
                             onDisableAll = {
@@ -289,7 +294,7 @@ class IcsImportActivity : ComponentActivity() {
                                     smartAlarmConfig = res.config
                                     smartAlarmPreview = res
                                     sheetStatus = if (res.success) {
-                                        "已关闭小米时钟中的全部课表闹钟"
+                                        "已关闭全部课表闹钟与实时上课倒计时"
                                     } else {
                                         res.errorMessage ?: "关闭失败"
                                     }

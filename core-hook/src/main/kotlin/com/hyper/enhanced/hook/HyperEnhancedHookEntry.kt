@@ -50,8 +50,72 @@ class HyperEnhancedHookEntry : XposedModule() {
         when (param.packageName) {
             PKG_XIAOAI -> installXiaoAiHooks(param.classLoader)
             PKG_CALENDAR -> installCalendarHooks(param.classLoader)
+            PKG_DESKCLOCK -> installDeskClockHooks(param.classLoader)
         }
     }
+
+    // region Xiaomi DeskClock Settings Hooks
+
+    private fun installDeskClockHooks(classLoader: ClassLoader) {
+        logInfo("Installing HyperEnhanced hooks in $PKG_DESKCLOCK")
+        val targetActivities = listOf(
+            DESKCLOCK_SETTINGS_ACTIVITY,
+            DESKCLOCK_ALARM_SETTINGS_ACTIVITY
+        )
+        for (actName in targetActivities) {
+            runCatching {
+                val actClass = classLoader.loadClass(actName)
+                val onCreateMethod = actClass.getDeclaredMethod("onCreate", android.os.Bundle::class.java)
+                hook(onCreateMethod).intercept { chain ->
+                    val result = chain.proceed()
+                    val activity = chain.thisObject as? Activity
+                    if (activity != null) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            runCatching {
+                                injectIntoDeskClockSettingsActivity(classLoader, activity)
+                            }.onFailure { t ->
+                                logError("DeskClock settings injection failed ($actName): ${t.message}", t)
+                            }
+                        }, 350L)
+                    }
+                    result
+                }
+                logInfo("Hooked $actName.onCreate")
+            }.onFailure { t ->
+                logError("Failed to hook $actName.onCreate: ${t.message}", t)
+            }
+        }
+    }
+
+    private fun injectIntoDeskClockSettingsActivity(classLoader: ClassLoader, activity: Activity) {
+        val config = loadHostConfig(PKG_DESKCLOCK)
+        if (!config.optBoolean("deskClockInjectAlarmControl", true)) return
+        injectNativePreferenceCategory(
+            classLoader = classLoader,
+            activity = activity,
+            categoryKey = "he_deskclock_category",
+            categoryTitle = "HyperEnhanced 增强",
+            items = listOf(
+                NativePrefItem(
+                    key = "he_deskclock_class_alarm",
+                    title = "课表闹钟与上课倒计时",
+                    summary = "一键管理或关闭早课/午休起床闹钟与全课程实时倒计时",
+                    bridgeMode = BRIDGE_MODE_CLASS_ALARM_CONTROL,
+                    order = 1
+                )
+            )
+        )
+    }
+
+    private data class NativePrefItem(
+        val key: String,
+        val title: String,
+        val summary: String,
+        val bridgeMode: String,
+        val order: Int
+    )
+
+    // endregion
 
     // region Xiaomi Calendar Settings Hooks
 
@@ -85,8 +149,58 @@ class HyperEnhancedHookEntry : XposedModule() {
         val injectImport = config.optBoolean("calendarInjectIcsImport", true)
         val injectPresets = config.optBoolean("calendarInjectPresets", true)
         val injectExport = config.optBoolean("calendarInjectExport", true)
-        if (!injectImport && !injectPresets && !injectExport) return
+        val items = buildList {
+            if (injectImport) {
+                add(
+                    NativePrefItem(
+                        key = "he_calendar_import_ics",
+                        title = ".ics 文件导入",
+                        summary = "选择本地 .ics 文件并导入为独立合订集",
+                        bridgeMode = BRIDGE_MODE_CALENDAR_IMPORT,
+                        order = 1
+                    )
+                )
+            }
+            if (injectPresets) {
+                add(
+                    NativePrefItem(
+                        key = "he_calendar_presets",
+                        title = "预设与合订集管理",
+                        summary = "课程表、历史上的今天、节假日、农历与在线订阅导入或整组删除",
+                        bridgeMode = BRIDGE_MODE_CALENDAR_PRESETS,
+                        order = 2
+                    )
+                )
+            }
+            if (injectExport) {
+                add(
+                    NativePrefItem(
+                        key = "he_calendar_export_ics",
+                        title = "导出日历为 .ics",
+                        summary = "将任意日历或合订集导出为标准 .ics 文件",
+                        bridgeMode = BRIDGE_MODE_CALENDAR_EXPORT,
+                        order = 3
+                    )
+                )
+            }
+        }
+        if (items.isEmpty()) return
+        injectNativePreferenceCategory(
+            classLoader = classLoader,
+            activity = activity,
+            categoryKey = "he_calendar_category",
+            categoryTitle = "HyperEnhanced 增强",
+            items = items
+        )
+    }
 
+    private fun injectNativePreferenceCategory(
+        classLoader: ClassLoader,
+        activity: Activity,
+        categoryKey: String,
+        categoryTitle: String,
+        items: List<NativePrefItem>
+    ) {
         val prefClass = classLoader.loadClass("androidx.preference.Preference")
         val prefGroupClass = classLoader.loadClass("androidx.preference.PreferenceGroup")
         val prefScreenClass = classLoader.loadClass("androidx.preference.PreferenceScreen")
@@ -111,7 +225,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
         if (findPrefMethod != null) {
             findPrefMethod.isAccessible = true
-            if (findPrefMethod.invoke(screen, "he_calendar_category") != null) return
+            if (findPrefMethod.invoke(screen, categoryKey) != null) return
         }
 
         val prefContext = findContextOnPreference(screen, prefClass) ?: activity
@@ -209,17 +323,17 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
 
         val category = instantiatePreference(prefCategoryClass, prefContext) ?: return
-        setKeyMethod?.invoke(category, "he_calendar_category")
-        setTitleMethod?.invoke(category, "HyperEnhanced 增强")
+        setKeyMethod?.invoke(category, categoryKey)
+        setTitleMethod?.invoke(category, categoryTitle)
         setOrderMethod?.invoke(category, 0)
         addPrefMethod.invoke(screen, category)
 
-        fun createNativePref(key: String, title: String, summary: String, mode: String, order: Int): Any? {
-            val pref = instantiatePreference(itemPrefClass, prefContext) ?: return null
-            setKeyMethod?.invoke(pref, key)
-            setTitleMethod?.invoke(pref, title)
-            setSummaryMethod?.invoke(pref, summary)
-            setOrderMethod?.invoke(pref, order)
+        for (item in items) {
+            val pref = instantiatePreference(itemPrefClass, prefContext) ?: continue
+            setKeyMethod?.invoke(pref, item.key)
+            setTitleMethod?.invoke(pref, item.title)
+            setSummaryMethod?.invoke(pref, item.summary)
+            setOrderMethod?.invoke(pref, item.order)
             if (onClickInterface != null && setOnClickMethod != null) {
                 val clickMethodName = onClickInterface.declaredMethods[0].name
                 val listener = Proxy.newProxyInstance(
@@ -227,7 +341,7 @@ class HyperEnhancedHookEntry : XposedModule() {
                     arrayOf(onClickInterface)
                 ) { _, method, _ ->
                     if (method.name == clickMethodName) {
-                        launchBridgeActivity(activity, mode)
+                        launchBridgeActivity(activity, item.bridgeMode)
                         true
                     } else {
                         false
@@ -235,37 +349,9 @@ class HyperEnhancedHookEntry : XposedModule() {
                 }
                 setOnClickMethod.invoke(pref, listener)
             }
-            return pref
+            addPrefMethod.invoke(category, pref)
         }
-
-        if (injectImport) {
-            createNativePref(
-                key = "he_calendar_import_ics",
-                title = ".ics 文件导入",
-                summary = "选择本地 .ics 文件并导入为独立合订集",
-                mode = BRIDGE_MODE_CALENDAR_IMPORT,
-                order = 1
-            )?.let { addPrefMethod.invoke(category, it) }
-        }
-        if (injectPresets) {
-            createNativePref(
-                key = "he_calendar_presets",
-                title = "预设与合订集管理",
-                summary = "课程表、历史上的今天、节假日、农历与在线订阅导入或整组删除",
-                mode = BRIDGE_MODE_CALENDAR_PRESETS,
-                order = 2
-            )?.let { addPrefMethod.invoke(category, it) }
-        }
-        if (injectExport) {
-            createNativePref(
-                key = "he_calendar_export_ics",
-                title = "导出日历为 .ics",
-                summary = "将任意日历或合订集导出为标准 .ics 文件",
-                mode = BRIDGE_MODE_CALENDAR_EXPORT,
-                order = 3
-            )?.let { addPrefMethod.invoke(category, it) }
-        }
-        logInfo("Injected HyperEnhanced preferences into $CALENDAR_SETTINGS_ACTIVITY successfully!")
+        logInfo("Injected HyperEnhanced preferences into ${activity.javaClass.name} successfully!")
     }
 
     private fun instantiatePreference(clazz: Class<*>, ctx: Context): Any? {
@@ -1067,8 +1153,13 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val HOOK_CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
         private const val CALENDAR_SETTINGS_ACTIVITY =
             "com.android.calendar.settings.CalendarActionbarSettingsActivity"
+        private const val DESKCLOCK_SETTINGS_ACTIVITY =
+            "com.android.deskclock.settings.SettingsActivity"
+        private const val DESKCLOCK_ALARM_SETTINGS_ACTIVITY =
+            "com.android.deskclock.settings.AlarmSettingsActivity"
         private const val PKG_XIAOAI = "com.miui.voiceassist"
         private const val PKG_CALENDAR = "com.android.calendar"
+        private const val PKG_DESKCLOCK = "com.android.deskclock"
         private const val SOURCE_NAME = "course-app-miui"
         private const val XIAOAI_INJECTED_COURSE_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"

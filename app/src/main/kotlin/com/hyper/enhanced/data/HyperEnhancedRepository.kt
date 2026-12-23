@@ -41,7 +41,8 @@ data class ModulePreferences(
     val calendarInjectPresets: Boolean = true,
     val calendarInjectExport: Boolean = true,
     val xiaoAiReviveAcademicImport: Boolean = true,
-    val xiaoAiTakeoverCourseReminder: Boolean = true
+    val xiaoAiTakeoverCourseReminder: Boolean = true,
+    val deskClockInjectAlarmControl: Boolean = true
 )
 
 data class CombinedImportReport(
@@ -71,7 +72,8 @@ class HyperEnhancedRepository(private val context: Context) {
             calendarInjectPresets = prefs.getBoolean("cal_inject_presets", true),
             calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
             xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true),
-            xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true)
+            xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true),
+            deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true)
         )
     }
 
@@ -87,6 +89,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("cal_inject_export", updated.calendarInjectExport)
             .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
             .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
+            .putBoolean("deskclock_inject_alarm_control", updated.deskClockInjectAlarmControl)
             .apply()
         reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
         ClassReminderScheduler.rescheduleNext(context)
@@ -100,6 +103,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("calendarInjectExport", updated.calendarInjectExport)
             .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
             .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
+            .put("deskClockInjectAlarmControl", updated.deskClockInjectAlarmControl)
             .toString()
         val r1 = RootShell.writeFileForPackage(
             targetPackage = HyperOsEnvironment.PKG_CALENDAR,
@@ -111,12 +115,18 @@ class HyperEnhancedRepository(private val context: Context) {
             targetPath = "/data/data/${HyperOsEnvironment.PKG_XIAOAI}/files/hyper_enhanced_hook_config.json",
             content = json
         )
-        return r1.isSuccess || r2.isSuccess
+        val r3 = RootShell.writeFileForPackage(
+            targetPackage = HyperOsEnvironment.PKG_DESKCLOCK,
+            targetPath = "/data/data/${HyperOsEnvironment.PKG_DESKCLOCK}/files/hyper_enhanced_hook_config.json",
+            content = json
+        )
+        return r1.isSuccess || r2.isSuccess || r3.isSuccess
     }
 
     suspend fun restartHostPackage(packageName: String): Boolean {
         if (!RootShell.isRootGranted()) return false
-        return RootShell.restartPackage(packageName).isSuccess
+        // Force-stop host scope cleanly without hijacking foreground focus away from HyperEnhanced
+        return RootShell.forceStopPackage(packageName).isSuccess
     }
 
     fun loadReminderConfig(): ReminderConfig = reminderStore.load()

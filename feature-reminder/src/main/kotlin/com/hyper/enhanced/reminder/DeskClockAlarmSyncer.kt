@@ -22,6 +22,7 @@ data class SmartAlarmSyncResult(
     val sourceLabel: String,
     val tableName: String,
     val plan: SmartAlarmPlan,
+    val countdown: CountdownEvaluation,
     val config: SmartClassAlarmConfig,
     val summaryMessage: String,
     val errorMessage: String? = null
@@ -46,12 +47,14 @@ object DeskClockAlarmSyncer {
         val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))
         val source = XiaoAiActiveCourseLoader.loadCoursesForDates(store, dates, zoneId)
         val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
-        val summary = buildSummary(plan)
+        val countdown = ClassCountdownPlanner.evaluate(source.items, config, now)
+        val summary = buildSummary(plan, countdown)
         return SmartAlarmSyncResult(
             success = true,
             sourceLabel = source.sourceLabel,
             tableName = source.tableName,
             plan = plan,
+            countdown = countdown,
             config = config,
             summaryMessage = summary
         )
@@ -71,9 +74,13 @@ object DeskClockAlarmSyncer {
         if (forceManual) {
             config = config.copy(
                 morningSuppressedDate = "",
-                noonSuppressedDate = ""
+                noonSuppressedDate = "",
+                dismissedCountdownCourseId = ""
             )
         }
+
+        val countdown = ClassCountdownPlanner.evaluate(source.items, config, now)
+        applyCountdownState(context, countdown)
 
         if (!RootShell.isRootGranted()) {
             val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
@@ -82,8 +89,9 @@ object DeskClockAlarmSyncer {
                 sourceLabel = source.sourceLabel,
                 tableName = source.tableName,
                 plan = plan,
+                countdown = countdown,
                 config = config,
-                summaryMessage = buildSummary(plan),
+                summaryMessage = buildSummary(plan, countdown),
                 errorMessage = "未获取 KernelSU Root 权限，无法写入小米时钟闹钟"
             )
         }
@@ -122,7 +130,7 @@ object DeskClockAlarmSyncer {
         // Notify Xiaomi DeskClock AlarmInitReceiver to recalculate system next alert
         RootShell.sendBroadcastAsRoot(ACTION_MIUI_ALARM_CHANGED, HyperOsEnvironment.PKG_DESKCLOCK)
 
-        val summary = buildSummary(plan)
+        val summary = buildSummary(plan, countdown)
         val savedConfig = config.copy(
             lastSyncedMorningDate = if (plan.morning.shouldEnable) plan.morning.targetDate.toString() else "",
             lastSyncedMorningTime = if (plan.morning.shouldEnable) plan.morning.timeText else "",
@@ -140,10 +148,51 @@ object DeskClockAlarmSyncer {
             sourceLabel = source.sourceLabel,
             tableName = source.tableName,
             plan = plan,
+            countdown = countdown,
             config = savedConfig,
             summaryMessage = summary,
             errorMessage = combinedError
         )
+    }
+
+    suspend fun refreshCountdownOnly(
+        context: Context,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): CountdownEvaluation {
+        val store = ReminderStore(context)
+        val config = store.loadSmartAlarmConfig()
+        val now = ZonedDateTime.now(zoneId)
+        val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))
+        val source = XiaoAiActiveCourseLoader.loadCoursesForDates(store, dates, zoneId)
+        val eval = ClassCountdownPlanner.evaluate(source.items, config, now)
+        applyCountdownState(context, eval)
+        return eval
+    }
+
+    suspend fun dismissCountdownCourse(
+        context: Context,
+        courseId: String,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): CountdownEvaluation {
+        val store = ReminderStore(context)
+        val updated = store.loadSmartAlarmConfig().copy(dismissedCountdownCourseId = courseId)
+        store.saveSmartAlarmConfig(updated)
+        ClassCountdownNotifier.cancelCountdown(context)
+        return refreshCountdownOnly(context, zoneId)
+    }
+
+    private fun applyCountdownState(context: Context, eval: CountdownEvaluation) {
+        if (eval.shouldShow && eval.active != null) {
+            ClassCountdownNotifier.showCountdown(context, eval.active)
+        } else {
+            ClassCountdownNotifier.cancelCountdown(context)
+        }
+        val nextMs = eval.nextTriggerEpochMillis
+        if (nextMs != null) {
+            ClassReminderScheduler.scheduleNextCountdownCheck(context, nextMs)
+        } else {
+            ClassReminderScheduler.cancelCountdownCheck(context)
+        }
     }
 
     suspend fun disableAllManagedAlarms(
@@ -154,10 +203,14 @@ object DeskClockAlarmSyncer {
         val updated = store.loadSmartAlarmConfig().copy(
             morningEnabled = false,
             noonEnabled = false,
+            countdownEnabled = false,
             morningSuppressedDate = "",
-            noonSuppressedDate = ""
+            noonSuppressedDate = "",
+            dismissedCountdownCourseId = ""
         )
         store.saveSmartAlarmConfig(updated)
+        ClassCountdownNotifier.cancelCountdown(context)
+        ClassReminderScheduler.cancelCountdownCheck(context)
         return syncToDeskClock(context, forceManual = true, zoneId = zoneId)
     }
 
@@ -282,9 +335,14 @@ object DeskClockAlarmSyncer {
             .replace(":", "\\:")
     }
 
-    private fun buildSummary(plan: SmartAlarmPlan): String {
+    private fun buildSummary(plan: SmartAlarmPlan, countdown: CountdownEvaluation): String {
         val mPart = if (plan.morning.shouldEnable) "早课 ${plan.morning.timeText}" else "早课关闭"
         val nPart = if (plan.noon.shouldEnable) "午休 ${plan.noon.timeText}" else "午休关闭"
-        return "$mPart · $nPart"
+        val cPart = when {
+            countdown.shouldShow -> "倒计时进行中"
+            countdown.nextTriggerEpochMillis != null -> "倒计时待机"
+            else -> "倒计时关闭"
+        }
+        return "$mPart · $nPart · $cPart"
     }
 }

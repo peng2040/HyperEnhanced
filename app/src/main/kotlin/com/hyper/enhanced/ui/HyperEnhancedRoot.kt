@@ -15,8 +15,13 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +69,7 @@ import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon
@@ -80,6 +87,17 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
+data class FeedbackBannerMessage(
+    val text: String,
+    val isError: Boolean = false,
+    val id: Long = System.nanoTime()
+)
+
+private data class PendingRestartTarget(
+    val packageName: String,
+    val displayName: String
+)
+
 private data class HostAppEntry(
     val packageName: String,
     val displayName: String,
@@ -95,6 +113,8 @@ fun HyperEnhancedRoot(
     env: EnvironmentStatus?,
     lsposedFramework: String,
     prefs: ModulePreferences,
+    feedbackBanner: FeedbackBannerMessage? = null,
+    onDismissFeedback: () -> Unit = {},
     onRefreshEnv: () -> Unit,
     onGrantPermissionsRoot: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
@@ -105,17 +125,22 @@ fun HyperEnhancedRoot(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var pendingRestart by remember { mutableStateOf<PendingRestartTarget?>(null) }
 
     // Android predictive back / gesture navigation adaptation
-    BackHandler(enabled = activeHostPackage != null) {
+    BackHandler(enabled = pendingRestart != null) {
+        haptics.tap()
+        pendingRestart = null
+    }
+    BackHandler(enabled = pendingRestart == null && activeHostPackage != null) {
         haptics.tap()
         activeHostPackage = null
     }
-    BackHandler(enabled = activeHostPackage == null && selectedTab == 0 && searchQuery.isNotEmpty()) {
+    BackHandler(enabled = pendingRestart == null && activeHostPackage == null && selectedTab == 0 && searchQuery.isNotEmpty()) {
         haptics.tick()
         searchQuery = ""
     }
-    BackHandler(enabled = activeHostPackage == null && selectedTab != 0) {
+    BackHandler(enabled = pendingRestart == null && activeHostPackage == null && selectedTab != 0) {
         haptics.tick()
         selectedTab = 0
     }
@@ -134,43 +159,45 @@ fun HyperEnhancedRoot(
             prefs.calendarInjectPresets,
             prefs.calendarInjectExport,
             prefs.xiaoAiReviveAcademicImport,
-            prefs.xiaoAiTakeoverCourseReminder
+            prefs.xiaoAiTakeoverCourseReminder,
+            prefs.deskClockInjectAlarmControl
         ).count { it }
     }
 
     MiuixTheme(controller = themeController) {
-        AnimatedContent(
-            targetState = activeHostPackage,
-            transitionSpec = {
-                if (targetState != null) {
-                    (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
-                        .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeOut(tween(180)))
-                } else {
-                    (slideInHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeIn(tween(220)))
-                        .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
-                }
-            },
-            label = "hostDetailTransition"
-        ) { hostPkg ->
-            if (hostPkg != null) {
-                HostAppDetailScreen(
-                    packageName = hostPkg,
-                    env = env,
-                    prefs = prefs,
-                    onBack = {
-                        haptics.tap()
-                        activeHostPackage = null
-                    },
-                    onUpdatePrefs = { updated ->
-                        haptics.toggle(true)
-                        onUpdatePrefs(updated)
-                    },
-                    onRestartApp = { pkg, name ->
-                        haptics.confirm()
-                        onRestartHostApp(pkg, name)
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = activeHostPackage,
+                transitionSpec = {
+                    if (targetState != null) {
+                        (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
+                            .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeOut(tween(180)))
+                    } else {
+                        (slideInHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeIn(tween(220)))
+                            .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
                     }
-                )
-            } else {
+                },
+                label = "hostDetailTransition"
+            ) { hostPkg ->
+                if (hostPkg != null) {
+                    HostAppDetailScreen(
+                        packageName = hostPkg,
+                        env = env,
+                        prefs = prefs,
+                        onBack = {
+                            haptics.tap()
+                            activeHostPackage = null
+                        },
+                        onUpdatePrefs = { updated ->
+                            haptics.toggle(true)
+                            onUpdatePrefs(updated)
+                        },
+                        onRequestRestartApp = { pkg, name ->
+                            haptics.tap()
+                            pendingRestart = PendingRestartTarget(pkg, name)
+                        }
+                    )
+                } else {
                 val scrollBehavior = MiuixScrollBehavior()
                 val pageTitle = when (selectedTab) {
                     0 -> "HyperEnhanced"
@@ -315,6 +342,132 @@ fun HyperEnhancedRoot(
                     }
                 }
             }
+            }
+
+            // Always-visible MIUIX floating feedback pill (never dropped by background Toast limits)
+            AnimatedVisibility(
+                visible = feedbackBanner != null,
+                enter = slideInVertically(HyperMotion.SpatialSpring) { -it } + fadeIn(tween(180)),
+                exit = slideOutVertically(HyperMotion.SpatialSpring) { -it } + fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                val msg = feedbackBanner
+                if (msg != null) {
+                    val containerColor = if (msg.isError) {
+                        MiuixTheme.colorScheme.secondaryContainer
+                    } else {
+                        MiuixTheme.colorScheme.primaryContainer
+                    }
+                    val contentColor = if (msg.isError) {
+                        MiuixTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MiuixTheme.colorScheme.onPrimaryContainer
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(containerColor)
+                            .clickable(onClick = onDismissFeedback)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (msg.isError) LineArtIcons.InfoCircle else LineArtIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = msg.text,
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Secondary confirmation dialog for restarting a host scope
+            val restartTarget = pendingRestart
+            AnimatedVisibility(
+                visible = restartTarget != null,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (restartTarget != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    haptics.tap()
+                                    pendingRestart = null
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {}
+                                ),
+                            insideMargin = PaddingValues(20.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = "确认重启「${restartTarget.displayName}」？",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "将通过 KernelSU 强制停止 ${restartTarget.displayName}（${restartTarget.packageName}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    TextButton(
+                                        text = "取消",
+                                        onClick = {
+                                            haptics.tap()
+                                            pendingRestart = null
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        text = "确认重启",
+                                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                                        onClick = {
+                                            val target = restartTarget
+                                            pendingRestart = null
+                                            haptics.confirm()
+                                            onRestartHostApp(target.packageName, target.displayName)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -374,8 +527,9 @@ private fun HomeAppsTab(
         prefs.xiaoAiReviveAcademicImport,
         prefs.xiaoAiTakeoverCourseReminder
     ).count { it }
+    val clockActive = if (prefs.deskClockInjectAlarmControl) 1 else 0
 
-    val allApps = remember(env, calActive, xiaoAiActive) {
+    val allApps = remember(env, calActive, xiaoAiActive, clockActive) {
         listOf(
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_CALENDAR,
@@ -401,8 +555,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "18.28.0",
                 installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.deskClockInstalled ?: true,
-                keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时",
-                activeCountText = "智能闹钟已就绪"
+                keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
+                activeCountText = "$clockActive/1 项已启用"
             )
         )
     }
@@ -648,7 +802,7 @@ private fun HostAppDetailScreen(
     prefs: ModulePreferences,
     onBack: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onRestartApp: (String, String) -> Unit
+    onRequestRestartApp: (String, String) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val (title, verifiedVersion, installedVersion) = when (packageName) {
@@ -685,7 +839,7 @@ private fun HostAppDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { onRestartApp(packageName, title) }) {
+                    IconButton(onClick = { onRequestRestartApp(packageName, title) }) {
                         Icon(
                             imageVector = LineArtIcons.Refresh,
                             contentDescription = "重启$title",
@@ -791,24 +945,30 @@ private fun HostAppDetailScreen(
                     }
                 }
                 else -> {
-                    item { SmallTitle(text = "小米时钟联动状态") }
+                    item { SmallTitle(text = "设置页注入项") }
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "注入「课表闹钟与上课倒计时」总控",
+                                summary = "在小米时钟设置页注入防呆入口，随时查看或关闭早课/午休闹钟与实时上课倒计时",
+                                checked = prefs.deskClockInjectAlarmControl,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(deskClockInjectAlarmControl = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             insideMargin = PaddingValues(16.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "已就绪：课表智能起床闹钟联动",
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "• 可在小爱课程表设置页「课程提醒」中一键开启早课与午休智能闹钟（中午无课且 14:30 有课自动开启，无课自动关闭）\n• 下一阶段（M3）将补齐全课程实时上课倒计时，并在小米时钟设置页注入防呆总控关闭入口",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
+                            Text(
+                                text = "请在 LSPosed 管理器中勾选「时钟（com.android.deskclock）」作用域并重启时钟后生效。除本设置页外，也可在小米时钟闹钟列表、小爱课程表「课程提醒」以及实时倒计时通知中随时关闭。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
                         }
                     }
                 }
@@ -827,7 +987,7 @@ private fun HostAppDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .springPressClickable(scaleDown = 0.98f) {
-                                onRestartApp(packageName, title)
+                                onRequestRestartApp(packageName, title)
                             },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)

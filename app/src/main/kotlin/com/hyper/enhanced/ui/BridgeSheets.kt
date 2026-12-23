@@ -56,6 +56,7 @@ import com.hyper.enhanced.calendar.CalendarPresetsCatalog
 import com.hyper.enhanced.data.CombinedImportReport
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.CourseScheduleModel
+import com.hyper.enhanced.reminder.CountdownEvaluation
 import com.hyper.enhanced.reminder.PlannedSlotAlarm
 import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.reminder.SmartClassAlarmConfig
@@ -707,7 +708,7 @@ fun ClassAlarmControlBottomSheet(
     }
 
     NativePickerSheetFrame(
-        title = "课表起床闹钟",
+        title = "课表闹钟与上课倒计时",
         subtitle = subtitle,
         onDismiss = onDismiss
     ) {
@@ -724,9 +725,9 @@ fun ClassAlarmControlBottomSheet(
             }
         }
 
-        // Next alarm prediction card
+        // Next alarm & countdown prediction card
         if (preview != null) {
-            SmallTitle(text = "下一次闹钟预览")
+            SmallTitle(text = "当前联动预览")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(14.dp)
@@ -734,6 +735,7 @@ fun ClassAlarmControlBottomSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AlarmPreviewRow(title = "早课起床", slot = preview.plan.morning)
                     AlarmPreviewRow(title = "午休起床", slot = preview.plan.noon)
+                    CountdownPreviewRow(eval = preview.countdown)
                 }
             }
         }
@@ -790,12 +792,38 @@ fun ClassAlarmControlBottomSheet(
             }
         }
 
+        // All-class live countdown config
+        SmallTitle(text = "全课程实时上课倒计时")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "开启全课程实时倒计时",
+                summary = "覆盖全天每节课，采用系统原生实时倒计时胶囊/通知，开课后与无课日自动关闭",
+                checked = config.countdownEnabled,
+                onCheckedChange = {
+                    haptics.toggle(it)
+                    onConfigChange(config.copy(countdownEnabled = it))
+                }
+            )
+            if (config.countdownEnabled) {
+                LeadMinutesStepperRow(
+                    label = "课前开启倒计时",
+                    minutes = config.countdownLeadMinutes,
+                    min = 5,
+                    max = 120,
+                    onChange = { next ->
+                        haptics.tick()
+                        onConfigChange(config.copy(countdownLeadMinutes = next))
+                    }
+                )
+            }
+        }
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(14.dp)
         ) {
             Text(
-                text = "防呆说明：模块使用独立标识写入小米时钟，绝不改动你原有手动闹钟；在小米时钟手动关闭当天闹钟后将保持关闭，次日自动恢复滚动。全课程实时上课倒计时将在下一阶段补齐。",
+                text = "防呆设计：可在小米时钟闹钟列表、小米时钟设置页、小爱课程表「课程提醒」及倒计时通知的「关闭本次倒计时」四处随时关闭；绝不改动你原有的手动闹钟。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -815,7 +843,7 @@ fun ClassAlarmControlBottomSheet(
                 modifier = Modifier.weight(1f)
             )
             TextButton(
-                text = if (syncing) "同步中..." else "立即同步到小米时钟",
+                text = if (syncing) "同步中..." else "立即同步生效",
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 enabled = !syncing,
                 onClick = {
@@ -823,6 +851,56 @@ fun ClassAlarmControlBottomSheet(
                     onSyncNow()
                 },
                 modifier = Modifier.weight(1.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CountdownPreviewRow(
+    eval: CountdownEvaluation
+) {
+    val badgeText = when {
+        eval.shouldShow -> "进行中"
+        eval.nextTriggerEpochMillis != null -> "待机"
+        else -> "关闭"
+    }
+    val active = eval.shouldShow || eval.nextTriggerEpochMillis != null
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (active) MiuixTheme.colorScheme.primaryContainer
+                    else MiuixTheme.colorScheme.secondaryContainer
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = badgeText,
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Bold,
+                color = if (active) MiuixTheme.colorScheme.onPrimaryContainer
+                else MiuixTheme.colorScheme.onSecondaryContainer
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "实时上课倒计时",
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = eval.statusText,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
         }
     }

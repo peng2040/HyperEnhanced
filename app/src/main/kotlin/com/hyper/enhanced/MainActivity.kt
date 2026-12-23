@@ -20,7 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.root.EnvironmentStatus
+import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperEnhancedRoot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -42,16 +44,31 @@ class MainActivity : ComponentActivity() {
 
             var env by remember { mutableStateOf<EnvironmentStatus?>(null) }
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
+            var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
+
+            fun showFeedback(message: String, isError: Boolean = false) {
+                feedback = FeedbackBannerMessage(text = message, isError = isError)
+                runCatching {
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            LaunchedEffect(feedback?.id) {
+                val current = feedback ?: return@LaunchedEffect
+                delay(2600L)
+                if (feedback?.id == current.id) {
+                    feedback = null
+                }
+            }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { results ->
                 val granted = results.values.count { it }
-                Toast.makeText(
-                    this@MainActivity,
-                    "已授予 $granted/${results.size} 项系统权限",
-                    Toast.LENGTH_SHORT
-                ).show()
+                showFeedback(
+                    message = "已授予 $granted/${results.size} 项系统权限",
+                    isError = granted < results.size
+                )
             }
 
             fun requestMissingStandardPermissions() {
@@ -63,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 if (needed.isNotEmpty()) {
                     permissionLauncher.launch(needed.toTypedArray())
                 } else {
-                    Toast.makeText(this@MainActivity, "日历与通知权限已全部授予", Toast.LENGTH_SHORT).show()
+                    showFeedback("日历与通知权限已全部授予")
                 }
             }
 
@@ -76,21 +93,27 @@ class MainActivity : ComponentActivity() {
                 env = env,
                 lsposedFramework = lsposedFramework,
                 prefs = prefs,
+                feedbackBanner = feedback,
+                onDismissFeedback = { feedback = null },
                 onRefreshEnv = {
                     scope.launch {
-                        env = repo.probeEnvironment(lsposedActive)
-                        repo.syncHookConfigToHosts(prefs)
+                        val probed = repo.probeEnvironment(lsposedActive)
+                        env = probed
+                        val synced = repo.syncHookConfigToHosts(prefs)
+                        val summary = when {
+                            probed.kernelSuRootGranted && probed.lsposedActive ->
+                                if (synced) "环境已刷新 · KSU + LSPosed 已就绪，配置已同步" else "环境已刷新 · KSU + LSPosed 已就绪"
+                            probed.kernelSuRootGranted -> "环境已刷新 · KernelSU 已授权（等待 LSPosed 激活）"
+                            else -> "环境已刷新 · 当前为基础模式（未获取 Root）"
+                        }
+                        showFeedback(summary)
                     }
                 },
                 onGrantPermissionsRoot = {
                     scope.launch {
                         val ok = repo.grantAllPermissionsViaRoot()
                         if (ok) {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "已通过 KernelSU 补齐日历 / 通知 / 精准闹钟权限",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            showFeedback("已通过 KernelSU 补齐日历 / 通知 / 精准闹钟权限")
                         } else {
                             requestMissingStandardPermissions()
                         }
@@ -101,14 +124,22 @@ class MainActivity : ComponentActivity() {
                     prefs = updated
                     repo.savePreferences(updated)
                     scope.launch {
-                        repo.syncHookConfigToHosts(updated)
+                        val synced = repo.syncHookConfigToHosts(updated)
+                        if (synced) {
+                            showFeedback("设置已保存并同步到宿主，重启对应应用生效")
+                        } else {
+                            showFeedback("设置已保存（未获取 Root，宿主配置未同步）", isError = true)
+                        }
                     }
                 },
                 onRestartHostApp = { pkg, appName ->
                     scope.launch {
                         val ok = repo.restartHostPackage(pkg)
-                        val msg = if (ok) "已重启$appName，设置已生效" else "未获取 Root 权限，请手动重启$appName"
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        if (ok) {
+                            showFeedback("已停止「$appName」作用域进程，下次打开立即生效")
+                        } else {
+                            showFeedback("重启「$appName」失败：未获取 KernelSU Root 权限", isError = true)
+                        }
                     }
                 }
             )
