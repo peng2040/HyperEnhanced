@@ -3,6 +3,7 @@ package com.hyper.enhanced.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -57,8 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.ImportDedupMode
-import com.hyper.enhanced.reminder.ReminderConfig
-import com.hyper.enhanced.reminder.ReminderScheduleLogic
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.ui.icons.LineArtIcons
@@ -81,9 +79,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private data class HostAppEntry(
     val packageName: String,
@@ -100,29 +95,47 @@ fun HyperEnhancedRoot(
     env: EnvironmentStatus?,
     lsposedFramework: String,
     prefs: ModulePreferences,
-    reminderConfig: ReminderConfig,
     onRefreshEnv: () -> Unit,
     onGrantPermissionsRoot: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onRestartHostApp: (String, String) -> Unit,
-    onSendTestReminder: () -> Unit,
-    onClearReminders: () -> Unit
+    onRestartHostApp: (String, String) -> Unit
 ) {
     val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
     val haptics = rememberHyperHaptics()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    // Android predictive back / gesture navigation adaptation
+    BackHandler(enabled = activeHostPackage != null) {
+        haptics.tap()
+        activeHostPackage = null
+    }
+    BackHandler(enabled = activeHostPackage == null && selectedTab == 0 && searchQuery.isNotEmpty()) {
+        haptics.tick()
+        searchQuery = ""
+    }
+    BackHandler(enabled = activeHostPackage == null && selectedTab != 0) {
+        haptics.tick()
+        selectedTab = 0
+    }
 
     val navItems = remember {
         listOf(
             NavigationItem("主页", LineArtIcons.HomeModules),
-            NavigationItem("提醒", LineArtIcons.ScheduleBell),
-            NavigationItem("设置", LineArtIcons.SettingsSliders)
+            NavigationItem("设置", LineArtIcons.SettingsSliders),
+            NavigationItem("关于", LineArtIcons.InfoCircle)
         )
     }
 
-    val upcomingCount = remember(reminderConfig) {
-        ReminderScheduleLogic.upcomingItems(reminderConfig.items, System.currentTimeMillis(), limit = 99).size
+    val enabledFeatureCount = remember(prefs) {
+        listOf(
+            prefs.calendarInjectIcsImport,
+            prefs.calendarInjectPresets,
+            prefs.calendarInjectExport,
+            prefs.calendarHideLegacyLocalImport,
+            prefs.xiaoAiReviveAcademicImport
+        ).count { it }
     }
 
     MiuixTheme(controller = themeController) {
@@ -161,8 +174,8 @@ fun HyperEnhancedRoot(
                 val scrollBehavior = MiuixScrollBehavior()
                 val pageTitle = when (selectedTab) {
                     0 -> "HyperEnhanced"
-                    1 -> "课前提醒"
-                    else -> "设置"
+                    1 -> "设置"
+                    else -> "关于"
                 }
 
                 Scaffold(
@@ -187,19 +200,6 @@ fun HyperEnhancedRoot(
                                     }
                                     1 -> IconButton(
                                         onClick = {
-                                            haptics.confirm()
-                                            onSendTestReminder()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = LineArtIcons.ScheduleBell,
-                                            contentDescription = "发送测试提醒",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    else -> IconButton(
-                                        onClick = {
                                             haptics.tap()
                                             onGrantPermissionsRoot()
                                         }
@@ -207,6 +207,19 @@ fun HyperEnhancedRoot(
                                         Icon(
                                             imageVector = LineArtIcons.KeyPermission,
                                             contentDescription = "补齐权限",
+                                            tint = MiuixTheme.colorScheme.onBackground,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    else -> IconButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            onRefreshEnv()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = LineArtIcons.Refresh,
+                                            contentDescription = "重新检测环境",
                                             tint = MiuixTheme.colorScheme.onBackground,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -224,7 +237,7 @@ fun HyperEnhancedRoot(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
                         ) {
                             navItems.forEachIndexed { index, item ->
-                                val badgeCount = if (index == 1 && upcomingCount > 0) upcomingCount else 0
+                                val badgeCount = if (index == 0 && enabledFeatureCount > 0) enabledFeatureCount else 0
                                 FloatingCapsuleNavItem(
                                     selected = selectedTab == index,
                                     icon = item.icon,
@@ -263,6 +276,8 @@ fun HyperEnhancedRoot(
                                 env = env,
                                 lsposedFramework = lsposedFramework,
                                 prefs = prefs,
+                                searchQuery = searchQuery,
+                                onSearchQueryChange = { searchQuery = it },
                                 contentPadding = contentPadding,
                                 scrollBehavior = scrollBehavior,
                                 onRefreshEnv = {
@@ -274,37 +289,14 @@ fun HyperEnhancedRoot(
                                     activeHostPackage = pkg
                                 }
                             )
-                            1 -> ReminderTab(
-                                prefs = prefs,
-                                reminderConfig = reminderConfig,
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior,
-                                onUpdatePrefs = { updated ->
-                                    if (updated.enableModuleReminder != prefs.enableModuleReminder) {
-                                        haptics.toggle(updated.enableModuleReminder)
-                                    }
-                                    onUpdatePrefs(updated)
-                                },
-                                onSendTestReminder = {
-                                    haptics.confirm()
-                                    onSendTestReminder()
-                                },
-                                onClearReminders = {
-                                    haptics.reject()
-                                    onClearReminders()
-                                }
-                            )
-                            else -> SettingsTab(
+                            1 -> SettingsTab(
                                 prefs = prefs,
                                 env = env,
-                                lsposedFramework = lsposedFramework,
                                 contentPadding = contentPadding,
                                 scrollBehavior = scrollBehavior,
                                 onUpdatePrefs = { updated ->
                                     if (updated.dedupMode != prefs.dedupMode) {
                                         haptics.toggle(updated.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE)
-                                    } else if (updated.leadMinutes != prefs.leadMinutes) {
-                                        haptics.tick()
                                     }
                                     onUpdatePrefs(updated)
                                 },
@@ -312,6 +304,12 @@ fun HyperEnhancedRoot(
                                     haptics.tap()
                                     onGrantPermissionsRoot()
                                 }
+                            )
+                            else -> AboutTab(
+                                env = env,
+                                lsposedFramework = lsposedFramework,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior
                             )
                         }
                     }
@@ -326,6 +324,8 @@ private fun HomeAppsTab(
     env: EnvironmentStatus?,
     lsposedFramework: String,
     prefs: ModulePreferences,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onRefreshEnv: () -> Unit,
@@ -334,7 +334,6 @@ private fun HomeAppsTab(
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
     val fullyActive = rootGranted && lsposedActive
-    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val heroContainer by animateColorAsState(
         targetValue = if (fullyActive || rootGranted) {
@@ -369,7 +368,8 @@ private fun HomeAppsTab(
     val calActive = listOf(
         prefs.calendarInjectIcsImport,
         prefs.calendarInjectPresets,
-        prefs.calendarInjectExport
+        prefs.calendarInjectExport,
+        prefs.calendarHideLegacyLocalImport
     ).count { it }
     val xiaoAiActive = if (prefs.xiaoAiReviveAcademicImport) 1 else 0
 
@@ -381,8 +381,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "18.0.1.36",
                 installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.calendarInstalled ?: true,
-                keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
-                activeCountText = "$calActive/3 项已启用"
+                keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日 本地导入",
+                activeCountText = "$calActive/4 项已启用"
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_XIAOAI,
@@ -390,7 +390,7 @@ private fun HomeAppsTab(
                 verifiedVersion = "HyperOS 4",
                 installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.xiaoAiInstalled ?: true,
-                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 voiceassist ics",
+                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 voiceassist ics 闹钟 倒计时",
                 activeCountText = "$xiaoAiActive/1 项已启用"
             ),
             HostAppEntry(
@@ -399,8 +399,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "18.28.0",
                 installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.deskClockInstalled ?: true,
-                keywords = "时钟 闹钟 deskclock 早八 课表联动",
-                activeCountText = "Phase 2B 规划中"
+                keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时",
+                activeCountText = "M2 / M3 规划中"
             )
         )
     }
@@ -485,7 +485,7 @@ private fun HomeAppsTab(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "导入入口已集成至对应系统应用设置页 · 点击下方应用管理增强项",
+                        text = "各项增强已集成至对应系统应用设置页 · 点击下方应用管理开关",
                         style = MiuixTheme.textStyles.footnote1,
                         color = heroSubContent
                     )
@@ -520,7 +520,7 @@ private fun HomeAppsTab(
                     }
                     BasicTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = onSearchQueryChange,
                         singleLine = true,
                         textStyle = MiuixTheme.textStyles.body2.copy(
                             color = MiuixTheme.colorScheme.onSurface
@@ -714,7 +714,7 @@ private fun HostAppDetailScreen(
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SwitchPreference(
                                 title = "注入「.ics 文件导入」",
-                                summary = "在小米日历设置页直接选择 .ics 文件并导入为独立合订集",
+                                summary = "在小米日历设置页使用原生 Picker 选择 .ics 文件并导入为独立合订集",
                                 checked = prefs.calendarInjectIcsImport,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(calendarInjectIcsImport = it))
@@ -736,6 +736,14 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(calendarInjectExport = it))
                                 }
                             )
+                            SwitchPreference(
+                                title = "隐藏宿主原「本地导入」入口",
+                                summary = "屏蔽「日程账号管理 → 导入账号」中需要所有文件权限的旧本地导入项",
+                                checked = prefs.calendarHideLegacyLocalImport,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(calendarHideLegacyLocalImport = it))
+                                }
+                            )
                         }
                     }
                     item { SmallTitle(text = "说明") }
@@ -745,7 +753,7 @@ private fun HostAppDetailScreen(
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
-                                text = "每个导入的课表、预设或在线订阅均会创建为独立本地子日历，可在小米日历原生日历列表中单独开关显隐与配色，并在「预设与合订集管理」中一键彻底删除，不会影响原有个人日程。",
+                                text = "零存储权限，全程走系统 SAF Picker 选择文件。每个导入的课表、预设或在线订阅均为独立本地子日历，可在小米日历原生日历列表中单独开关显隐与配色，并在「预设与合订集管理」中一键彻底删除。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
@@ -781,7 +789,7 @@ private fun HostAppDetailScreen(
                     }
                 }
                 else -> {
-                    item { SmallTitle(text = "Phase 2B 规划项") }
+                    item { SmallTitle(text = "M2 / M3 规划项") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -789,12 +797,12 @@ private fun HostAppDetailScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "即将推出的小米时钟增强",
+                                    text = "即将推出的小米时钟联动增强",
                                     style = MiuixTheme.textStyles.body1,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "• 课表联动智能早起闹钟：根据当日第一节课动态同步早起闹钟，无早八自动推迟或跳过\n• 时钟痛点补全：仅跳过下一次闹钟、解除贪睡时长限制与防误触关闭",
+                                    text = "• 课表早课起床闹钟 + 午休智能闹钟（中午无课且 14:30 有课自动开启，无课自动关闭）\n• 全课程实时上课倒计时与时钟设置页防呆总控关闭入口",
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
@@ -858,6 +866,145 @@ private fun HostAppDetailScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(
+    prefs: ModulePreferences,
+    env: EnvironmentStatus?,
+    contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    onUpdatePrefs: (ModulePreferences) -> Unit,
+    onGrantPermissionsRoot: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { SmallTitle(text = "导入默认行为") }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = "同名合订集覆盖更新",
+                    summary = "关闭后将保留旧日程并以追加模式写入",
+                    checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
+                    onCheckedChange = { checked ->
+                        onUpdatePrefs(
+                            prefs.copy(
+                                dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
+                                else ImportDedupMode.APPEND
+                            )
+                        )
+                    }
+                )
+            }
+        }
+
+        item { SmallTitle(text = "权限管理") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InfoRow(
+                        icon = LineArtIcons.KeyPermission,
+                        title = "系统权限补齐",
+                        subtitle = if (env?.kernelSuRootGranted == true) {
+                            "通过 KernelSU 静默授予日历、通知与精准闹钟权限（不需要所有文件权限）"
+                        } else {
+                            "通过系统弹窗申请日历与通知权限（全程采用 Picker API，零存储权限）"
+                        }
+                    )
+                    TextButton(
+                        text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐权限" else "申请系统权限",
+                        onClick = onGrantPermissionsRoot,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutTab(
+    env: EnvironmentStatus?,
+    lsposedFramework: String,
+    contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { SmallTitle(text = "模块信息") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    InfoRow(
+                        icon = LineArtIcons.InfoCircle,
+                        title = "HyperEnhanced",
+                        subtitle = "v0.1.0 · 面向 HyperOS 4 的系统应用增强模块（MIUIX + 莫奈动态取色）"
+                    )
+                    InfoRow(
+                        icon = LineArtIcons.ShieldRoot,
+                        title = "KernelSU Root 权限",
+                        subtitle = when (env?.kernelSuRootGranted) {
+                            true -> "已授权（支持配置热同步、宿主重启与小爱云端课表写入）"
+                            false -> "未授权（基础模式支持系统 .ics 打开方式与日历合订集导入）"
+                            null -> "检测中..."
+                        }
+                    )
+                    InfoRow(
+                        icon = LineArtIcons.XiaoAiSparkle,
+                        title = "LSPosed 框架",
+                        subtitle = when {
+                            env?.lsposedActive == true -> lsposedFramework.ifBlank { "已激活 (API 102)" }
+                            env != null -> "未激活（请在 LSPosed 勾选日历与超级小爱作用域）"
+                            else -> "检测中..."
+                        }
+                    )
+                }
+            }
+        }
+
+        item { SmallTitle(text = "设备与系统") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    InfoRow(
+                        icon = LineArtIcons.DeviceInfo,
+                        title = "设备型号",
+                        subtitle = "${Build.MANUFACTURER} ${Build.MODEL}"
+                    )
+                    InfoRow(
+                        icon = LineArtIcons.SettingsSliders,
+                        title = "系统版本",
+                        subtitle = if (env != null) {
+                            "${env.hyperOsVersion} · Android ${env.androidVersion} (API ${env.sdkInt})"
+                        } else "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+                    )
                 }
             }
         }
@@ -1021,267 +1168,6 @@ private fun InfoRow(
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
-        }
-    }
-}
-
-@Composable
-private fun ReminderTab(
-    prefs: ModulePreferences,
-    reminderConfig: ReminderConfig,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior,
-    onUpdatePrefs: (ModulePreferences) -> Unit,
-    onSendTestReminder: () -> Unit,
-    onClearReminders: () -> Unit
-) {
-    val now = System.currentTimeMillis()
-    val upcoming = remember(reminderConfig) {
-        ReminderScheduleLogic.upcomingItems(reminderConfig.items, now, limit = 30)
-    }
-    val dateFmt = remember { DateTimeFormatter.ofPattern("MM-dd") }
-    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { SmallTitle(text = "上课前提醒策略") }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
-                    title = "启用模块双保险课前提醒",
-                    summary = "提前 ${prefs.leadMinutes} 分钟触发高优先级通知，支持开机与时区自动重排",
-                    checked = prefs.enableModuleReminder,
-                    onCheckedChange = { onUpdatePrefs(prefs.copy(enableModuleReminder = it)) }
-                )
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TextButton(
-                        text = "发送测试提醒",
-                        onClick = onSendTestReminder,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "清空排程",
-                        onClick = onClearReminders,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item { SmallTitle(text = "近期即将上课（${upcoming.size}）") }
-
-        if (upcoming.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(18.dp)
-                ) {
-                    Text(
-                        text = "暂无未来课次排程。在日历或文件管理器导入课程表 .ics 时开启课前提醒后将自动显示在此。",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
-            }
-        } else {
-            items(upcoming, key = { "${it.uid}_${it.startEpochMillis}" }) { item ->
-                val zdt = Instant.ofEpochMilli(item.startEpochMillis).atZone(ZoneId.systemDefault())
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = timeFmt.format(zdt),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MiuixTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = dateFmt.format(zdt),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val sub = listOfNotNull(
-                                item.location.takeIf { it.isNotBlank() },
-                                item.teacher.takeIf { it.isNotBlank() }
-                            ).joinToString(" · ")
-                            if (sub.isNotEmpty()) {
-                                Text(
-                                    text = sub,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsTab(
-    prefs: ModulePreferences,
-    env: EnvironmentStatus?,
-    lsposedFramework: String,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior,
-    onUpdatePrefs: (ModulePreferences) -> Unit,
-    onGrantPermissionsRoot: () -> Unit
-) {
-    val leadOptions = listOf(5, 10, 15, 20, 30)
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { SmallTitle(text = "默认提醒与去重") }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "课前提前提醒时间",
-                        style = MiuixTheme.textStyles.body1,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        leadOptions.forEach { mins ->
-                            val selected = prefs.leadMinutes == mins
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .springPressClickable(scaleDown = 0.94f) {
-                                        onUpdatePrefs(prefs.copy(leadMinutes = mins))
-                                    }
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (selected) MiuixTheme.colorScheme.primary
-                                        else MiuixTheme.colorScheme.secondaryContainer
-                                    )
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${mins}分",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) MiuixTheme.colorScheme.onPrimary
-                                    else MiuixTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
-                    title = "同名合订集覆盖更新",
-                    summary = "关闭后将保留旧日程并以追加模式写入",
-                    checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
-                    onCheckedChange = { checked ->
-                        onUpdatePrefs(
-                            prefs.copy(
-                                dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
-                                else ImportDedupMode.APPEND
-                            )
-                        )
-                    }
-                )
-            }
-        }
-
-        item { SmallTitle(text = "权限与运行环境") }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    InfoRow(
-                        icon = LineArtIcons.ShieldRoot,
-                        title = "KernelSU Root 权限",
-                        subtitle = when (env?.kernelSuRootGranted) {
-                            true -> "已授权（支持配置热同步、宿主重启与小爱云端课表写入）"
-                            false -> "未授权（仍可使用系统 .ics 打开方式与日历导入）"
-                            null -> "检测中..."
-                        }
-                    )
-                    InfoRow(
-                        icon = LineArtIcons.XiaoAiSparkle,
-                        title = "LSPosed 框架",
-                        subtitle = when {
-                            env?.lsposedActive == true -> lsposedFramework.ifBlank { "已激活" }
-                            env != null -> "未激活（请在 LSPosed 勾选日历与超级小爱作用域）"
-                            else -> "检测中..."
-                        }
-                    )
-                    InfoRow(
-                        icon = LineArtIcons.DeviceInfo,
-                        title = "设备与系统",
-                        subtitle = if (env != null) {
-                            "${Build.MANUFACTURER} ${Build.MODEL} · ${env.hyperOsVersion} · API ${env.sdkInt}"
-                        } else "${Build.MANUFACTURER} ${Build.MODEL}"
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    TextButton(
-                        text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐日历与通知权限" else "申请系统日历与通知权限",
-                        onClick = onGrantPermissionsRoot,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
         }
     }
 }

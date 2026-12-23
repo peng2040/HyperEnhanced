@@ -1,5 +1,6 @@
 package com.hyper.enhanced.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -77,6 +78,8 @@ fun NativePickerSheetFrame(
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
+
+    BackHandler(onBack = onDismiss)
 
     Box(
         modifier = Modifier

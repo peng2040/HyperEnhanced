@@ -467,4 +467,28 @@ object LineArtIcons {
             }
         }.build()
     }
+
+    val InfoCircle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtInfoCircle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3f)
+                arcTo(9f, 9f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.99f, 3f)
+                moveTo(12f, 11f)
+                verticalLineTo(16.2f)
+                moveTo(12f, 7.8f)
+                verticalLineTo(8.1f)
+            }
+        }.build()
+    }
 }

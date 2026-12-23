@@ -1,6 +1,7 @@
 package com.hyper.enhanced.hook
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,11 +9,14 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.TextView
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONArray
@@ -68,7 +72,6 @@ class HyperEnhancedHookEntry : XposedModule() {
                         runCatching {
                             injectIntoCalendarSettingsActivity(classLoader, activity)
                         }.onFailure { t ->
-                            writeCalendarDebugLog("ERROR: ${t.stackTraceToString()}")
                             logError("Calendar settings injection failed: ${t.message}", t)
                         }
                     }, 350L)
@@ -77,29 +80,105 @@ class HyperEnhancedHookEntry : XposedModule() {
             }
             logInfo("Hooked $CALENDAR_SETTINGS_ACTIVITY.onCreate")
         }.onFailure { t ->
-            writeCalendarDebugLog("HOOK_INIT_ERROR: ${t.stackTraceToString()}")
             logError("Failed to hook $CALENDAR_SETTINGS_ACTIVITY.onCreate: ${t.message}", t)
+        }
+
+        installCalendarHideLegacyImportHooks()
+    }
+
+    private fun installCalendarHideLegacyImportHooks() {
+        runCatching {
+            val onResumeMethod = Activity::class.java.getDeclaredMethod("onResume")
+            hook(onResumeMethod).intercept { chain ->
+                val res = chain.proceed()
+                val act = chain.thisObject as? Activity
+                val name = act?.javaClass?.name.orEmpty()
+                if (act != null && (name == CALENDAR_ACCOUNT_MANAGER_ACTIVITY || name == CALENDAR_NEW_EVENT_IMPORT_ACTIVITY)) {
+                    scheduleHideLegacyLocalImport(act.window?.decorView)
+                }
+                res
+            }
+        }.onFailure { t ->
+            logError("Failed to hook Calendar Activity.onResume for legacy import hide: ${t.message}", t)
+        }
+
+        runCatching {
+            val showMethod = Dialog::class.java.getDeclaredMethod("show")
+            hook(showMethod).intercept { chain ->
+                val res = chain.proceed()
+                val dialog = chain.thisObject as? Dialog
+                if (dialog != null) {
+                    scheduleHideLegacyLocalImport(dialog.window?.decorView)
+                }
+                res
+            }
+        }.onFailure { t ->
+            logError("Failed to hook Calendar Dialog.show for legacy import hide: ${t.message}", t)
         }
     }
 
-    private fun writeCalendarDebugLog(msg: String) {
-        runCatching {
-            File("/data/data/$PKG_CALENDAR/files/hyper_enhanced_cal_hook_debug.txt").writeText(msg, Charsets.UTF_8)
+    private fun scheduleHideLegacyLocalImport(rootView: View?) {
+        if (rootView == null) return
+        val config = loadHostConfig(PKG_CALENDAR)
+        if (!config.optBoolean("calendarHideLegacyLocalImport", true)) return
+        val handler = Handler(Looper.getMainLooper())
+        val task = Runnable {
+            runCatching { hideLegacyLocalImportRows(rootView) }
         }
+        handler.postDelayed(task, 80L)
+        handler.postDelayed(task, 320L)
+    }
+
+    private fun hideLegacyLocalImportRows(root: View) {
+        val matches = mutableListOf<TextView>()
+        collectMatchingLegacyImportTexts(root, matches)
+        for (tv in matches) {
+            val row = findRemovableRowContainer(tv, root)
+            if (row != null && row.visibility != View.GONE) {
+                row.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun collectMatchingLegacyImportTexts(view: View, out: MutableList<TextView>) {
+        if (view is TextView) {
+            val txt = view.text?.toString()?.trim().orEmpty()
+            if (txt == "本地导入" ||
+                txt.contains("支持ICS日历文件格式", ignoreCase = true) ||
+                txt.contains("Supports *.ics calendar files", ignoreCase = true)
+            ) {
+                out += view
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                collectMatchingLegacyImportTexts(view.getChildAt(i), out)
+            }
+        }
+    }
+
+    private fun findRemovableRowContainer(target: View, stopAt: View): View? {
+        var cur: View? = target
+        var best: View? = null
+        var steps = 0
+        while (cur != null && cur != stopAt && steps < 4) {
+            val parent = cur.parent as? ViewGroup ?: break
+            if (cur.isClickable || parent.javaClass.name.contains("RecyclerView") || parent.javaClass.name.contains("ListView")) {
+                best = cur
+                if (cur.isClickable) break
+            }
+            cur = parent
+            steps++
+        }
+        return best ?: (target.parent as? View)
     }
 
     private fun injectIntoCalendarSettingsActivity(classLoader: ClassLoader, activity: Activity) {
-        val dbg = StringBuilder()
-        dbg.appendLine("enter injectIntoCalendarSettingsActivity")
         val config = loadHostConfig(PKG_CALENDAR)
         val injectImport = config.optBoolean("calendarInjectIcsImport", true)
         val injectPresets = config.optBoolean("calendarInjectPresets", true)
         val injectExport = config.optBoolean("calendarInjectExport", true)
-        dbg.appendLine("flags=$injectImport,$injectPresets,$injectExport")
-        if (!injectImport && !injectPresets && !injectExport) {
-            writeCalendarDebugLog(dbg.toString())
-            return
-        }
+        if (!injectImport && !injectPresets && !injectExport) return
 
         val prefClass = classLoader.loadClass("androidx.preference.Preference")
         val prefGroupClass = classLoader.loadClass("androidx.preference.PreferenceGroup")
@@ -115,13 +194,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             prefClass
         }
 
-        val screen = findPreferenceScreenInActivity(activity, prefScreenClass, dbg)
-        if (screen == null) {
-            dbg.appendLine("PreferenceScreen NOT FOUND")
-            writeCalendarDebugLog(dbg.toString())
-            return
-        }
-        dbg.appendLine("Found PreferenceScreen=${screen.javaClass.name}")
+        val screen = findPreferenceScreenInActivity(activity, prefScreenClass) ?: return
 
         // Resolve PreferenceGroup methods by signature & invariant probing (R8-proof)
         val findPrefMethod = prefGroupClass.declaredMethods.firstOrNull { m ->
@@ -131,24 +204,12 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
         if (findPrefMethod != null) {
             findPrefMethod.isAccessible = true
-            if (findPrefMethod.invoke(screen, "he_calendar_category") != null) {
-                dbg.appendLine("Already injected")
-                writeCalendarDebugLog(dbg.toString())
-                return
-            }
+            if (findPrefMethod.invoke(screen, "he_calendar_category") != null) return
         }
 
         val prefContext = findContextOnPreference(screen, prefClass) ?: activity
-        val probeCat = instantiatePreference(prefCategoryClass, prefContext) ?: run {
-            dbg.appendLine("Failed to instantiate category ${prefCategoryClass.name}")
-            writeCalendarDebugLog(dbg.toString())
-            return
-        }
-        val probeItem = instantiatePreference(itemPrefClass, prefContext) ?: run {
-            dbg.appendLine("Failed to instantiate item ${itemPrefClass.name}")
-            writeCalendarDebugLog(dbg.toString())
-            return
-        }
+        val probeCat = instantiatePreference(prefCategoryClass, prefContext) ?: return
+        val probeItem = instantiatePreference(itemPrefClass, prefContext) ?: return
 
         val listFieldOnGroup = prefGroupClass.declaredFields.firstOrNull { f ->
             List::class.java.isAssignableFrom(f.type)
@@ -170,20 +231,14 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val before = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
                 val res = runCatching { m.invoke(testCat, testPref) as? Boolean ?: false }
                 val after = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
-                dbg.appendLine("probe ${m.name}: ok=${res.getOrNull()} before=$before after=$after err=${res.exceptionOrNull()?.message}")
                 if (after > before || res.getOrNull() == true) {
                     addPrefMethod = m
                     break
                 }
             }
         }
-        if (addPrefMethod == null) {
-            dbg.appendLine("Could not resolve PreferenceGroup.addPreference")
-            writeCalendarDebugLog(dbg.toString())
-            return
-        }
+        if (addPrefMethod == null) return
         addPrefMethod.isAccessible = true
-        dbg.appendLine("Resolved addPref=${addPrefMethod.name}")
 
         // Resolve Preference.setKey(String), setTitle(CharSequence), setSummary(CharSequence), setOrder(int), setOnClickListener
         val setKeyMethod = prefClass.declaredMethods.firstOrNull { m ->
@@ -245,14 +300,12 @@ class HyperEnhancedHookEntry : XposedModule() {
                 }
             }
         }
-        dbg.appendLine("Resolved title=${setTitleMethod?.name} summary=${setSummaryMethod?.name} order=${setOrderMethod?.name} click=${setOnClickMethod?.name}")
 
         val category = instantiatePreference(prefCategoryClass, prefContext) ?: return
         setKeyMethod?.invoke(category, "he_calendar_category")
         setTitleMethod?.invoke(category, "HyperEnhanced 增强")
         setOrderMethod?.invoke(category, 0)
-        val catAdded = addPrefMethod.invoke(screen, category)
-        dbg.appendLine("catAdded=$catAdded")
+        addPrefMethod.invoke(screen, category)
 
         fun createNativePref(key: String, title: String, summary: String, mode: String, order: Int): Any? {
             val pref = instantiatePreference(itemPrefClass, prefContext) ?: return null
@@ -305,8 +358,6 @@ class HyperEnhancedHookEntry : XposedModule() {
                 order = 3
             )?.let { addPrefMethod.invoke(category, it) }
         }
-        dbg.appendLine("SUCCESS")
-        writeCalendarDebugLog(dbg.toString())
         logInfo("Injected HyperEnhanced preferences into $CALENDAR_SETTINGS_ACTIVITY successfully!")
     }
 
@@ -334,8 +385,7 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun findPreferenceScreenInActivity(
         activity: Activity,
-        prefScreenClass: Class<*>,
-        dbg: StringBuilder
+        prefScreenClass: Class<*>
     ): Any? {
         val visited = HashSet<Int>()
         val queue = ArrayDeque<Pair<Any, Int>>()
@@ -390,7 +440,6 @@ class HyperEnhancedHookEntry : XposedModule() {
                 cls = cls.superclass
             }
         }
-        dbg.appendLine("BFS scanned=$scanned nodes without finding PreferenceScreen")
         return null
     }
 
@@ -1096,6 +1145,10 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val HOOK_CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
         private const val CALENDAR_SETTINGS_ACTIVITY =
             "com.android.calendar.settings.CalendarActionbarSettingsActivity"
+        private const val CALENDAR_ACCOUNT_MANAGER_ACTIVITY =
+            "com.android.calendar.selectcalendars.CalendarAccountManagerActivity"
+        private const val CALENDAR_NEW_EVENT_IMPORT_ACTIVITY =
+            "com.miui.calendar.sync.NewEventImportActivity"
         private const val PKG_XIAOAI = "com.miui.voiceassist"
         private const val PKG_CALENDAR = "com.android.calendar"
         private const val SOURCE_NAME = "course-app-miui"

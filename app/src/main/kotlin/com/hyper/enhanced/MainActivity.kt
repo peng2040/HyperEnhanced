@@ -42,8 +42,6 @@ class MainActivity : ComponentActivity() {
 
             var env by remember { mutableStateOf<EnvironmentStatus?>(null) }
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
-            var reminderConfig by remember { mutableStateOf(repo.loadReminderConfig()) }
-            var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -54,50 +52,18 @@ class MainActivity : ComponentActivity() {
                     "已授予 $granted/${results.size} 项系统权限",
                     Toast.LENGTH_SHORT
                 ).show()
-                val action = pendingActionAfterPermission
-                pendingActionAfterPermission = null
-                action?.invoke()
-            }
-
-            fun missingPermissions(needCalendar: Boolean, needNotifications: Boolean): List<String> {
-                return buildList {
-                    if (needCalendar) {
-                        add(Manifest.permission.READ_CALENDAR)
-                        add(Manifest.permission.WRITE_CALENDAR)
-                    }
-                    if (needNotifications) {
-                        add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             }
 
             fun requestMissingStandardPermissions() {
-                val needed = missingPermissions(needCalendar = true, needNotifications = true)
+                val needed = listOf(
+                    Manifest.permission.READ_CALENDAR,
+                    Manifest.permission.WRITE_CALENDAR,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (needed.isNotEmpty()) {
                     permissionLauncher.launch(needed.toTypedArray())
                 } else {
                     Toast.makeText(this@MainActivity, "日历与通知权限已全部授予", Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            fun ensurePermissionsThen(
-                needCalendar: Boolean,
-                needNotifications: Boolean,
-                onReady: () -> Unit
-            ) {
-                val needed = missingPermissions(needCalendar, needNotifications)
-                if (needed.isEmpty()) {
-                    onReady()
-                    return
-                }
-                if (env?.kernelSuRootGranted == true) {
-                    scope.launch {
-                        repo.grantAllPermissionsViaRoot()
-                        onReady()
-                    }
-                } else {
-                    pendingActionAfterPermission = onReady
-                    permissionLauncher.launch(needed.toTypedArray())
                 }
             }
 
@@ -110,7 +76,6 @@ class MainActivity : ComponentActivity() {
                 env = env,
                 lsposedFramework = lsposedFramework,
                 prefs = prefs,
-                reminderConfig = reminderConfig,
                 onRefreshEnv = {
                     scope.launch {
                         env = repo.probeEnvironment(lsposedActive)
@@ -133,15 +98,10 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onUpdatePrefs = { updated ->
-                    val enablingReminder = !prefs.enableModuleReminder && updated.enableModuleReminder
                     prefs = updated
                     repo.savePreferences(updated)
-                    reminderConfig = repo.loadReminderConfig()
                     scope.launch {
                         repo.syncHookConfigToHosts(updated)
-                    }
-                    if (enablingReminder) {
-                        ensurePermissionsThen(needCalendar = false, needNotifications = true) {}
                     }
                 },
                 onRestartHostApp = { pkg, appName ->
@@ -150,16 +110,6 @@ class MainActivity : ComponentActivity() {
                         val msg = if (ok) "已重启$appName，设置已生效" else "未获取 Root 权限，请手动重启$appName"
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
-                },
-                onSendTestReminder = {
-                    ensurePermissionsThen(needCalendar = false, needNotifications = true) {
-                        repo.sendTestReminder()
-                        Toast.makeText(this@MainActivity, "已发送测试课前提醒通知", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onClearReminders = {
-                    reminderConfig = repo.clearReminders()
-                    Toast.makeText(this@MainActivity, "已清空提醒排程", Toast.LENGTH_SHORT).show()
                 }
             )
         }
