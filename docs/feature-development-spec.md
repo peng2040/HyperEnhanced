@@ -162,7 +162,7 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 
 ### 6.5 全面屏、返回手势、动效与权限
 - **Edge-to-Edge 与返回手势**：任何新增 `Activity` 必须启用透明状态栏/导航栏（`SystemBarStyle.auto(TRANSPARENT, TRANSPARENT)`）、关闭对比度遮罩，并配置 `BackHandler` 支持逐层回退与预测性返回。
-- **触感与反馈**：统一使用 `rememberHyperHaptics()`（`tap` / `tick` / `confirm` / `reject`）与 `HyperMotion` 物理弹簧；操作结果同步通过顶部应用内悬浮胶囊反馈，避免被后台 Toast 限流吞掉。
+- **触感与反馈**：统一使用 `rememberHyperHaptics()`（`tap` / `tick` / `confirm` / `reject`）与 `HyperMotion` 物理弹簧；**全应用禁用原生 `Toast`**，统一使用底部自绘悬浮胶囊 `HyperFeedbackPillOverlay`（自动避让悬浮底栏与底部操作按钮）。
 - **零存储权限**：涉及文件导入/导出必须走系统 SAF Picker API（`OpenDocument` / `CreateDocument`），严禁申请 `MANAGE_EXTERNAL_STORAGE` 等重权限。
 
 ---

@@ -7,7 +7,6 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.calendar.CalendarAccountInfo
@@ -37,9 +38,12 @@ import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.ui.CalendarExportBottomSheet
 import com.hyper.enhanced.ui.CalendarPresetsBottomSheet
 import com.hyper.enhanced.ui.ClassAlarmControlBottomSheet
+import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperAppTheme
+import com.hyper.enhanced.ui.HyperFeedbackPillOverlay
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,7 +94,20 @@ class IcsImportActivity : ComponentActivity() {
             var pendingExportCalId by rememberSaveable { mutableLongStateOf(-1L) }
             var pendingExportCalName by rememberSaveable { mutableStateOf("") }
             var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             val isBusy = importing || busyKey != null
+
+            fun showFeedback(message: String, isError: Boolean = false) {
+                feedback = FeedbackBannerMessage(text = message, isError = isError)
+            }
+
+            LaunchedEffect(feedback?.id) {
+                val current = feedback ?: return@LaunchedEffect
+                delay(2400L)
+                if (feedback?.id == current.id) {
+                    feedback = null
+                }
+            }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -101,11 +118,7 @@ class IcsImportActivity : ComponentActivity() {
                     action?.invoke()
                 } else {
                     sheetStatus = "已拒绝所需系统权限，操作未执行"
-                    Toast.makeText(
-                        this@IcsImportActivity,
-                        "需要授予日历或通知权限才能继续",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showFeedback("需要授予日历或通知权限才能继续", isError = true)
                 }
             }
 
@@ -170,7 +183,7 @@ class IcsImportActivity : ComponentActivity() {
                             result
                                 .onSuccess { count ->
                                     sheetStatus = "已导出「$targetName」（共 $count 条日程）"
-                                    Toast.makeText(this@IcsImportActivity, "导出成功（$count 条日程）", Toast.LENGTH_SHORT).show()
+                                    showFeedback("导出成功（$count 条日程）")
                                 }
                                 .onFailure { err ->
                                     sheetStatus = "导出失败：${err.message}"
@@ -234,6 +247,7 @@ class IcsImportActivity : ComponentActivity() {
             }
 
             HyperAppTheme(prefs = prefs) {
+                Box(modifier = Modifier.fillMaxSize()) {
                 when (bridgeMode) {
                     MODE_CALENDAR_PRESETS -> {
                         CalendarPresetsBottomSheet(
@@ -433,18 +447,15 @@ class IcsImportActivity : ComponentActivity() {
                                                     val xaOk = res.xiaoAiResult?.success
                                                     val results = listOfNotNull(calOk, xaOk)
                                                     if (bridgeMode == MODE_XIAOAI_IMPORT && xaOk == true) {
-                                                        Toast.makeText(
-                                                            this@IcsImportActivity,
-                                                            "已写入「$customName」，正在返回小爱课程表自动同步",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
+                                                        showFeedback("已写入「$customName」，正在返回小爱课程表自动同步")
+                                                        delay(1100L)
                                                         finish()
                                                     } else if (results.isNotEmpty() && results.all { it }) {
-                                                        Toast.makeText(this@IcsImportActivity, "导入已完成", Toast.LENGTH_SHORT).show()
+                                                        showFeedback("导入已完成")
                                                     } else if (results.any { it }) {
-                                                        Toast.makeText(this@IcsImportActivity, "部分导入失败，请查看详情", Toast.LENGTH_SHORT).show()
+                                                        showFeedback("部分导入失败，请查看详情", isError = true)
                                                     } else {
-                                                        Toast.makeText(this@IcsImportActivity, "导入失败，请查看原因后重试", Toast.LENGTH_SHORT).show()
+                                                        showFeedback("导入失败，请查看原因后重试", isError = true)
                                                     }
                                                 } finally {
                                                     importing = false
@@ -486,6 +497,13 @@ class IcsImportActivity : ComponentActivity() {
                         }
                     }
                 }
+                HyperFeedbackPillOverlay(
+                    feedbackBanner = feedback,
+                    onDismiss = { feedback = null },
+                    bottomOffset = 24.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+                }
             }
         }
     }
@@ -509,7 +527,6 @@ class IcsImportActivity : ComponentActivity() {
         if (requestedMode != MODE_CHOOSER) {
             val caller = callingPackage ?: referrer?.host
             if (caller != null && caller !in TRUSTED_BRIDGE_CALLERS) {
-                Toast.makeText(this, "已拒绝未知来源的桥接请求", Toast.LENGTH_SHORT).show()
                 return false
             }
         }

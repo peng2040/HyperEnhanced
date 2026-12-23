@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,9 +52,6 @@ class MainActivity : ComponentActivity() {
 
             fun showFeedback(message: String, isError: Boolean = false) {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
-                runCatching {
-                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
-                }
             }
 
             LaunchedEffect(feedback?.id) {
