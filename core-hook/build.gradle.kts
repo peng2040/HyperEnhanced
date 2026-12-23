@@ -19,6 +19,7 @@ android {
 
 dependencies {
     compileOnly(libs.libxposed.api)
+    implementation(project(":feature-passkey"))
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }

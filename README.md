@@ -1,4 +1,4 @@
-# HyperEnhanced (`v1.0.0-rc2`)
+# HyperEnhanced (`v1.1.0-beta.1`)
 
 面向小米 **HyperOS 4**（Android 17）的系统应用增强模块，基于 **KernelSU**（`libsu 6.0.0`）、**LSPosed**（`libxposed 102`）与 **MIUIX**（Jetpack Compose + 莫奈动态取色）构建，所有增强入口原生融入系统应用设置页，采用原生 Android Picker API 与底部浮层交互，零存储权限依赖。
 

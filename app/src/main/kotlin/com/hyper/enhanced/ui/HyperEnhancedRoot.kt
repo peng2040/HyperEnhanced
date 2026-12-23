@@ -2,7 +2,6 @@ package com.hyper.enhanced.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -125,11 +124,13 @@ data class FeedbackBannerMessage(
 private data class HostAppEntry(
     val packageName: String,
     val displayName: String,
+    val subtitle: String = packageName,
     val verifiedVersion: String,
     val installedVersion: String,
     val installed: Boolean,
     val keywords: String,
-    val activeCountText: String
+    val activeCountText: String,
+    val customIcon: ImageVector? = null
 )
 
 @Composable
@@ -179,7 +180,11 @@ fun HyperEnhancedRoot(
             prefs.calendarInjectExport,
             prefs.xiaoAiReviveAcademicImport,
             prefs.xiaoAiTakeoverCourseReminder,
-            prefs.deskClockInjectAlarmControl
+            prefs.deskClockInjectAlarmControl,
+            prefs.passkeySystemServer,
+            prefs.passkeySettings,
+            prefs.passkeySecurityCenter,
+            prefs.passkeyScanner
         ).count { it }
     }
 
@@ -216,6 +221,7 @@ fun HyperEnhancedRoot(
                     val sb2 = MiuixScrollBehavior()
                     val scrollBehaviors = remember(sb0, sb1, sb2) { listOf(sb0, sb1, sb2) }
                     val activeScrollBehavior = scrollBehaviors[pagerState.currentPage]
+                    val isAboutTab = pagerState.currentPage == 2
                     val pageTitle = when (pagerState.currentPage) {
                         0 -> "HyperEnhanced"
                         1 -> "设置"
@@ -224,53 +230,42 @@ fun HyperEnhancedRoot(
 
                     Scaffold(
                         topBar = {
-                            TopAppBar(
-                                title = pageTitle,
-                                scrollBehavior = activeScrollBehavior,
-                                actions = {
-                                    when (pagerState.currentPage) {
-                                        0 -> IconButton(
-                                            onClick = {
-                                                haptics.tap()
-                                                onRefreshEnv()
+                            if (!isAboutTab) {
+                                TopAppBar(
+                                    title = pageTitle,
+                                    scrollBehavior = activeScrollBehavior,
+                                    actions = {
+                                        when (pagerState.currentPage) {
+                                            0 -> IconButton(
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onRefreshEnv()
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = LineArtIcons.Refresh,
+                                                    contentDescription = "刷新环境状态",
+                                                    tint = MiuixTheme.colorScheme.onBackground,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
                                             }
-                                        ) {
-                                            Icon(
-                                                imageVector = LineArtIcons.Refresh,
-                                                contentDescription = "刷新环境状态",
-                                                tint = MiuixTheme.colorScheme.onBackground,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        1 -> IconButton(
-                                            onClick = {
-                                                haptics.tap()
-                                                onGrantPermissionsRoot()
+                                            else -> IconButton(
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onGrantPermissionsRoot()
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = LineArtIcons.KeyPermission,
+                                                    contentDescription = "补齐权限",
+                                                    tint = MiuixTheme.colorScheme.onBackground,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
                                             }
-                                        ) {
-                                            Icon(
-                                                imageVector = LineArtIcons.KeyPermission,
-                                                contentDescription = "补齐权限",
-                                                tint = MiuixTheme.colorScheme.onBackground,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        else -> IconButton(
-                                            onClick = {
-                                                haptics.tap()
-                                                onRefreshEnv()
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = LineArtIcons.Refresh,
-                                                contentDescription = "重新检测环境",
-                                                tint = MiuixTheme.colorScheme.onBackground,
-                                                modifier = Modifier.size(22.dp)
-                                            )
                                         }
                                     }
-                                }
-                            )
+                                )
+                            }
                         },
                         bottomBar = {
                             DraggableFloatingNavBar(
@@ -329,11 +324,15 @@ fun HyperEnhancedRoot(
                                         onGrantPermissionsRoot()
                                     }
                                 )
-                                else -> AboutTab(
+                                else -> AboutScreen(
                                     env = env,
                                     lsposedFramework = lsposedFramework,
-                                    contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehaviors[2]
+                                    isActiveTab = pagerState.currentPage == 2,
+                                    bottomNavPadding = paddingValues.calculateBottomPadding() + 92.dp,
+                                    onRefreshEnv = {
+                                        haptics.tap()
+                                        onRefreshEnv()
+                                    }
                                 )
                             }
                         }
@@ -449,8 +448,14 @@ private fun HomeAppsTab(
         prefs.xiaoAiTakeoverCourseReminder
     ).count { it }
     val clockActive = if (prefs.deskClockInjectAlarmControl) 1 else 0
+    val passkeyActive = listOf(
+        prefs.passkeySystemServer,
+        prefs.passkeySettings,
+        prefs.passkeySecurityCenter,
+        prefs.passkeyScanner
+    ).count { it }
 
-    val allApps = remember(env, calActive, xiaoAiActive, clockActive) {
+    val allApps = remember(env, calActive, xiaoAiActive, clockActive, passkeyActive) {
         listOf(
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_CALENDAR,
@@ -478,6 +483,17 @@ private fun HomeAppsTab(
                 installed = env?.deskClockInstalled ?: true,
                 keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
                 activeCountText = "$clockActive/1 项已启用"
+            ),
+            HostAppEntry(
+                packageName = HyperOsEnvironment.KEY_PASSKEY_GROUP,
+                displayName = "通行密钥增强（HyperPasskey）",
+                subtitle = "system · 设置 · 手机管家 · 扫一扫",
+                verifiedVersion = "HyperOS 4 / Android 17",
+                installedVersion = "4 个作用域",
+                installed = true,
+                keywords = "通行密钥 passkey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
+                activeCountText = "$passkeyActive/4 项已启用",
+                customIcon = LineArtIcons.KeyPermission
             )
         )
     }
@@ -554,7 +570,7 @@ private fun HomeAppsTab(
                     Text(
                         text = when {
                             fullyActive -> lsposedFramework.ifBlank { "LSPosed 与 KernelSU 已就绪" }
-                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选日历、超级小爱与时钟作用域"
+                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选 7 项推荐作用域"
                             else -> "已注册系统 .ics 打开方式，点击 .ics 文件即可弹出导入窗口"
                         },
                         style = MiuixTheme.textStyles.body2,
@@ -644,7 +660,7 @@ private fun HostAppRow(
     entry: HostAppEntry,
     onClick: () -> Unit
 ) {
-    val iconBitmap = rememberAppIconBitmap(entry.packageName)
+    val iconBitmap = if (entry.customIcon == null) rememberAppIconBitmap(entry.packageName) else null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -671,7 +687,7 @@ private fun HostAppRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = LineArtIcons.CalendarImport,
+                    imageVector = entry.customIcon ?: LineArtIcons.CalendarImport,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(20.dp)
@@ -690,7 +706,10 @@ private fun HostAppRow(
                 Text(
                     text = entry.displayName,
                     style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 StatusBadge(
                     text = entry.activeCountText,
@@ -699,7 +718,7 @@ private fun HostAppRow(
                 )
             }
             Text(
-                text = entry.packageName,
+                text = entry.subtitle,
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -726,7 +745,8 @@ private fun HostAppDetailScreen(
     onConfirmRestartApp: (String, String) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    var showRestartDialog by remember { mutableStateOf(false) }
+    val isPasskeyGroup = packageName == HyperOsEnvironment.KEY_PASSKEY_GROUP
+    var restartTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val (title, verifiedVersion, installedVersion) = when (packageName) {
         HyperOsEnvironment.PKG_CALENDAR -> Triple(
             "日历",
@@ -737,6 +757,11 @@ private fun HostAppDetailScreen(
             "超级小爱",
             "HyperOS 4",
             env?.xiaoAiVersion.orEmpty().ifBlank { "未知" }
+        )
+        HyperOsEnvironment.KEY_PASSKEY_GROUP -> Triple(
+            "通行密钥增强",
+            "HyperPasskey v1.6.0-beta1",
+            "Android 17 / HyperOS 4"
         )
         else -> Triple(
             "时钟",
@@ -761,13 +786,15 @@ private fun HostAppDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showRestartDialog = true }) {
-                        Icon(
-                            imageVector = LineArtIcons.Refresh,
-                            contentDescription = "重启$title",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(21.dp)
-                        )
+                    if (!isPasskeyGroup) {
+                        IconButton(onClick = { restartTarget = packageName to title }) {
+                            Icon(
+                                imageVector = LineArtIcons.Refresh,
+                                contentDescription = "重启$title",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
                 }
             )
@@ -866,6 +893,147 @@ private fun HostAppDetailScreen(
                         }
                     }
                 }
+                HyperOsEnvironment.KEY_PASSKEY_GROUP -> {
+                    if (env?.standaloneHyperPasskeyInstalled == true) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 HyperPasskey",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 io.github.howard20181.hyperpasskey（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块，再启用本模块新增的 4 个作用域，避免重复 Hook 冲突。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "作用域功能开关（移植自 HyperPasskey · GPL-3.0）") }
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "系统框架（system）",
+                                summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
+                                checked = prefs.passkeySystemServer,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySystemServer = it))
+                                }
+                            )
+                            SwitchPreference(
+                                title = "系统设置（com.android.settings）",
+                                summary = "恢复通行密钥/自动填充设置项，并修复 Android 17 第三方管理器开关失灵",
+                                checked = prefs.passkeySettings,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySettings = it))
+                                }
+                            )
+                            SwitchPreference(
+                                title = "手机管家（com.miui.securitycenter）",
+                                summary = "拦截开机或后台静默重置自动填充与凭据管理服务",
+                                checked = prefs.passkeySecurityCenter,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySecurityCenter = it))
+                                }
+                            )
+                            SwitchPreference(
+                                title = "扫一扫（com.xiaomi.scanner）",
+                                summary = "阻止小米扫一扫劫持 FIDO / Passkey 二维码",
+                                checked = prefs.passkeyScanner,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeyScanner = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "作用域生效与安全重启") }
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "系统框架（system）",
+                                            style = MiuixTheme.textStyles.body1,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "禁止单应用强停，开关或作用域变更后请重启手机生效",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    }
+                                    StatusBadge(
+                                        text = "需重启手机",
+                                        containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                                        contentColor = MiuixTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                                listOf(
+                                    Triple(HyperOsEnvironment.PKG_SETTINGS, "系统设置", env?.settingsVersion.orEmpty()),
+                                    Triple(HyperOsEnvironment.PKG_SECURITY_CENTER, "手机管家", env?.securityCenterVersion.orEmpty()),
+                                    Triple(HyperOsEnvironment.PKG_XIAOMI_SCANNER, "扫一扫", env?.scannerVersion.orEmpty())
+                                ).forEach { (pkg, label, ver) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { restartTarget = pkg to label }
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "重启$label",
+                                                style = MiuixTheme.textStyles.body1,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            Text(
+                                                text = if (ver.isNotBlank()) "$pkg · $ver" else pkg,
+                                                style = MiuixTheme.textStyles.footnote1,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = LineArtIcons.Refresh,
+                                            contentDescription = "重启$label",
+                                            tint = MiuixTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "DexKit 特征引擎仅在「系统设置」与「手机管家」命中且开关开启时按需延迟加载，结果持久化缓存至设备保护存储，不影响 system_server、日历、小爱、时钟与扫一扫的启动性能。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
                 else -> {
                     item { SmallTitle(text = "设置页注入项") }
                     item {
@@ -910,11 +1078,12 @@ private fun HostAppDetailScreen(
         }
 
         // Native MIUIX bottom-anchored confirmation dialog for one-hand thumb reach
+        val activeRestart = restartTarget
         OverlayDialog(
-            show = showRestartDialog,
-            title = "确认重启「$title」？",
-            summary = "将通过 KernelSU 强制停止 $title（$packageName）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
-            onDismissRequest = { showRestartDialog = false }
+            show = activeRestart != null,
+            title = "确认重启「${activeRestart?.second.orEmpty()}」？",
+            summary = "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first.orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
+            onDismissRequest = { restartTarget = null }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -922,15 +1091,18 @@ private fun HostAppDetailScreen(
             ) {
                 TextButton(
                     text = "取消",
-                    onClick = { showRestartDialog = false },
+                    onClick = { restartTarget = null },
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     text = "确认重启",
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
-                        showRestartDialog = false
-                        onConfirmRestartApp(packageName, title)
+                        val target = restartTarget
+                        restartTarget = null
+                        if (target != null && target.first != HyperOsEnvironment.PKG_SYSTEM) {
+                            onConfirmRestartApp(target.first, target.second)
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -996,87 +1168,6 @@ private fun SettingsTab(
                         text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐权限" else "申请系统权限",
                         onClick = onGrantPermissionsRoot,
                         modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AboutTab(
-    env: EnvironmentStatus?,
-    lsposedFramework: String,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior
-) {
-    val context = LocalContext.current
-    val appVersion = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.0.0-rc2" }
-    }
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { SmallTitle(text = "模块信息") }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    InfoRow(
-                        icon = LineArtIcons.InfoCircle,
-                        title = "HyperEnhanced",
-                        subtitle = "v$appVersion · 面向 HyperOS 4 的系统应用增强模块（MIUIX + 莫奈动态取色）"
-                    )
-                    InfoRow(
-                        icon = LineArtIcons.ShieldRoot,
-                        title = "KernelSU Root 权限",
-                        subtitle = when (env?.kernelSuRootGranted) {
-                            true -> "已授权（支持配置热同步、宿主重启与小爱云端课表写入）"
-                            false -> "未授权（基础模式支持系统 .ics 打开方式与日历合订集导入）"
-                            null -> "检测中..."
-                        }
-                    )
-                    InfoRow(
-                        icon = LineArtIcons.XiaoAiSparkle,
-                        title = "LSPosed 框架",
-                        subtitle = when {
-                            env?.lsposedActive == true -> lsposedFramework.ifBlank { "已激活 (API 102)" }
-                            env != null -> "未激活（请在 LSPosed 勾选日历、超级小爱与时钟作用域）"
-                            else -> "检测中..."
-                        }
-                    )
-                }
-            }
-        }
-
-        item { SmallTitle(text = "设备与系统") }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    InfoRow(
-                        icon = LineArtIcons.DeviceInfo,
-                        title = "设备型号",
-                        subtitle = "${Build.MANUFACTURER} ${Build.MODEL}"
-                    )
-                    InfoRow(
-                        icon = LineArtIcons.SettingsSliders,
-                        title = "系统版本",
-                        subtitle = if (env != null) {
-                            "${env.hyperOsVersion} · Android ${env.androidVersion} (API ${env.sdkInt})"
-                        } else "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
                     )
                 }
             }

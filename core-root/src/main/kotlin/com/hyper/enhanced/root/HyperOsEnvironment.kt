@@ -15,7 +15,12 @@ data class EnvironmentStatus(
     val deskClockInstalled: Boolean = false,
     val xiaoAiVersion: String = "",
     val calendarVersion: String = "",
-    val deskClockVersion: String = ""
+    val deskClockVersion: String = "",
+    val settingsVersion: String = "",
+    val securityCenterVersion: String = "",
+    val scannerVersion: String = "",
+    val standaloneHyperPasskeyInstalled: Boolean = false,
+    val standaloneHyperPasskeyVersion: String = ""
 )
 
 object HyperOsEnvironment {
@@ -23,6 +28,12 @@ object HyperOsEnvironment {
     const val PKG_XIAOAI = "com.miui.voiceassist"
     const val PKG_CALENDAR = "com.android.calendar"
     const val PKG_DESKCLOCK = "com.android.deskclock"
+    const val PKG_SYSTEM = "system"
+    const val PKG_SETTINGS = "com.android.settings"
+    const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
+    const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
+    const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
+    const val KEY_PASSKEY_GROUP = "feature_passkey_group"
 
     suspend fun probe(context: Context, lsposedActive: Boolean): EnvironmentStatus {
         val rootGranted = RootShell.isRootGranted()
@@ -37,6 +48,10 @@ object HyperOsEnvironment {
         val xiaoAiVer = getVersionLabel(pm, PKG_XIAOAI)
         val calVer = getVersionLabel(pm, PKG_CALENDAR)
         val clockVer = getVersionLabel(pm, PKG_DESKCLOCK)
+        val settingsVer = getVersionLabel(pm, PKG_SETTINGS)
+        val securityVer = getVersionLabel(pm, PKG_SECURITY_CENTER)
+        val scannerVer = getVersionLabel(pm, PKG_XIAOMI_SCANNER)
+        val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
         return EnvironmentStatus(
             androidVersion = Build.VERSION.RELEASE ?: "",
             sdkInt = Build.VERSION.SDK_INT,
@@ -48,7 +63,12 @@ object HyperOsEnvironment {
             deskClockInstalled = clockVer.isNotEmpty(),
             xiaoAiVersion = xiaoAiVer,
             calendarVersion = calVer,
-            deskClockVersion = clockVer
+            deskClockVersion = clockVer,
+            settingsVersion = settingsVer,
+            securityCenterVersion = securityVer,
+            scannerVersion = scannerVer,
+            standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
+            standaloneHyperPasskeyVersion = standalonePasskeyVer
         )
     }
 

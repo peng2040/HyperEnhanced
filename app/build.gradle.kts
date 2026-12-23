@@ -12,8 +12,11 @@ android {
         applicationId = "com.hyper.enhanced"
         minSdk = 34
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0-rc2"
+        versionCode = 4
+        versionName = "1.1.0-beta.1"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -50,6 +53,7 @@ dependencies {
     implementation(project(":feature-calendar"))
     implementation(project(":feature-xiaoai"))
     implementation(project(":feature-reminder"))
+    implementation(project(":feature-passkey"))
 
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)

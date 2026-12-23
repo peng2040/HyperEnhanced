@@ -16,6 +16,7 @@ import com.hyper.enhanced.calendar.OnlineIcsFetcher
 import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
+import com.hyper.enhanced.passkey.PasskeyConstants
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.DeskClockAlarmSyncer
 import com.hyper.enhanced.reminder.ReminderStore
@@ -44,7 +45,11 @@ data class ModulePreferences(
     val calendarInjectExport: Boolean = true,
     val xiaoAiReviveAcademicImport: Boolean = true,
     val xiaoAiTakeoverCourseReminder: Boolean = true,
-    val deskClockInjectAlarmControl: Boolean = true
+    val deskClockInjectAlarmControl: Boolean = true,
+    val passkeySystemServer: Boolean = true,
+    val passkeySettings: Boolean = true,
+    val passkeySecurityCenter: Boolean = true,
+    val passkeyScanner: Boolean = true
 )
 
 data class CombinedImportReport(
@@ -74,7 +79,11 @@ class HyperEnhancedRepository(private val context: Context) {
             calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
             xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true),
             xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true),
-            deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true)
+            deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true),
+            passkeySystemServer = prefs.getBoolean("passkey_system_server", true),
+            passkeySettings = prefs.getBoolean("passkey_settings", true),
+            passkeySecurityCenter = prefs.getBoolean("passkey_security_center", true),
+            passkeyScanner = prefs.getBoolean("passkey_scanner", true)
         )
     }
 
@@ -91,6 +100,10 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
             .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
             .putBoolean("deskclock_inject_alarm_control", updated.deskClockInjectAlarmControl)
+            .putBoolean("passkey_system_server", updated.passkeySystemServer)
+            .putBoolean("passkey_settings", updated.passkeySettings)
+            .putBoolean("passkey_security_center", updated.passkeySecurityCenter)
+            .putBoolean("passkey_scanner", updated.passkeyScanner)
             .apply()
         val appCtx = context.applicationContext
         HyperEnhancedApp.appScope.launch {
@@ -105,7 +118,11 @@ class HyperEnhancedRepository(private val context: Context) {
             old.calendarInjectExport != new.calendarInjectExport ||
             old.xiaoAiReviveAcademicImport != new.xiaoAiReviveAcademicImport ||
             old.xiaoAiTakeoverCourseReminder != new.xiaoAiTakeoverCourseReminder ||
-            old.deskClockInjectAlarmControl != new.deskClockInjectAlarmControl
+            old.deskClockInjectAlarmControl != new.deskClockInjectAlarmControl ||
+            old.passkeySystemServer != new.passkeySystemServer ||
+            old.passkeySettings != new.passkeySettings ||
+            old.passkeySecurityCenter != new.passkeySecurityCenter ||
+            old.passkeyScanner != new.passkeyScanner
     }
 
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
@@ -117,26 +134,46 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
             .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
             .put("deskClockInjectAlarmControl", updated.deskClockInjectAlarmControl)
+            .put(PasskeyConstants.KEY_SYSTEM_SERVER, updated.passkeySystemServer)
+            .put(PasskeyConstants.KEY_SETTINGS, updated.passkeySettings)
+            .put(PasskeyConstants.KEY_SECURITY_CENTER, updated.passkeySecurityCenter)
+            .put(PasskeyConstants.KEY_SCANNER, updated.passkeyScanner)
             .toString()
         val pm = context.packageManager
         val installedTargets = listOf(
             HyperOsEnvironment.PKG_CALENDAR,
             HyperOsEnvironment.PKG_XIAOAI,
-            HyperOsEnvironment.PKG_DESKCLOCK
+            HyperOsEnvironment.PKG_DESKCLOCK,
+            HyperOsEnvironment.PKG_SETTINGS,
+            HyperOsEnvironment.PKG_SECURITY_CENTER,
+            HyperOsEnvironment.PKG_XIAOMI_SCANNER
         ).filter { pkg ->
             runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
         }
-        if (installedTargets.isEmpty()) return@withLock false
-        installedTargets.all { pkg ->
-            RootShell.writeFileForPackage(
+        val sysOk = RootShell.writeSystemConfig(
+            targetPath = PasskeyConstants.SYSTEM_CONFIG_PATH,
+            content = json
+        ).isSuccess
+        val pkgsOk = installedTargets.all { pkg ->
+            val ceOk = RootShell.writeFileForPackage(
                 targetPackage = pkg,
                 targetPath = "/data/data/$pkg/files/hyper_enhanced_hook_config.json",
                 content = json
             ).isSuccess
+            val deOk = if (pkg == HyperOsEnvironment.PKG_SECURITY_CENTER) {
+                RootShell.writeDeviceProtectedFileForPackage(
+                    targetPackage = pkg,
+                    targetPath = PasskeyConstants.SECURITY_CENTER_DE_CONFIG_PATH,
+                    content = json
+                ).isSuccess
+            } else true
+            ceOk && deOk
         }
+        sysOk && pkgsOk
     }
 
     suspend fun restartHostPackage(packageName: String): Boolean {
+        if (packageName == HyperOsEnvironment.PKG_SYSTEM) return false
         if (!RootShell.isRootGranted()) return false
         // Force-stop host scope cleanly without hijacking foreground focus away from HyperEnhanced
         return RootShell.forceStopPackage(packageName).isSuccess

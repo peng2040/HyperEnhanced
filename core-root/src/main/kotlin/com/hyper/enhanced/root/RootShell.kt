@@ -128,6 +128,85 @@ object RootShell {
         res
     }
 
+    suspend fun writeDeviceProtectedFileForPackage(
+        targetPackage: String,
+        targetPath: String,
+        content: String
+    ): RootCommandResult = withContext(Dispatchers.IO) {
+        if (!PACKAGE_NAME_REGEX.matches(targetPackage)) {
+            return@withContext RootCommandResult(false, -1, emptyList(), listOf("非法包名: $targetPackage"))
+        }
+        val expectedPrefix = "/data/user_de/0/$targetPackage/"
+        if (!isValidAbsolutePath(targetPath) || !targetPath.startsWith(expectedPrefix)) {
+            return@withContext RootCommandResult(false, -1, emptyList(), listOf("非法 DE 目标路径: $targetPath"))
+        }
+
+        val encoded = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val parentDir = targetPath.substringBeforeLast('/')
+        val tmpPath = "$parentDir/.he_tmp_${UUID.randomUUID()}"
+        val pkgDir = "/data/user_de/0/$targetPackage"
+
+        val qParent = shellQuote(parentDir)
+        val qTarget = shellQuote(targetPath)
+        val qTmp = shellQuote(tmpPath)
+        val qPkgDir = shellQuote(pkgDir)
+
+        val script = buildString {
+            appendLine("set -e")
+            appendLine("mkdir -p $qParent")
+            appendLine("OWNER=\$(stat -c %u:%g $qPkgDir 2>/dev/null || true)")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qParent 2>/dev/null || true; fi")
+            appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
+            encoded.chunked(76).forEach { appendLine(it) }
+            appendLine("HE_B64_EOF")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp; fi")
+            appendLine("chmod 644 $qTmp")
+            appendLine("chcon --reference=$qPkgDir $qTmp 2>/dev/null || restorecon $qTmp 2>/dev/null || true")
+            appendLine("mv -f $qTmp $qTarget")
+        }
+        val res = exec(script)
+        if (!res.isSuccess) {
+            exec("rm -f $qTmp")
+        }
+        res
+    }
+
+    suspend fun writeSystemConfig(
+        targetPath: String,
+        content: String
+    ): RootCommandResult = withContext(Dispatchers.IO) {
+        if (!isValidAbsolutePath(targetPath) || !targetPath.startsWith("/data/system/hyper_enhanced/")) {
+            return@withContext RootCommandResult(false, -1, emptyList(), listOf("非法系统配置路径: $targetPath"))
+        }
+
+        val encoded = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val parentDir = targetPath.substringBeforeLast('/')
+        val tmpPath = "$parentDir/.he_tmp_${UUID.randomUUID()}"
+
+        val qParent = shellQuote(parentDir)
+        val qTarget = shellQuote(targetPath)
+        val qTmp = shellQuote(tmpPath)
+
+        val script = buildString {
+            appendLine("set -e")
+            appendLine("mkdir -p $qParent")
+            appendLine("chown 1000:1000 $qParent 2>/dev/null || true")
+            appendLine("chmod 700 $qParent")
+            appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
+            encoded.chunked(76).forEach { appendLine(it) }
+            appendLine("HE_B64_EOF")
+            appendLine("chown 1000:1000 $qTmp")
+            appendLine("chmod 600 $qTmp")
+            appendLine("restorecon $qTmp 2>/dev/null || true")
+            appendLine("mv -f $qTmp $qTarget")
+        }
+        val res = exec(script)
+        if (!res.isSuccess) {
+            exec("rm -f $qTmp")
+        }
+        res
+    }
+
     suspend fun grantModulePermissions(packageName: String): RootCommandResult {
         if (!PACKAGE_NAME_REGEX.matches(packageName)) {
             return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))

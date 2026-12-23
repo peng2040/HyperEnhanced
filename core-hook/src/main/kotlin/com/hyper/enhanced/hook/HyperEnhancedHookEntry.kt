@@ -13,6 +13,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.hyper.enhanced.passkey.PasskeyConstants
+import com.hyper.enhanced.passkey.PasskeyHookCoordinator
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONArray
@@ -49,10 +51,16 @@ class HyperEnhancedHookEntry : XposedModule() {
     @Volatile
     private var beanCache: BeanCache? = null
 
+    private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
+
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         runCatching {
             super.onModuleLoaded(param)
         }
+    }
+
+    override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
+        passkeyCoordinator.onSystemServerStarting(param)
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -61,6 +69,9 @@ class HyperEnhancedHookEntry : XposedModule() {
             PKG_XIAOAI -> installXiaoAiHooks(param.classLoader)
             PKG_CALENDAR -> installCalendarHooks(param.classLoader)
             PKG_DESKCLOCK -> installDeskClockHooks(param.classLoader)
+            PasskeyConstants.PKG_SETTINGS,
+            PasskeyConstants.PKG_SECURITY_CENTER,
+            PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param)
         }
     }
 

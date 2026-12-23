@@ -16,6 +16,7 @@ miuix = "0.9.5-rc05"
 libxposedApi = "102.0.0"
 libxposedService = "102.0.0"
 libsu = "6.0.0"
+dexkit = "2.3.1"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
@@ -46,6 +47,7 @@ miuix-nav-android = { module = "top.yukonga.miuix.kmp:miuix-nav-android", versio
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposedApi" }
 libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposedService" }
 libsu-core = { module = "com.github.topjohnwu.libsu:core", version.ref = "libsu" }
+dexkit = { module = "org.luckypray:dexkit", version.ref = "dexkit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

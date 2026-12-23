@@ -30,3 +30,9 @@
 -keep class com.hyper.enhanced.ics.** { *; }
 -keep class com.hyper.enhanced.calendar.** { *; }
 -keep class com.hyper.enhanced.reminder.** { *; }
+-keep class com.hyper.enhanced.passkey.** { *; }
+
+# Keep DexKit and ignore Unsafe warnings
+-keep class org.luckypray.dexkit.** { *; }
+-dontwarn org.luckypray.dexkit.**
+-dontwarn sun.misc.Unsafe
