@@ -259,15 +259,65 @@ class HyperEnhancedHookEntry : XposedModule() {
             return
         }
 
-        // Step 3: Update semester start, total weeks, and section times
+        // Step 2b: Query newly created table setting id (required by PUT /table)
+        val step2b = executeGetRequest(
+            urlString = "$prefix/table?ctId=$newCtId&sourceName=$SOURCE_NAME",
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        val settingId = runCatching {
+            val d = JSONObject(step2b.second).optJSONObject("data")
+            val s = d?.optJSONObject("setting")
+            s?.optLong("id", 1L)?.takeIf { it > 0L } ?: 1L
+        }.getOrDefault(1L)
+        report.appendLine("step2b GET /table settingId=$settingId code=${step2b.first}")
+
+        // Step 3: Update semester start, total weeks, and section times using exact nested setting schema
+        val startSemesterStr = settingObj.optString("startSemester")
+        val hasWeekend = (0 until coursesArray.length()).any { idx ->
+            (coursesArray.optJSONObject(idx)?.optInt("day", 1) ?: 1) > 5
+        }
+        val sectionsArr = JSONArray()
+        runCatching {
+            val rawSections = JSONArray(settingObj.optString("sectionTimes", "[]"))
+            for (i in 0 until rawSections.length()) {
+                val sec = rawSections.optJSONObject(i) ?: continue
+                sectionsArr.put(
+                    JSONObject()
+                        .put("i", sec.optInt("i", i + 1))
+                        .put("s", sec.optString("s"))
+                        .put("e", sec.optString("e"))
+                )
+            }
+        }
+        val totalSections = sectionsArr.length()
+        val morningNum = 5
+        val afternoonNum = 5
+        val nightNum = maxOf(5, totalSections - morningNum - afternoonNum)
+        val extendJson = JSONObject()
+            .put("startSemester", startSemesterStr)
+            .put("degree", "本科/专科")
+            .put("showNotInWeek", true)
+            .put("bgSetting", JSONObject().put("name", "default").put("opacity", 1))
+        val nestedSetting = JSONObject()
+            .put("id", settingId)
+            .put("presentWeek", settingObj.optInt("presentWeek", 1))
+            .put("totalWeek", settingObj.optInt("totalWeek", 20))
+            .put("isWeekend", if (hasWeekend) 1 else 0)
+            .put("morningNum", morningNum)
+            .put("afternoonNum", afternoonNum)
+            .put("nightNum", nightNum)
+            .put("speak", 1)
+            .put("weekStart", settingObj.optInt("weekStart", 1))
+            .put("extend", extendJson.toString())
+            .put("startSemester", startSemesterStr)
+            .put("school", "{}")
+            .put("sections", sectionsArr.toString())
         val updateBody = JSONObject()
             .put("ctId", newCtId)
             .put("name", tableName)
-            .put("startSemester", settingObj.optString("startSemester"))
-            .put("totalWeek", settingObj.optInt("totalWeek", 20))
-            .put("presentWeek", settingObj.optInt("presentWeek", 1))
-            .put("weekStart", settingObj.optInt("weekStart", 1))
-            .put("sectionTimes", settingObj.optString("sectionTimes"))
+            .put("setting", nestedSetting)
             .put("sourceName", SOURCE_NAME)
         val step3 = executeJsonRequest(
             urlString = "$prefix/table",
