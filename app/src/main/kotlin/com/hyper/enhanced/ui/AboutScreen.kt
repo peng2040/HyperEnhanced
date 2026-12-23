@@ -1,11 +1,17 @@
+/*
+ * Layout hierarchy and scroll-linked animation curves replicated from HyperCeiler
+ * (https://github.com/ReChronoRain/HyperCeiler):
+ *   - about_settings.xml (fixed Hero behind scrolling cards)
+ *   - AboutAnimationController.java (continuous scroll-linked scale & alpha)
+ *   - app_device_info_item2.xml & prefs_about_use.xml typography/grouping
+ * Credits and acknowledgements list belong solely to HyperEnhanced dependencies.
+ */
 package com.hyper.enhanced.ui
 
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,19 +38,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.R
@@ -63,59 +67,59 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private data class OpenSourceCredit(
-    val name: String,
-    val meta: String,
+private data class AboutCreditItem(
+    val title: String,
+    val summary: String,
     val url: String
 )
 
 private val INTEGRATED_MODULES = listOf(
-    OpenSourceCredit(
-        name = "HyperPasskey",
-        meta = "Howard20181 · GPL-3.0 · 澎湃系统通行密钥与凭据管理修复（v1.6.0-beta1）",
+    AboutCreditItem(
+        title = "HyperPasskey",
+        summary = "Howard20181 | GPL-3.0",
         url = "https://github.com/Howard20181/HyperPasskey"
     ),
-    OpenSourceCredit(
-        name = "HyperCeiler (BgEffect)",
-        meta = "ReChronoRain · AGPL-3.0 · 关于页动态流光极光着色器与控制器",
+    AboutCreditItem(
+        title = "HyperCeiler (BgEffect & About)",
+        summary = "ReChronoRain | AGPL-3.0",
         url = "https://github.com/ReChronoRain/HyperCeiler"
     )
 )
 
-private val OPEN_SOURCE_DEPENDENCIES = listOf(
-    OpenSourceCredit(
-        name = "MIUIX",
-        meta = "compose-miuix-ui · Apache-2.0 · HyperOS 风格 Jetpack Compose UI 组件库",
+private val OPEN_SOURCE_REFERENCES = listOf(
+    AboutCreditItem(
+        title = "MIUIX",
+        summary = "compose-miuix-ui | Apache-2.0",
         url = "https://github.com/compose-miuix-ui/miuix"
     ),
-    OpenSourceCredit(
-        name = "libxposed (API / Service)",
-        meta = "libxposed · Apache-2.0 · 现代 Xposed 模块接口规范（API 102）",
+    AboutCreditItem(
+        title = "libxposed",
+        summary = "libxposed | Apache-2.0",
         url = "https://github.com/libxposed/api"
     ),
-    OpenSourceCredit(
-        name = "libsu",
-        meta = "topjohnwu · Apache-2.0 · Root Shell 与挂载命名空间管理库",
+    AboutCreditItem(
+        title = "libsu",
+        summary = "topjohnwu | Apache-2.0",
         url = "https://github.com/topjohnwu/libsu"
     ),
-    OpenSourceCredit(
-        name = "DexKit",
-        meta = "LuckyPray · LGPL-3.0 · 高性能运行时 DEX 特征检索与持久化缓存",
+    AboutCreditItem(
+        title = "DexKit",
+        summary = "LuckyPray | LGPL-3.0",
         url = "https://github.com/LuckyPray/DexKit"
     ),
-    OpenSourceCredit(
-        name = "Kotlin & kotlinx",
-        meta = "JetBrains · Apache-2.0 · 协程与序列化基础库",
+    AboutCreditItem(
+        title = "Kotlin & kotlinx",
+        summary = "JetBrains | Apache-2.0",
         url = "https://github.com/JetBrains/kotlinx.coroutines"
     ),
-    OpenSourceCredit(
-        name = "Jetpack Compose & AndroidX",
-        meta = "Google · Apache-2.0 · 声明式 UI、Lifecycle 与 Activity 基础组件",
+    AboutCreditItem(
+        title = "Jetpack Compose & AndroidX",
+        summary = "Google Inc., androidx | Apache-2.0",
         url = "https://developer.android.com/jetpack/compose"
     ),
-    OpenSourceCredit(
-        name = "iCloud 中国节假日日历源",
-        meta = "Apple Inc. · 公共 .ics 订阅源（法定节假日与调休预设在线源）",
+    AboutCreditItem(
+        title = "iCloud 中国节假日日历源",
+        summary = "Apple Inc. | Public ICS Feed",
         url = "https://calendars.icloud.com/holidays/cn_zh.ics"
     )
 )
@@ -125,12 +129,13 @@ fun AboutScreen(
     env: EnvironmentStatus?,
     lsposedFramework: String,
     isActiveTab: Boolean,
-    bottomNavPadding: androidx.compose.ui.unit.Dp,
+    bottomNavPadding: Dp,
     onRefreshEnv: () -> Unit
 ) {
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
     val baseBg = MiuixTheme.colorScheme.background
     val isDark = baseBg.luminance() < 0.5f
 
@@ -142,26 +147,16 @@ fun AboutScreen(
 
     var showLicenseDialog by remember { mutableStateOf(false) }
 
-    val heroFadeAlpha by remember {
+    // Exact HyperCeiler dimens (values/dimens.xml)
+    val heroAreaHeight = 389.dp
+    val actionBarPaddingPx = with(density) { heroAreaHeight.toPx() }.coerceAtLeast(1f)
+    val logoPaddingPx = with(density) { 190.dp.toPx() }.coerceAtLeast(1f)
+    val logoFadeRangePx = with(density) { 76.dp.toPx() }.coerceAtLeast(1f)
+
+    // Only flip boolean when aurora actually scrolls completely out of view (zero recomposition while scrolling)
+    val shouldAnimateAurora by remember {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 0f
-            else (1f - listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 1f)
-        }
-    }
-    val showCompactHeader by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 280
-        }
-    }
-    val headerBg by animateColorAsState(
-        targetValue = if (showCompactHeader) baseBg.copy(alpha = 0.88f) else Color.Transparent,
-        animationSpec = tween(220),
-        label = "aboutHeaderBg"
-    )
-    val headerTitleAlpha by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 1f
-            else ((listState.firstVisibleItemScrollOffset - 180) / 140f).coerceIn(0f, 1f)
+            isActiveTab && scrollState.value < actionBarPaddingPx * 0.98f
         }
     }
 
@@ -174,45 +169,79 @@ fun AboutScreen(
     }
     val heroSubtitleColor = if (isDark) Color(0xFFB7C0DA) else Color(0xFF475470)
 
-    Box(modifier = Modifier.fillMaxSize().background(baseBg)) {
-        // Fullscreen hardware-layer AGSL shader matching HyperCeiler BgEffect architecture
+    val deviceModel = remember { "${Build.MANUFACTURER} ${Build.MODEL}" }
+    val androidLabel = if (env != null) "${env.androidVersion} (API ${env.sdkInt})" else "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+    val osLabel = env?.hyperOsVersion?.takeIf { it.isNotBlank() } ?: "HyperOS"
+    val runtimeStatus = when {
+        env?.kernelSuRootGranted == true && env.lsposedActive ->
+            "KernelSU 已授权 · ${lsposedFramework.ifBlank { "LSPosed API 102" }}"
+        env?.kernelSuRootGranted == true ->
+            "KernelSU 已授权 · LSPosed 未激活"
+        env != null ->
+            "基础模式（未获取 Root）"
+        else ->
+            "检测中..."
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(baseBg)
+    ) {
+        // Layer 0: Fullscreen HyperCeiler BgEffect dynamic shader (continuous alpha 1 -> 0 over 0..389dp)
         HyperAuroraBackground(
             baseBackground = baseBg,
-            animate = isActiveTab && heroFadeAlpha > 0.05f,
-            heroHeightDp = 360.dp,
+            animate = shouldAnimateAurora,
+            heroHeightDp = heroAreaHeight,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = heroFadeAlpha }
+                .graphicsLayer {
+                    val progress = (scrollState.value / actionBarPaddingPx).coerceIn(0f, 1f)
+                    alpha = 1f - progress
+                }
         )
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = bottomNavPadding + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        // Layer 1: Fixed hovering VersionCard Hero behind scrolling cards (AboutAnimationController formula)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(heroAreaHeight)
+                .statusBarsPadding(),
+            contentAlignment = Alignment.Center
         ) {
-            // Centered Hero block floating transparently over the live aurora layer
-            item {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                // app_logo block: stays crisp until logoPaddingPx, then scales 1.0 -> 0.9 and fades out
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(336.dp)
-                        .statusBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier.graphicsLayer {
+                        val sy = scrollState.value.toFloat()
+                        if (sy >= logoPaddingPx) {
+                            val min2 = ((sy - logoPaddingPx) / logoFadeRangePx).coerceIn(0f, 1f)
+                            val scale = 1f - 0.1f * min2
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 1f - min2
+                        } else {
+                            scaleX = 1f
+                            scaleY = 1f
+                            alpha = 1f
+                        }
+                    }
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(76.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .size(86.dp)
+                            .clip(RoundedCornerShape(24.dp))
                             .background(Color(0xFFCBEED7)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_launcher_foreground),
                             contentDescription = "HyperEnhanced 图标",
-                            modifier = Modifier.size(114.dp)
+                            modifier = Modifier.size(129.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(18.dp))
@@ -225,157 +254,142 @@ fun AboutScreen(
                             letterSpacing = 0.2.sp
                         )
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "v$appVersion  |  Beta",
-                        style = MiuixTheme.textStyles.body2,
-                        color = heroSubtitleColor
-                    )
                 }
-            }
 
-            // Integrated modules & reused code
-            item {
-                SmallTitle(
-                    text = "整合模块与代码复用",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            item {
-                CreditCardGroup(
-                    credits = INTEGRATED_MODULES,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onClick = { item ->
-                        haptics.tap()
-                        openExternalUrl(context, item.url)
-                    }
-                )
-            }
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Open source dependencies & data sources
-            item {
-                SmallTitle(
-                    text = "开源依赖与数据源",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            item {
-                CreditCardGroup(
-                    credits = OPEN_SOURCE_DEPENDENCIES,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onClick = { item ->
-                        haptics.tap()
-                        openExternalUrl(context, item.url)
-                    }
-                )
-            }
-
-            // Device & runtime status
-            item {
-                SmallTitle(
-                    text = "设备与运行环境",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        AboutStatusRow(
-                            icon = LineArtIcons.DeviceInfo,
-                            title = "设备型号",
-                            subtitle = "${Build.MANUFACTURER} ${Build.MODEL}"
-                        )
-                        AboutStatusRow(
-                            icon = LineArtIcons.SettingsSliders,
-                            title = "系统版本",
-                            subtitle = if (env != null) {
-                                "${env.hyperOsVersion} · Android ${env.androidVersion} (API ${env.sdkInt})"
-                            } else {
-                                "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-                            }
-                        )
-                        AboutStatusRow(
-                            icon = LineArtIcons.ShieldRoot,
-                            title = "KernelSU Root",
-                            subtitle = when (env?.kernelSuRootGranted) {
-                                true -> "已授权（配置热同步、宿主重启与云端课表写入就绪）"
-                                false -> "未授权（当前为基础模式）"
-                                null -> "检测中..."
-                            }
-                        )
-                        AboutStatusRow(
-                            icon = LineArtIcons.XiaoAiSparkle,
-                            title = "LSPosed 框架",
-                            subtitle = when {
-                                env?.lsposedActive == true -> lsposedFramework.ifBlank { "已激活 (API 102)" }
-                                env != null -> "未激活（请在 LSPosed 勾选 7 项推荐作用域）"
-                                else -> "检测中..."
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Other / License
-            item {
-                SmallTitle(
-                    text = "其他",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Column {
-                        AboutLinkRow(
-                            title = "开源协议",
-                            subtitle = "整合 GPL-3.0 与 AGPL-3.0 组件，依对应协议开放源代码",
-                            onClick = {
-                                haptics.tap()
-                                showLicenseDialog = true
-                            }
-                        )
-                        AboutLinkRow(
-                            title = "重新检测运行环境",
-                            subtitle = "刷新 Root、LSPosed 与各宿主版本信息",
-                            onClick = {
-                                haptics.tap()
-                                onRefreshEnv()
-                            }
-                        )
-                    }
-                }
-            }
-
-            item {
+                // version_layout block: fades and scales first as user starts scrolling
                 Text(
-                    text = "感谢以上开源项目的维护者与贡献者",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 8.dp)
+                    text = "v$appVersion | Beta",
+                    style = MiuixTheme.textStyles.body2,
+                    color = heroSubtitleColor,
+                    modifier = Modifier.graphicsLayer {
+                        val sy = scrollState.value.toFloat()
+                        val min = (sy / actionBarPaddingPx).coerceIn(0f, 1f)
+                        val scale = 1f - 0.1f * min
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (1f - (actionBarPaddingPx / logoPaddingPx) * min).coerceIn(0f, 1f)
+                    }
                 )
             }
         }
 
-        // Scroll-activated compact top bar
+        // Layer 2: Continuous pixel-accurate scrolling content gliding over the fixed Hero
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = bottomNavPadding + 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Exact spacer matching HyperCeiler version_card_click_view (389dp)
+            Spacer(modifier = Modifier.height(heroAreaHeight))
+
+            // DeviceInfoCard (replicates app_device_info_item2.xml hierarchy)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = deviceModel,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                    )
+                    DeviceInfoItem(title = deviceModel, summary = "设备型号")
+                    DeviceInfoItem(title = androidLabel, summary = "Android 版本")
+                    DeviceInfoItem(title = osLabel, summary = "系统版本")
+                    DeviceInfoItem(title = runtimeStatus, summary = "模块运行环境")
+                }
+            }
+
+            // Integrated modules group (prefs_about_use.xml format)
+            SmallTitle(text = "整合模块")
+            AboutCreditCard(
+                items = INTEGRATED_MODULES,
+                onClick = { item ->
+                    haptics.tap()
+                    openExternalUrl(context, item.url)
+                }
+            )
+
+            // Open source references group (prefs_about_use.xml format)
+            SmallTitle(text = "引用")
+            AboutCreditCard(
+                items = OPEN_SOURCE_REFERENCES,
+                onClick = { item ->
+                    haptics.tap()
+                    openExternalUrl(context, item.url)
+                }
+            )
+
+            // Other group (prefs_about.xml bottom section)
+            SmallTitle(text = "其他")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column {
+                    AboutPreferenceRow(
+                        title = "开源协议",
+                        summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
+                        onClick = {
+                            haptics.tap()
+                            showLicenseDialog = true
+                        }
+                    )
+                    AboutPreferenceRow(
+                        title = "重新检测运行环境",
+                        summary = "刷新 Root、LSPosed 与各宿主版本信息",
+                        onClick = {
+                            haptics.tap()
+                            onRefreshEnv()
+                        }
+                    )
+                }
+            }
+
+            Text(
+                text = "感谢所有开源项目的维护者与贡献者",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp)
+            )
+        }
+
+        // Layer 3: Continuously fading header backdrop & centered "关于" title (zero hard cut)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(headerBg)
+                .graphicsLayer {
+                    val sy = scrollState.value.toFloat()
+                    alpha = ((sy - logoPaddingPx * 0.85f) / (logoFadeRangePx * 1.1f)).coerceIn(0f, 1f)
+                }
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to baseBg.copy(alpha = 0.96f),
+                            0.78f to baseBg.copy(alpha = 0.88f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                )
                 .statusBarsPadding()
-                .height(48.dp)
+                .height(60.dp)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(50.dp)
                 .padding(horizontal = 16.dp)
         ) {
             Text(
@@ -385,7 +399,10 @@ fun AboutScreen(
                 color = MiuixTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .alpha(headerTitleAlpha)
+                    .graphicsLayer {
+                        val sy = scrollState.value.toFloat()
+                        alpha = ((sy - logoPaddingPx) / logoFadeRangePx).coerceIn(0f, 1f)
+                    }
             )
             IconButton(
                 onClick = {
@@ -397,11 +414,7 @@ fun AboutScreen(
                 Icon(
                     imageVector = LineArtIcons.Refresh,
                     contentDescription = "重新检测环境",
-                    tint = if (showCompactHeader || !isDark) {
-                        MiuixTheme.colorScheme.onBackground
-                    } else {
-                        Color.White.copy(alpha = 0.9f)
-                    },
+                    tint = MiuixTheme.colorScheme.onBackground.copy(alpha = if (isDark) 0.92f else 0.86f),
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -426,7 +439,7 @@ fun AboutScreen(
                 )
                 Text(
                     text = "• HyperPasskey（:feature-passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
-                        "• HyperCeiler BgEffect（HyperAuroraBackground.kt）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
+                        "• HyperCeiler（BgEffect 动态着色器、关于页结构与滚动联动曲线）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• MIUIX、libxposed、libsu、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
@@ -445,21 +458,40 @@ fun AboutScreen(
 }
 
 @Composable
-private fun CreditCardGroup(
-    credits: List<OpenSourceCredit>,
-    modifier: Modifier = Modifier,
-    onClick: (OpenSourceCredit) -> Unit
+private fun DeviceInfoItem(
+    title: String,
+    summary: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Normal,
+            color = MiuixTheme.colorScheme.onSurface
+        )
+        Text(
+            text = summary,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+    }
+}
+
+@Composable
+private fun AboutCreditCard(
+    items: List<AboutCreditItem>,
+    onClick: (AboutCreditItem) -> Unit
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            credits.forEach { credit ->
-                AboutLinkRow(
-                    title = credit.name,
-                    subtitle = credit.meta,
-                    onClick = { onClick(credit) }
+            items.forEach { item ->
+                AboutPreferenceRow(
+                    title = item.title,
+                    summary = item.summary,
+                    onClick = { onClick(item) }
                 )
             }
         }
@@ -467,9 +499,9 @@ private fun CreditCardGroup(
 }
 
 @Composable
-private fun AboutLinkRow(
+private fun AboutPreferenceRow(
     title: String,
-    subtitle: String,
+    summary: String,
     onClick: () -> Unit
 ) {
     Row(
@@ -493,10 +525,10 @@ private fun AboutLinkRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = subtitle,
+                text = summary,
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -509,48 +541,11 @@ private fun AboutLinkRow(
     }
 }
 
-@Composable
-private fun AboutStatusRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.headline2,
-                color = MiuixTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-            )
-        }
-    }
-}
-
 private fun openExternalUrl(context: Context, url: String) {
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    }
+    }.let { }
 }
