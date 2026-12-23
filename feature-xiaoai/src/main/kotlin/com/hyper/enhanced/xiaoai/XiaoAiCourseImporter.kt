@@ -8,6 +8,8 @@ object XiaoAiCourseImporter {
 
     const val XIAOAI_INJECTED_COURSE_PATH =
         "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"
+    const val XIAOAI_PENDING_CLOUD_IMPORT_PATH =
+        "/data/data/com.miui.voiceassist/files/hyper_enhanced_pending_cloud_import.json"
     const val ACTION_UPDATE_COURSE_DATA = "com.miui.data.action.UPDATE_COURSE_DATA"
     const val ACTION_TIMETABLE_REFRESH = "com.xiaomi.voiceassistant.timeTableWidget.refresh"
     const val ACTION_WIDGET_CONFIG_CHANGED = "com.miui.timetable.config.action.APPWIDGET_CONFIG_CHANGED"
@@ -39,6 +41,21 @@ object XiaoAiCourseImporter {
             )
         }
 
+        val pendingRes = RootShell.writeFileForPackage(
+            targetPackage = HyperOsEnvironment.PKG_XIAOAI,
+            targetPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
+            content = payload
+        )
+        if (!pendingRes.isSuccess) {
+            return XiaoAiImportResult(
+                success = false,
+                courseCount = 0,
+                writtenPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
+                broadcastSent = false,
+                errorMessage = "写入小爱云端同步任务失败：${pendingRes.outputText}"
+            )
+        }
+
         val b1 = RootShell.sendBroadcastAsRoot(ACTION_UPDATE_COURSE_DATA, HyperOsEnvironment.PKG_XIAOAI)
         val b2 = RootShell.sendBroadcastAsRoot(ACTION_TIMETABLE_REFRESH, HyperOsEnvironment.PKG_XIAOAI)
         RootShell.sendBroadcastAsRoot(ACTION_WIDGET_CONFIG_CHANGED, HyperOsEnvironment.PKG_XIAOAI)
@@ -46,7 +63,7 @@ object XiaoAiCourseImporter {
         return XiaoAiImportResult(
             success = true,
             courseCount = schedule.courses.size,
-            writtenPath = XIAOAI_INJECTED_COURSE_PATH,
+            writtenPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
             broadcastSent = b1.isSuccess || b2.isSuccess
         )
     }

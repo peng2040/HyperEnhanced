@@ -1,33 +1,30 @@
 package com.hyper.enhanced.hook
 
+import android.net.Uri
 import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 class HyperEnhancedHookEntry : XposedModule() {
 
     private val hookedWebViewClients = ConcurrentHashMap.newKeySet<String>()
+    private val cloudImportLock = Any()
 
     @Volatile
     private var cachedFileMtime: Long = -1L
 
     @Volatile
     private var cachedBean: Any? = null
-
-    @Volatile
-    private var cachedJsonMtime: Long = -1L
-
-    @Volatile
-    private var cachedRawJson: String? = null
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         runCatching {
@@ -81,6 +78,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     }
 
     private fun installXiaoAiWebViewHooks() {
+        hookWebViewClientClass(WebViewClient::class.java)
         runCatching {
             val setClientMethod = WebView::class.java.getDeclaredMethod(
                 "setWebViewClient",
@@ -107,9 +105,10 @@ class HyperEnhancedHookEntry : XposedModule() {
             hook(targetMethod).intercept { chain ->
                 val request = chain.getArg(1) as? WebResourceRequest
                 if (request != null) {
-                    val intercepted = tryInterceptCourseApi(request)
-                    if (intercepted != null) {
-                        return@intercept intercepted
+                    runCatching {
+                        maybeTriggerCloudImport(request)
+                    }.onFailure { t ->
+                        logError("Cloud import check failed: ${t.message}", t)
                     }
                 }
                 chain.proceed()
@@ -136,71 +135,215 @@ class HyperEnhancedHookEntry : XposedModule() {
         return null
     }
 
-    private fun tryInterceptCourseApi(request: WebResourceRequest): WebResourceResponse? {
-        val method = request.method.orEmpty()
-        if (!method.equals("GET", ignoreCase = true)) return null
-        val path = request.url?.path.orEmpty()
-        val isTables = path.contains("/course-multi/tables") || path.contains("/course/tables")
-        val isSingleTable = !isTables && (path.contains("/course-multi/table") || path.contains("/course/table"))
-        if (!isTables && !isSingleTable) return null
+    private fun maybeTriggerCloudImport(request: WebResourceRequest) {
+        val uri = request.url ?: return
+        val path = uri.path.orEmpty()
+        if (!path.contains("/course-multi-auth/") && !path.contains("/course-multi/")) return
 
-        val rawJson = loadInjectedRawJson() ?: return null
-        val responseBody = if (isTables) {
-            buildTablesEnvelope(rawJson) ?: return null
-        } else {
-            rawJson
+        val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
+        if (!pendingFile.exists() || !pendingFile.canRead()) return
+
+        synchronized(cloudImportLock) {
+            if (!pendingFile.exists() || !pendingFile.canRead()) return
+            logInfo("Detected XiaoAi course API ($path), starting cloud multi-table import")
+            performCloudMultiTableImport(uri, request.requestHeaders.orEmpty(), pendingFile)
         }
-        val origin = request.requestHeaders?.entries
-            ?.firstOrNull { it.key.equals("Origin", ignoreCase = true) }
+    }
+
+    private fun performCloudMultiTableImport(
+        uri: Uri,
+        requestHeaders: Map<String, String>,
+        pendingFile: File
+    ) {
+        val report = StringBuilder()
+        report.appendLine("triggerUri=$uri")
+        val scheme = uri.scheme ?: "https"
+        val host = uri.host ?: return
+        val path = uri.path.orEmpty()
+        val apiSegment = if (path.contains("/course-multi-auth/")) "/course-multi-auth" else "/course-multi"
+        val prefix = "$scheme://$host$apiSegment"
+        val authHeader = requestHeaders.entries
+            .firstOrNull { it.key.equals("Authorization", ignoreCase = true) }
             ?.value
             ?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_ORIGIN
+        val cookieHeader = runCatching {
+            CookieManager.getInstance().getCookie(uri.toString())
+        }.getOrNull()?.takeIf { it.isNotBlank() }
 
-        val headers = mapOf(
-            "Access-Control-Allow-Origin" to origin,
-            "Access-Control-Allow-Credentials" to "true",
-            "Cache-Control" to "no-store",
-            "Content-Type" to "application/json; charset=utf-8"
-        )
-        logInfo("Intercepted H5 course API: $path (tables=$isTables)")
-        return WebResourceResponse(
-            "application/json",
-            "UTF-8",
-            200,
-            "OK",
-            headers,
-            ByteArrayInputStream(responseBody.toByteArray(Charsets.UTF_8))
-        )
-    }
+        report.appendLine("prefix=$prefix hasAuth=${authHeader != null} hasCookie=${cookieHeader != null}")
 
-    private fun buildTablesEnvelope(rawJson: String): String? {
-        return runCatching {
-            val root = JSONObject(rawJson)
-            val dataObj = root.optJSONObject("data") ?: return null
-            val wrapper = JSONObject()
-            wrapper.put("code", 0)
-            wrapper.put("data", JSONArray().put(dataObj))
-            wrapper.toString()
-        }.onFailure { t ->
-            logError("Failed to build /course-multi/tables envelope: ${t.message}", t)
-        }.getOrNull()
-    }
-
-    private fun loadInjectedRawJson(): String? {
-        val file = File(XIAOAI_INJECTED_COURSE_PATH)
-        if (!file.exists() || !file.canRead()) return null
-        val mtime = file.lastModified()
-        if (mtime == cachedJsonMtime && cachedRawJson != null) {
-            return cachedRawJson
+        val rawJson = pendingFile.readText(Charsets.UTF_8)
+        val root = JSONObject(rawJson)
+        val dataObj = root.optJSONObject("data") ?: run {
+            report.appendLine("ERROR: missing data object in pending json")
+            writeResultLog(report.toString())
+            return
         }
-        return runCatching {
-            val text = file.readText(Charsets.UTF_8)
-            cachedJsonMtime = mtime
-            cachedRawJson = text
-            text
-        }.onFailure { t ->
-            logError("Failed to read injected course json: ${t.message}", t)
-        }.getOrNull()
+        val tableName = dataObj.optString("name", "导入课程表").ifBlank { "导入课程表" }
+        val coursesArray = dataObj.optJSONArray("courses") ?: JSONArray()
+        val settingObj = dataObj.optJSONObject("setting") ?: JSONObject()
+
+        // Step 1: Create a new independent table
+        val createBody = JSONObject()
+            .put("name", tableName)
+            .put("current", 0)
+            .put("sourceName", SOURCE_NAME)
+        val step1 = executeJsonRequest(
+            urlString = "$prefix/table",
+            method = "POST",
+            bodyJson = createBody.toString(),
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        report.appendLine("step1 POST /table code=${step1.first} body=${step1.second.take(300)}")
+        val step1Json = runCatching { JSONObject(step1.second) }.getOrNull()
+        val newCtId = step1Json?.optLong("data", -1L) ?: -1L
+        val step1Ok = step1.first == 200 && step1Json?.optInt("code", -1) == 0 && newCtId > 0L
+
+        if (!step1Ok) {
+            writeResultLog(report.toString())
+            return
+        }
+
+        // Step 2: Batch upload courses into the newly created table
+        val uploadCourses = JSONArray()
+        for (i in 0 until coursesArray.length()) {
+            val c = coursesArray.optJSONObject(i) ?: continue
+            val item = JSONObject()
+                .put("name", c.optString("name"))
+                .put("position", c.optString("position"))
+                .put("teacher", c.optString("teacher"))
+                .put("day", c.optInt("day", 1))
+                .put("sections", c.optString("sections"))
+                .put("weeks", c.optString("weeks"))
+                .put("style", c.optString("style"))
+            uploadCourses.put(item)
+        }
+        val batchBody = JSONObject()
+            .put("ctId", newCtId)
+            .put("courses", uploadCourses)
+            .put("sourceName", SOURCE_NAME)
+        val step2 = executeJsonRequest(
+            urlString = "$prefix/courseInfos",
+            method = "POST",
+            bodyJson = batchBody.toString(),
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        report.appendLine("step2 POST /courseInfos code=${step2.first} count=${uploadCourses.length()} body=${step2.second.take(300)}")
+        val step2Json = runCatching { JSONObject(step2.second) }.getOrNull()
+        val step2Ok = step2.first == 200 && step2Json?.optInt("code", -1) == 0
+
+        if (!step2Ok) {
+            writeResultLog(report.toString())
+            return
+        }
+
+        // Step 3: Update semester start, total weeks, and section times
+        val updateBody = JSONObject()
+            .put("ctId", newCtId)
+            .put("name", tableName)
+            .put("startSemester", settingObj.optString("startSemester"))
+            .put("totalWeek", settingObj.optInt("totalWeek", 20))
+            .put("presentWeek", settingObj.optInt("presentWeek", 1))
+            .put("weekStart", settingObj.optInt("weekStart", 1))
+            .put("sectionTimes", settingObj.optString("sectionTimes"))
+            .put("sourceName", SOURCE_NAME)
+        val step3 = executeJsonRequest(
+            urlString = "$prefix/table",
+            method = "PUT",
+            bodyJson = updateBody.toString(),
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        report.appendLine("step3 PUT /table code=${step3.first} body=${step3.second.take(300)}")
+
+        // Step 4: Set the newly created table as current active table
+        val currentBody = JSONObject()
+            .put("ctId", newCtId)
+            .put("sourceName", SOURCE_NAME)
+        val step4 = executeJsonRequest(
+            urlString = "$prefix/table_current",
+            method = "POST",
+            bodyJson = currentBody.toString(),
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        report.appendLine("step4 POST /table_current code=${step4.first} body=${step4.second.take(300)}")
+        val step4Json = runCatching { JSONObject(step4.second) }.getOrNull()
+        if (step4.first != 200 || step4Json?.optInt("code", -1) != 0) {
+            val switchBody = JSONObject()
+                .put("toCtId", newCtId)
+                .put("sourceName", SOURCE_NAME)
+            val step4b = executeJsonRequest(
+                urlString = "$prefix/table_switch",
+                method = "POST",
+                bodyJson = switchBody.toString(),
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            report.appendLine("step4b POST /table_switch code=${step4b.first} body=${step4b.second.take(300)}")
+        }
+
+        // Cleanup pending & local fallback so both fullscreen page and widget read real cloud data
+        runCatching { pendingFile.delete() }
+        runCatching { File(XIAOAI_INJECTED_COURSE_PATH).delete() }
+        cachedBean = null
+        cachedFileMtime = -1L
+        report.appendLine("SUCCESS: cloud table created ctId=$newCtId, local pending/fallback cleaned")
+        writeResultLog(report.toString())
+        logInfo("Cloud multi-table import completed! ctId=$newCtId name=$tableName")
+    }
+
+    private fun executeJsonRequest(
+        urlString: String,
+        method: String,
+        bodyJson: String,
+        authHeader: String?,
+        cookieHeader: String?,
+        origin: String
+    ): Pair<Int, String> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 8000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Origin", origin)
+                if (!authHeader.isNullOrBlank()) {
+                    setRequestProperty("Authorization", authHeader)
+                }
+                if (!cookieHeader.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
+            }
+            conn.outputStream.use { out ->
+                out.write(bodyJson.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            code to text
+        } catch (t: Throwable) {
+            -1 to (t.message ?: t.javaClass.simpleName)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun writeResultLog(content: String) {
+        runCatching {
+            File(XIAOAI_CLOUD_IMPORT_RESULT_PATH).writeText(content, Charsets.UTF_8)
+        }
     }
 
     private fun loadInjectedBean(classLoader: ClassLoader, beanClass: Class<*>): Any? {
@@ -211,7 +354,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             return cachedBean
         }
         return runCatching {
-            val rawJson = loadInjectedRawJson() ?: return null
+            val rawJson = file.readText(Charsets.UTF_8)
             val gsonClass = classLoader.loadClass("com.google.gson.Gson")
             val gson = gsonClass.getDeclaredConstructor().newInstance()
             val fromJson = gsonClass.getMethod("fromJson", String::class.java, Class::class.java)
@@ -244,8 +387,12 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val TAG = "HyperEnhancedHook"
         private const val PKG_XIAOAI = "com.miui.voiceassist"
         private const val PKG_CALENDAR = "com.android.calendar"
-        private const val DEFAULT_ORIGIN = "https://i.xiaomixiaoai.com"
+        private const val SOURCE_NAME = "course-app-production"
         private const val XIAOAI_INJECTED_COURSE_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"
+        private const val XIAOAI_PENDING_CLOUD_IMPORT_PATH =
+            "/data/data/com.miui.voiceassist/files/hyper_enhanced_pending_cloud_import.json"
+        private const val XIAOAI_CLOUD_IMPORT_RESULT_PATH =
+            "/data/data/com.miui.voiceassist/files/hyper_enhanced_cloud_import_result.txt"
     }
 }
