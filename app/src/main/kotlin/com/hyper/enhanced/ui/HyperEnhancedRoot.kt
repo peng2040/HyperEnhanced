@@ -1105,6 +1105,12 @@ private fun AboutTab(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior
 ) {
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.0.0-rc1" }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1123,7 +1129,7 @@ private fun AboutTab(
                     InfoRow(
                         icon = LineArtIcons.InfoCircle,
                         title = "HyperEnhanced",
-                        subtitle = "v0.1.0 · 面向 HyperOS 4 的系统应用增强模块（MIUIX + 莫奈动态取色）"
+                        subtitle = "v$appVersion · 面向 HyperOS 4 的系统应用增强模块（MIUIX + 莫奈动态取色）"
                     )
                     InfoRow(
                         icon = LineArtIcons.ShieldRoot,

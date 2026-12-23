@@ -1,5 +1,8 @@
-# Keep LSPosed XposedModule entry point & hooks intact
+# Keep LSPosed XposedModule entry point, hooks, and WebView JS bridges intact
 -keep class com.hyper.enhanced.hook.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keep class io.github.libxposed.** { *; }
 -dontwarn io.github.libxposed.**
 
@@ -25,4 +28,5 @@
 }
 -keep class com.hyper.enhanced.xiaoai.** { *; }
 -keep class com.hyper.enhanced.ics.** { *; }
+-keep class com.hyper.enhanced.calendar.** { *; }
 -keep class com.hyper.enhanced.reminder.** { *; }
