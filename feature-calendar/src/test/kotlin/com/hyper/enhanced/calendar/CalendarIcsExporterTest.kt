@@ -60,4 +60,16 @@ class CalendarIcsExporterTest {
         assertTrue(holidays.size >= 14)
         assertTrue(lunar.size >= 50)
     }
+
+    @Test
+    fun parsesStandardAndLegacyDurationFormatsAndExportsCrlf() {
+        assertEquals(5_100_000L, CalendarIcsExporter.parseDurationMillis("PT5100S"))
+        assertEquals(5_100_000L, CalendarIcsExporter.parseDurationMillis("P5100S"))
+        assertEquals(7L * 86_400_000L, CalendarIcsExporter.parseDurationMillis("P1W"))
+        assertEquals(2L * 86_400_000L, CalendarIcsExporter.parseDurationMillis("P2D"))
+
+        val ics = CalendarIcsExporter.buildIcsContent("测试", emptyList())
+        assertTrue(ics.contains("BEGIN:VCALENDAR\r\n"))
+        assertTrue(ics.endsWith("END:VCALENDAR\r\n"))
+    }
 }

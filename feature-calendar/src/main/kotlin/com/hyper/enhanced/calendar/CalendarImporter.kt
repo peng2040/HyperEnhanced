@@ -214,14 +214,30 @@ object CalendarImporter {
         collectionColor: Int = COLLECTION_PALETTE.first().second
     ): CalendarImportResult {
         if (preferredCalendarId != null) {
-            return importIntoExistingCalendar(
-                context = context,
-                calendarId = preferredCalendarId,
-                calendarDisplayName = schedule.name,
-                events = schedule.rawEvents,
-                dedupMode = dedupMode,
-                reminderMinutes = reminderMinutes
-            )
+            return withContext(Dispatchers.IO) {
+                if (!hasCalendarPermission(context)) {
+                    RootShell.grantModulePermissions(context.packageName)
+                }
+                if (!hasCalendarPermission(context)) {
+                    return@withContext CalendarImportResult(
+                        success = false,
+                        calendarId = preferredCalendarId,
+                        calendarDisplayName = schedule.name,
+                        insertedCount = 0,
+                        replacedCount = 0,
+                        reminderMinutes = reminderMinutes,
+                        errorMessage = "缺少日历读写权限，请在模块中授予日历权限"
+                    )
+                }
+                importIntoExistingCalendar(
+                    context = context,
+                    calendarId = preferredCalendarId,
+                    calendarDisplayName = schedule.name,
+                    events = schedule.rawEvents,
+                    dedupMode = dedupMode,
+                    reminderMinutes = reminderMinutes
+                )
+            }
         }
         val slug = sanitizeCollectionKey(schedule.name)
         return importEventsAsCollection(
@@ -314,32 +330,72 @@ object CalendarImporter {
 
         var inserted = 0
         val effectiveReminder = reminderMinutes.coerceIn(0, 180)
+        val utcFmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+            .withZone(java.time.ZoneOffset.UTC)
+        val utcDayFmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'000000'Z'")
+            .withZone(java.time.ZoneOffset.UTC)
         for (event in events) {
+            val (normalizedStart, normalizedEnd) = if (event.allDay) {
+                val zone = runCatching { java.time.ZoneId.of(event.timeZoneId) }
+                    .getOrDefault(java.time.ZoneOffset.UTC)
+                val s = if (event.startEpochMillis % 86_400_000L == 0L) {
+                    event.startEpochMillis
+                } else {
+                    java.time.Instant.ofEpochMilli(event.startEpochMillis)
+                        .atZone(zone)
+                        .toLocalDate()
+                        .atStartOfDay(java.time.ZoneOffset.UTC)
+                        .toInstant()
+                        .toEpochMilli()
+                }
+                val rawE = if (event.endEpochMillis % 86_400_000L == 0L) {
+                    event.endEpochMillis
+                } else {
+                    java.time.Instant.ofEpochMilli(event.endEpochMillis)
+                        .atZone(zone)
+                        .toLocalDate()
+                        .atStartOfDay(java.time.ZoneOffset.UTC)
+                        .toInstant()
+                        .toEpochMilli()
+                }
+                val e = if (rawE > s) rawE else s + 86_400_000L
+                s to e
+            } else {
+                event.startEpochMillis to event.endEpochMillis
+            }
             val hasReminders = !event.allDay && (event.alarmMinutesList.isNotEmpty() || effectiveReminder > 0)
             val values = ContentValues().apply {
                 put(CalendarContract.Events.CALENDAR_ID, calendarId)
                 put(CalendarContract.Events.TITLE, event.summary)
                 put(CalendarContract.Events.EVENT_LOCATION, event.location)
                 put(CalendarContract.Events.DESCRIPTION, event.description)
-                put(CalendarContract.Events.DTSTART, event.startEpochMillis)
+                put(CalendarContract.Events.DTSTART, normalizedStart)
                 put(CalendarContract.Events.EVENT_TIMEZONE, if (event.allDay) "UTC" else event.timeZoneId)
                 put(CalendarContract.Events.ALL_DAY, if (event.allDay) 1 else 0)
                 put(CalendarContract.Events.HAS_ALARM, if (hasReminders) 1 else 0)
                 put(CalendarContract.Events.UID_2445, event.uid)
                 put(CalendarContract.Events.CUSTOM_APP_PACKAGE, MODULE_SOURCE_TAG)
                 put(CalendarContract.Events.CUSTOM_APP_URI, "$collectionUriPrefix${event.uid}")
+                if (event.exDateMillis.isNotEmpty()) {
+                    val fmt = if (event.allDay) utcDayFmt else utcFmt
+                    val exDateCsv = event.exDateMillis
+                        .distinct()
+                        .sorted()
+                        .joinToString(",") { ms -> fmt.format(java.time.Instant.ofEpochMilli(ms)) }
+                    put(CalendarContract.Events.EXDATE, exDateCsv)
+                }
                 if (!event.rawRRule.isNullOrBlank()) {
                     val durationStr = if (event.allDay) {
-                        val days = ((event.endEpochMillis - event.startEpochMillis) / 86_400_000L).coerceAtLeast(1L)
+                        val days = ((normalizedEnd - normalizedStart) / 86_400_000L).coerceAtLeast(1L)
                         "P${days}D"
                     } else {
-                        val durationSec = ((event.endEpochMillis - event.startEpochMillis) / 1000L).coerceAtLeast(60L)
-                        "P${durationSec}S"
+                        val durationSec = ((normalizedEnd - normalizedStart) / 1000L).coerceAtLeast(60L)
+                        "PT${durationSec}S"
                     }
                     put(CalendarContract.Events.RRULE, event.rawRRule)
                     put(CalendarContract.Events.DURATION, durationStr)
                 } else {
-                    put(CalendarContract.Events.DTEND, event.endEpochMillis)
+                    put(CalendarContract.Events.DTEND, normalizedEnd)
                 }
             }
 

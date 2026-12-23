@@ -60,11 +60,18 @@ object ClassCountdownPlanner {
             )
         }
 
+        val dismissedIds = buildSet {
+            addAll(config.dismissedCountdownCourseIds)
+            if (config.dismissedCountdownCourseId.isNotBlank()) {
+                add(config.dismissedCountdownCourseId)
+            }
+        }
+
         // Active countdown window: start - lead <= now < start
         val activeCourse = futureCourses.firstOrNull { course ->
             val windowStart = course.startEpochMillis - leadMs
             nowMs in windowStart until course.startEpochMillis &&
-                course.id != config.dismissedCountdownCourseId
+                course.id !in dismissedIds
         }
 
         if (activeCourse != null) {
@@ -90,7 +97,7 @@ object ClassCountdownPlanner {
 
         // Not in an active window (or current course was dismissed): find next eligible course
         val nextCourse = futureCourses.firstOrNull { course ->
-            course.id != config.dismissedCountdownCourseId && (course.startEpochMillis - leadMs) > nowMs
+            course.id !in dismissedIds && (course.startEpochMillis - leadMs) > nowMs
         } ?: return CountdownEvaluation(
             shouldShow = false,
             active = null,
@@ -101,7 +108,7 @@ object ClassCountdownPlanner {
         val nextStartDt = Instant.ofEpochMilli(nextCourse.startEpochMillis).atZone(zone)
         val nextTriggerMs = nextCourse.startEpochMillis - leadMs
         val nextTriggerDt = Instant.ofEpochMilli(nextTriggerMs).atZone(zone)
-        val dayPrefix = if (nextStartDt.toLocalDate() == today) "今日" else "明日"
+        val dayPrefix = if (nextTriggerDt.toLocalDate() == today) "今日" else "明日"
         val triggerText = nextTriggerDt.toLocalTime().format(TIME_FMT)
         val startText = nextStartDt.toLocalTime().format(TIME_FMT)
 

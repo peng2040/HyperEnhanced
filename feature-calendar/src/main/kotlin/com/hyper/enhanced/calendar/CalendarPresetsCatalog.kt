@@ -268,34 +268,92 @@ object CalendarPresetsCatalog {
 
 object OnlineIcsFetcher {
 
+    private const val MAX_ICS_BYTES = 5 * 1024 * 1024
+    private const val MAX_REDIRECTS = 5
+
     suspend fun fetchRawIcs(urlString: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = urlString.trim()
-            val normalized = when {
+            var currentUrl = when {
                 trimmed.startsWith("webcal://", ignoreCase = true) -> "https://" + trimmed.substring(9)
                 else -> trimmed
             }
-            require(normalized.startsWith("http://") || normalized.startsWith("https://")) {
+            require(
+                currentUrl.startsWith("http://", ignoreCase = true) ||
+                    currentUrl.startsWith("https://", ignoreCase = true)
+            ) {
                 "仅支持 http://、https:// 或 webcal:// 链接"
             }
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(normalized).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    connectTimeout = 10_000
-                    readTimeout = 15_000
-                    setRequestProperty("User-Agent", "HyperEnhanced/0.1.0 (Android)")
-                    setRequestProperty("Accept", "text/calendar, text/plain, */*")
+
+            var redirects = 0
+            while (true) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val url = URL(currentUrl)
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        instanceFollowRedirects = false
+                        connectTimeout = 10_000
+                        readTimeout = 15_000
+                        setRequestProperty("User-Agent", "HyperEnhanced/1.0.0-rc1 (Android)")
+                        setRequestProperty("Accept", "text/calendar, text/plain, */*")
+                    }
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val location = conn.getHeaderField("Location")?.trim()
+                            ?: error("服务器返回重定向 HTTP $code，但缺少 Location")
+                        require(redirects < MAX_REDIRECTS) { "重定向次数过多（超过 $MAX_REDIRECTS 次）" }
+                        val resolved = URL(url, location)
+                        val oldHttps = url.protocol.equals("https", ignoreCase = true)
+                        val newProtocol = resolved.protocol.lowercase()
+                        require(newProtocol == "http" || newProtocol == "https") {
+                            "不支持的重定向协议：$newProtocol"
+                        }
+                        if (oldHttps && newProtocol == "http") {
+                            error("出于安全考虑已拦截 HTTPS → HTTP 降级重定向")
+                        }
+                        currentUrl = resolved.toString()
+                        redirects++
+                        continue
+                    }
+                    require(code in 200..299) { "服务器返回 HTTP $code" }
+                    val declaredLength = conn.contentLengthLong
+                    require(declaredLength <= MAX_ICS_BYTES) { "订阅文件超过 5 MB 限制" }
+                    val charset = parseCharset(conn.contentType)
+                    val bytes = readBoundedBytes(conn.inputStream, MAX_ICS_BYTES)
+                    val text = String(bytes, charset)
+                    require(text.contains("BEGIN:VCALENDAR")) { "返回内容不是有效的 .ics 日历文件" }
+                    return@runCatching text
+                } finally {
+                    conn?.disconnect()
                 }
-                val code = conn.responseCode
-                require(code in 200..299) { "服务器返回 HTTP $code" }
-                val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                require(text.contains("BEGIN:VCALENDAR")) { "返回内容不是有效的 .ics 日历文件" }
-                text
-            } finally {
-                conn?.disconnect()
             }
+            @Suppress("UNREACHABLE_CODE")
+            error("无法获取订阅内容")
+        }
+    }
+
+    private fun parseCharset(contentType: String?): java.nio.charset.Charset {
+        if (contentType.isNullOrBlank()) return Charsets.UTF_8
+        val match = Regex("""charset\s*=\s*["']?([^;"'\s]+)""", RegexOption.IGNORE_CASE)
+            .find(contentType) ?: return Charsets.UTF_8
+        return runCatching { java.nio.charset.Charset.forName(match.groupValues[1]) }
+            .getOrDefault(Charsets.UTF_8)
+    }
+
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        input.use { stream ->
+            val buffer = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                require(total <= maxBytes) { "订阅文件超过 5 MB 限制" }
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
         }
     }
 

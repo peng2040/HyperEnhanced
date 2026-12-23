@@ -177,11 +177,27 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun parseUri(uri: Uri): Result<CourseScheduleModel> = withContext(Dispatchers.IO) {
         runCatching {
+            val maxBytes = 5 * 1024 * 1024
+            val declaredSize = resolveFileSize(uri)
+            if (declaredSize != null && declaredSize > maxBytes) {
+                error(".ics 文件超过 5 MB 限制")
+            }
             val fileName = resolveDisplayName(uri)?.removeSuffix(".ics")?.removeSuffix(".ICS")
                 ?.takeIf { it.isNotBlank() } ?: "导入课程表"
-            val content = context.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader(Charsets.UTF_8).readText()
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(8192)
+                val out = java.io.ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) error(".ics 文件超过 5 MB 限制")
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
             } ?: error("无法读取所选 .ics 文件内容")
+            val content = String(bytes, Charsets.UTF_8)
             CourseScheduleMapper.parseToSchedule(content, fallbackName = fileName)
         }
     }
@@ -300,5 +316,12 @@ class HyperEnhancedRepository(private val context: Context) {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment
+    }
+
+    private fun resolveFileSize(uri: Uri): Long? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        }.getOrNull()
     }
 }

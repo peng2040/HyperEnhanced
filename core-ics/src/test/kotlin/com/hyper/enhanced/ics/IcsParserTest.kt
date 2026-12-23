@@ -177,4 +177,50 @@ class IcsParserTest {
             }
         }
     }
+
+    @Test
+    fun normalizesAllDayValueDateToUtcMidnight() {
+        val ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:holiday-20261001
+            SUMMARY:国庆节
+            DTSTART;VALUE=DATE:20261001
+            DTEND;VALUE=DATE:20261002
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val (_, events) = IcsParser.parse(ics)
+        assertEquals(1, events.size)
+        val ev = events.first()
+        assertTrue(ev.allDay)
+        assertEquals("UTC", ev.timeZoneId)
+        assertEquals(0L, ev.startEpochMillis % 86_400_000L)
+        assertEquals(86_400_000L, ev.endEpochMillis - ev.startEpochMillis)
+    }
+
+    @Test
+    fun parsesQuotedColonInTzidParamAndInclusiveDateUntil() {
+        val ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:quoted-param
+            SUMMARY:软件工程
+            DTSTART;TZID="UTC+08:00":20260907T080000
+            DTEND;TZID="UTC+08:00":20260907T092500
+            RRULE:FREQ=WEEKLY;INTERVAL=1;UNTIL=20260914
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val (_, events) = IcsParser.parse(ics)
+        assertEquals(1, events.size)
+        val ev = events.first()
+        assertEquals("软件工程", ev.summary)
+        val instances = IcsParser.expandOccurrences(ev)
+        assertEquals(2, instances.size)
+    }
 }

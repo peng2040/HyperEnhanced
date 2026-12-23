@@ -180,4 +180,32 @@ class ClassAlarmPlannerTest {
             DeskClockAlarmSyncer.escapeContentBindValue("午休起床 · 离散数学:实验")
         )
     }
+
+    @Test
+    fun `does not arm tomorrow later noon alarm before 1440 when today earlier noon alarm already rang`() {
+        val today = LocalDate.of(2026, 10, 12)
+        val tomorrow = today.plusDays(1)
+        val now = ZonedDateTime.of(today, LocalTime.of(14, 0), zone)
+        val items = listOf(
+            classItem(today, LocalTime.of(14, 20), LocalTime.of(15, 45), "今日早午课"),
+            classItem(tomorrow, LocalTime.of(14, 40), LocalTime.of(16, 5), "明日晚午课")
+        )
+
+        val plan = ClassAlarmPlanner.buildPlan(items, SmartClassAlarmConfig(noonLeadMinutes = 25), now)
+        assertFalse("Must not arm 14:15 at 14:00 today", plan.noon.shouldEnable)
+    }
+
+    @Test
+    fun `respects sunday weekStart when parsing XiaoAi CourseData xml`() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+            <map>
+                <string name="weekCourseBean">{&quot;code&quot;:0,&quot;data&quot;:{&quot;id&quot;:1,&quot;name&quot;:&quot;周日表&quot;,&quot;courses&quot;:[{&quot;ctId&quot;:1,&quot;day&quot;:7,&quot;id&quot;:&quot;201&quot;,&quot;name&quot;:&quot;周日实验&quot;,&quot;position&quot;:&quot;A101&quot;,&quot;sections&quot;:&quot;1,2&quot;,&quot;teacher&quot;:&quot;李&quot;,&quot;weeks&quot;:&quot;1&quot;}],&quot;setting&quot;:{&quot;presentWeek&quot;:1,&quot;startSemester&quot;:&quot;1788019200000&quot;,&quot;totalWeek&quot;:20,&quot;weekStart&quot;:7}}}</string>
+            </map>
+        """.trimIndent()
+        // 1788019200000 = 2026-08-30 00:00:00+08:00 (Sunday)
+        val parsed = XiaoAiCourseDataParser.parseCourseDataXml(xml, ZoneId.of("America/New_York"))!!
+        assertEquals(LocalDate.of(2026, 8, 30), parsed.semesterStartMonday)
+        assertEquals(java.time.DayOfWeek.SUNDAY, parsed.weekStartDay)
+    }
 }

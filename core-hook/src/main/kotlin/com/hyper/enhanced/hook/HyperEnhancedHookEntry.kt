@@ -22,22 +22,32 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class HyperEnhancedHookEntry : XposedModule() {
 
-    private val hookedWebViewClients = ConcurrentHashMap.newKeySet<String>()
-    private val bridgedWebViews = ConcurrentHashMap.newKeySet<Int>()
+    private data class BeanCache(val mtime: Long, val length: Long, val bean: Any)
+
+    private val hookedWebViewMethods = ConcurrentHashMap.newKeySet<String>()
+    private val bridgedWebViews = Collections.synchronizedMap(WeakHashMap<WebView, Boolean>())
     private val cloudImportLock = Any()
+    private val cloudImportRunning = AtomicBoolean(false)
+    private val cloudImportExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "he-xiaoai-cloud-import").apply { isDaemon = true }
+    }
+    private val pendingFailCounts = ConcurrentHashMap<String, Int>()
+    private val consumedPendingSignatures = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var lastXiaoAiWebView: WeakReference<WebView>? = null
 
     @Volatile
-    private var cachedFileMtime: Long = -1L
-
-    @Volatile
-    private var cachedBean: Any? = null
+    private var beanCache: BeanCache? = null
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         runCatching {
@@ -70,9 +80,12 @@ class HyperEnhancedHookEntry : XposedModule() {
                     val result = chain.proceed()
                     val activity = chain.thisObject as? Activity
                     if (activity != null) {
+                        val actRef = WeakReference(activity)
                         Handler(Looper.getMainLooper()).postDelayed({
+                            val act = actRef.get() ?: return@postDelayed
+                            if (act.isFinishing || act.isDestroyed) return@postDelayed
                             runCatching {
-                                injectIntoDeskClockSettingsActivity(classLoader, activity)
+                                injectIntoDeskClockSettingsActivity(classLoader, act)
                             }.onFailure { t ->
                                 logError("DeskClock settings injection failed ($actName): ${t.message}", t)
                             }
@@ -128,9 +141,12 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val result = chain.proceed()
                 val activity = chain.thisObject as? Activity
                 if (activity != null) {
+                    val actRef = WeakReference(activity)
                     Handler(Looper.getMainLooper()).postDelayed({
+                        val act = actRef.get() ?: return@postDelayed
+                        if (act.isFinishing || act.isDestroyed) return@postDelayed
                         runCatching {
-                            injectIntoCalendarSettingsActivity(classLoader, activity)
+                            injectIntoCalendarSettingsActivity(classLoader, act)
                         }.onFailure { t ->
                             logError("Calendar settings injection failed: ${t.message}", t)
                         }
@@ -257,7 +273,8 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val before = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
                 val res = runCatching { m.invoke(testCat, testPref) as? Boolean ?: false }
                 val after = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
-                if (after > before || res.getOrNull() == true) {
+                val added = if (listFieldOnGroup != null) after > before else res.getOrNull() == true
+                if (added) {
                     addPrefMethod = m
                     break
                 }
@@ -266,27 +283,51 @@ class HyperEnhancedHookEntry : XposedModule() {
         if (addPrefMethod == null) return
         addPrefMethod.isAccessible = true
 
-        // Resolve Preference.setKey(String): NEVER match setDependency(String) / setFragment(String)
+        // Resolve Preference.setKey(String): prefer exact name, else verify round-trip through findPreference
         val setKeyMethod = prefClass.declaredMethods.firstOrNull { m ->
             m.name == "setKey" &&
                 m.parameterTypes.size == 1 &&
                 m.parameterTypes[0] == String::class.java &&
                 m.returnType == Void.TYPE
         }?.apply { isAccessible = true } ?: run {
-            val keyField = prefClass.declaredFields.firstOrNull { it.name == "mKey" }
-                ?: prefClass.declaredFields.firstOrNull { it.type == String::class.java }
-            keyField?.isAccessible = true
-            prefClass.declaredMethods.firstOrNull { m ->
-                if (!java.lang.reflect.Modifier.isPublic(m.modifiers)) return@firstOrNull false
-                if (m.parameterTypes.size != 1 || m.parameterTypes[0] != String::class.java || m.returnType != Void.TYPE) {
-                    return@firstOrNull false
-                }
-                if (m.name == "setDependency" || m.name == "setFragment") return@firstOrNull false
-                m.isAccessible = true
-                val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
-                runCatching { m.invoke(p, "__he_key_probe__") }
-                keyField != null && runCatching { keyField.get(p) == "__he_key_probe__" }.getOrDefault(false)
+            val baseCatClass = classLoader.loadClass("androidx.preference.PreferenceCategory")
+            val candidates = prefClass.declaredMethods.filter { m ->
+                java.lang.reflect.Modifier.isPublic(m.modifiers) &&
+                    m.parameterTypes.size == 1 &&
+                    m.parameterTypes[0] == String::class.java &&
+                    m.returnType == Void.TYPE &&
+                    m.name != "setDependency" &&
+                    m.name != "setFragment"
             }
+            var found: java.lang.reflect.Method? = null
+            if (findPrefMethod != null) {
+                for (m in candidates) {
+                    m.isAccessible = true
+                    val testCat = instantiatePreference(baseCatClass, prefContext) ?: continue
+                    val p = instantiatePreference(prefClass, prefContext) ?: continue
+                    val probeKey = "__he_key_probe__"
+                    runCatching { m.invoke(p, probeKey) }
+                    runCatching { addPrefMethod.invoke(testCat, p) }
+                    val hit = runCatching { findPrefMethod.invoke(testCat, probeKey) }.getOrNull()
+                    if (hit === p) {
+                        found = m
+                        break
+                    }
+                }
+            }
+            if (found == null) {
+                val keyField = prefClass.declaredFields.firstOrNull { it.name == "mKey" }
+                    ?.apply { isAccessible = true }
+                if (keyField != null) {
+                    found = candidates.firstOrNull { m ->
+                        m.isAccessible = true
+                        val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
+                        runCatching { m.invoke(p, "__he_key_probe__") }
+                        runCatching { keyField.get(p) == "__he_key_probe__" }.getOrDefault(false)
+                    }
+                }
+            }
+            found
         }
 
         val charSeqFields = prefClass.declaredFields.filter { it.type == CharSequence::class.java }
@@ -362,14 +403,18 @@ class HyperEnhancedHookEntry : XposedModule() {
             }
         }
 
-        val category = instantiatePreference(prefCategoryClass, prefContext) ?: return
+        val category = instantiatePreference(prefCategoryClass, prefContext)
+            ?: instantiatePreference(classLoader.loadClass("androidx.preference.PreferenceCategory"), prefContext)
+            ?: return
         setKeyMethod?.invoke(category, categoryKey)
         setTitleMethod?.invoke(category, categoryTitle)
         setOrderMethod?.invoke(category, -100)
         addPrefMethod.invoke(screen, category)
 
         for (item in items) {
-            val pref = instantiatePreference(itemPrefClass, prefContext) ?: continue
+            val pref = instantiatePreference(itemPrefClass, prefContext)
+                ?: instantiatePreference(prefClass, prefContext)
+                ?: continue
             setKeyMethod?.invoke(pref, item.key)
             setTitleMethod?.invoke(pref, item.title)
             setSummaryMethod?.invoke(pref, item.summary)
@@ -379,12 +424,16 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val listener = Proxy.newProxyInstance(
                     classLoader,
                     arrayOf(onClickInterface)
-                ) { _, method, _ ->
-                    if (method.name == clickMethodName) {
-                        launchBridgeActivity(activity, item.bridgeMode)
-                        true
-                    } else {
-                        false
+                ) { proxy, method, args ->
+                    when (method.name) {
+                        "toString" -> "HyperEnhancedClickProxy(${item.key})"
+                        "hashCode" -> System.identityHashCode(proxy)
+                        "equals" -> proxy === args?.firstOrNull()
+                        clickMethodName -> {
+                            launchBridgeActivity(activity, item.bridgeMode)
+                            true
+                        }
+                        else -> false
                     }
                 }
                 setOnClickMethod.invoke(pref, listener)
@@ -420,18 +469,17 @@ class HyperEnhancedHookEntry : XposedModule() {
         activity: Activity,
         prefScreenClass: Class<*>
     ): Any? {
-        val visited = HashSet<Int>()
+        val visited = IdentityHashMap<Any, Boolean>()
         val queue = ArrayDeque<Pair<Any, Int>>()
         queue.add(activity to 0)
         var scanned = 0
 
-        while (queue.isNotEmpty() && scanned < 600) {
+        while (queue.isNotEmpty() && scanned < 900) {
             val (obj, depth) = queue.removeFirst()
-            val id = System.identityHashCode(obj)
-            if (!visited.add(id)) continue
+            if (visited.put(obj, true) != null) continue
             scanned++
             if (prefScreenClass.isInstance(obj)) return obj
-            if (depth >= 6) continue
+            if (depth >= 9) continue
 
             if (obj is Collection<*>) {
                 for (el in obj) {
@@ -495,10 +543,14 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val act = chain.thisObject as? Activity
                 if (act != null && act.javaClass.name.contains("AiWebActivity")) {
                     val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
-                    val wv = lastXiaoAiWebView?.get()
-                    if (pendingFile.exists() && wv != null) {
+                    val wvRef = lastXiaoAiWebView
+                    val actRef = WeakReference(act)
+                    if (pendingFile.exists() && wvRef?.get() != null) {
                         Handler(Looper.getMainLooper()).postDelayed({
                             runCatching {
+                                val a = actRef.get() ?: return@postDelayed
+                                val wv = wvRef.get() ?: return@postDelayed
+                                if (a.isFinishing || a.isDestroyed || !wv.isAttachedToWindow) return@postDelayed
                                 if (File(XIAOAI_PENDING_CLOUD_IMPORT_PATH).exists()) {
                                     logInfo("Pending cloud import detected on AiWebActivity resume; reloading WebView")
                                     wv.reload()
@@ -568,79 +620,99 @@ class HyperEnhancedHookEntry : XposedModule() {
     }
 
     private fun ensureXiaoAiJsBridge(webView: WebView) {
-        val id = System.identityHashCode(webView)
-        if (!bridgedWebViews.add(id)) return
-        runCatching {
-            webView.addJavascriptInterface(XiaoAiJsBridge(WeakReference(webView)), "HyperEnhancedBridge")
-            logInfo("Registered HyperEnhancedBridge JavascriptInterface on WebView#$id")
-        }.onFailure { t ->
-            logError("Failed to register JavascriptInterface: ${t.message}", t)
+        synchronized(bridgedWebViews) {
+            if (bridgedWebViews.containsKey(webView)) return
+            runCatching {
+                webView.addJavascriptInterface(XiaoAiJsBridge(WeakReference(webView)), "HyperEnhancedBridge")
+                bridgedWebViews[webView] = true
+                logInfo("Registered HyperEnhancedBridge JavascriptInterface on WebView#${System.identityHashCode(webView)}")
+            }.onFailure { t ->
+                logError("Failed to register JavascriptInterface: ${t.message}", t)
+            }
         }
+    }
+
+    private fun isTrustedXiaoAiScheduleUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val lower = url.lowercase()
+        return lower.contains("ai-schedule") ||
+            runCatching {
+                val host = Uri.parse(url).host?.lowercase().orEmpty()
+                host.endsWith(".mi.com") || host.endsWith(".xiaomi.com")
+            }.getOrDefault(false)
     }
 
     private inner class XiaoAiJsBridge(private val webViewRef: WeakReference<WebView>) {
         @JavascriptInterface
         fun openIcsImport() {
             Handler(Looper.getMainLooper()).post {
-                val ctx = webViewRef.get()?.context ?: return@post
-                launchBridgeActivity(ctx, BRIDGE_MODE_XIAOAI_IMPORT)
+                val wv = webViewRef.get() ?: return@post
+                if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
+                launchBridgeActivity(wv.context, BRIDGE_MODE_XIAOAI_IMPORT)
             }
         }
 
         @JavascriptInterface
         fun openCourseAlarmControl() {
             Handler(Looper.getMainLooper()).post {
-                val ctx = webViewRef.get()?.context ?: return@post
-                launchBridgeActivity(ctx, BRIDGE_MODE_CLASS_ALARM_CONTROL)
+                val wv = webViewRef.get() ?: return@post
+                if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
+                launchBridgeActivity(wv.context, BRIDGE_MODE_CLASS_ALARM_CONTROL)
             }
         }
     }
 
     private fun hookWebViewClientClass(clientClass: Class<*>) {
-        val className = clientClass.name
-        if (!hookedWebViewClients.add(className)) return
         findShouldInterceptRequest(clientClass)?.let { targetMethod ->
-            runCatching {
-                hook(targetMethod).intercept { chain ->
-                    val webView = chain.getArg(0) as? WebView
-                    val request = chain.getArg(1) as? WebResourceRequest
-                    if (request != null) {
-                        val urlStr = request.url?.toString().orEmpty()
-                        if (webView != null && (urlStr.contains("ai-schedule") || urlStr.contains("course-multi") || urlStr.contains("p__settings__index"))) {
-                            lastXiaoAiWebView = WeakReference(webView)
-                            if (urlStr.contains("p__settings__index")) {
-                                scheduleAcademicImportPatch(webView)
+            val key = "${targetMethod.declaringClass.name}#${targetMethod.name}"
+            if (hookedWebViewMethods.add(key)) {
+                runCatching {
+                    hook(targetMethod).intercept { chain ->
+                        val webView = chain.getArg(0) as? WebView
+                        val request = chain.getArg(1) as? WebResourceRequest
+                        if (request != null) {
+                            val urlStr = request.url?.toString().orEmpty()
+                            if (webView != null && (urlStr.contains("ai-schedule") || urlStr.contains("course-multi") || urlStr.contains("p__settings__index"))) {
+                                lastXiaoAiWebView = WeakReference(webView)
+                                if (urlStr.contains("p__settings__index")) {
+                                    scheduleAcademicImportPatch(webView)
+                                }
+                            }
+                            runCatching {
+                                maybeTriggerCloudImport(request)
+                            }.onFailure { t ->
+                                logError("Cloud import check failed: ${t.message}", t)
                             }
                         }
-                        runCatching {
-                            maybeTriggerCloudImport(request)
-                        }.onFailure { t ->
-                            logError("Cloud import check failed: ${t.message}", t)
-                        }
+                        chain.proceed()
                     }
-                    chain.proceed()
+                    logInfo("Hooked $key")
+                }.onFailure { t ->
+                    hookedWebViewMethods.remove(key)
+                    logError("Failed to hook $key: ${t.message}", t)
                 }
-                logInfo("Hooked $className.shouldInterceptRequest")
-            }.onFailure { t ->
-                logError("Failed to hook $className.shouldInterceptRequest: ${t.message}", t)
             }
         }
 
         findOnPageFinished(clientClass)?.let { pageFinishedMethod ->
-            runCatching {
-                hook(pageFinishedMethod).intercept { chain ->
-                    val res = chain.proceed()
-                    val webView = chain.getArg(0) as? WebView
-                    val url = chain.getArg(1) as? String
-                    if (webView != null && url != null && url.contains("ai-schedule")) {
-                        lastXiaoAiWebView = WeakReference(webView)
-                        scheduleAcademicImportPatch(webView)
+            val key = "${pageFinishedMethod.declaringClass.name}#${pageFinishedMethod.name}"
+            if (hookedWebViewMethods.add(key)) {
+                runCatching {
+                    hook(pageFinishedMethod).intercept { chain ->
+                        val res = chain.proceed()
+                        val webView = chain.getArg(0) as? WebView
+                        val url = chain.getArg(1) as? String
+                        if (webView != null && url != null && url.contains("ai-schedule")) {
+                            lastXiaoAiWebView = WeakReference(webView)
+                            scheduleAcademicImportPatch(webView)
+                        }
+                        res
                     }
-                    res
+                    logInfo("Hooked $key")
+                }.onFailure { t ->
+                    hookedWebViewMethods.remove(key)
+                    logError("Failed to hook $key: ${t.message}", t)
                 }
-                logInfo("Hooked $className.onPageFinished")
-            }.onFailure { t ->
-                logError("Failed to hook $className.onPageFinished: ${t.message}", t)
             }
         }
     }
@@ -649,15 +721,19 @@ class HyperEnhancedHookEntry : XposedModule() {
         val config = loadHostConfig(PKG_XIAOAI)
         val reviveAcademic = config.optBoolean("xiaoAiReviveAcademicImport", true)
         val takeoverReminder = config.optBoolean("xiaoAiTakeoverCourseReminder", true)
-        if (!reviveAcademic && !takeoverReminder) return
         val script = buildXiaoAiSettingsPatchJs(
             reviveAcademic = reviveAcademic,
             takeoverReminder = takeoverReminder
         )
+        val wvRef = WeakReference(webView)
         Handler(Looper.getMainLooper()).postDelayed({
+            val wv = wvRef.get() ?: return@postDelayed
+            if (!wv.isAttachedToWindow) return@postDelayed
             runCatching {
-                ensureXiaoAiJsBridge(webView)
-                webView.evaluateJavascript(script, null)
+                if (reviveAcademic || takeoverReminder) {
+                    ensureXiaoAiJsBridge(wv)
+                }
+                wv.evaluateJavascript(script, null)
             }
         }, 300L)
     }
@@ -695,6 +771,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     }
 
     private fun maybeTriggerCloudImport(request: WebResourceRequest) {
+        if (request.method.equals("OPTIONS", ignoreCase = true)) return
         val uri = request.url ?: return
         val path = uri.path.orEmpty()
         if (!path.contains("/course-multi-auth/") && !path.contains("/course-multi/")) return
@@ -702,22 +779,65 @@ class HyperEnhancedHookEntry : XposedModule() {
         val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
         if (!pendingFile.exists() || !pendingFile.canRead()) return
 
-        synchronized(cloudImportLock) {
-            if (!pendingFile.exists() || !pendingFile.canRead()) return
-            logInfo("Detected XiaoAi course API ($path), starting cloud multi-table import")
-            performCloudMultiTableImport(uri, request.requestHeaders.orEmpty(), pendingFile)
+        val sig = "${pendingFile.lastModified()}:${pendingFile.length()}"
+        if (sig in consumedPendingSignatures) return
+        if ((pendingFailCounts[sig] ?: 0) >= 3) return
+
+        val headersSnapshot = request.requestHeaders.orEmpty().toMap()
+        val hasAuth = headersSnapshot.any { it.key.equals("Authorization", ignoreCase = true) && it.value.isNotBlank() }
+        val cookieHeader = runCatching {
+            CookieManager.getInstance().getCookie(uri.toString())
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (!hasAuth && cookieHeader == null) return
+
+        if (!cloudImportRunning.compareAndSet(false, true)) return
+        cloudImportExecutor.execute {
+            try {
+                synchronized(cloudImportLock) {
+                    if (!pendingFile.exists() || !pendingFile.canRead()) return@synchronized
+                    val curSig = "${pendingFile.lastModified()}:${pendingFile.length()}"
+                    if (curSig in consumedPendingSignatures) return@synchronized
+                    if ((pendingFailCounts[curSig] ?: 0) >= 3) return@synchronized
+                    logInfo("Detected XiaoAi course API ($path), starting cloud multi-table import")
+                    val ok = performCloudMultiTableImport(uri, headersSnapshot, cookieHeader, pendingFile, curSig)
+                    if (ok) {
+                        consumedPendingSignatures.add(curSig)
+                        pendingFailCounts.remove(curSig)
+                        Handler(Looper.getMainLooper()).post {
+                            val wv = lastXiaoAiWebView?.get()
+                            if (wv != null && wv.isAttachedToWindow) {
+                                runCatching { wv.reload() }
+                            }
+                        }
+                    } else {
+                        val fails = (pendingFailCounts[curSig] ?: 0) + 1
+                        pendingFailCounts[curSig] = fails
+                        if (fails >= 3) {
+                            logError("Cloud import reached max retries ($fails) for sig=$curSig, halting retries", IllegalStateException("max retries"))
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                val fails = (pendingFailCounts[sig] ?: 0) + 1
+                pendingFailCounts[sig] = fails
+                logError("Async cloud import crashed: ${t.message}", t)
+            } finally {
+                cloudImportRunning.set(false)
+            }
         }
     }
 
     private fun performCloudMultiTableImport(
         uri: Uri,
         requestHeaders: Map<String, String>,
-        pendingFile: File
-    ) {
+        cookieHeader: String?,
+        pendingFile: File,
+        pendingSig: String
+    ): Boolean {
         val report = StringBuilder()
-        report.appendLine("triggerUri=$uri")
+        report.appendLine("triggerUri=$uri sig=$pendingSig")
         val scheme = uri.scheme ?: "https"
-        val host = uri.host ?: return
+        val host = uri.host ?: return false
         val path = uri.path.orEmpty()
         val apiSegment = if (path.contains("/course-multi-auth/")) "/course-multi-auth" else "/course-multi"
         val prefix = "$scheme://$host$apiSegment"
@@ -725,25 +845,40 @@ class HyperEnhancedHookEntry : XposedModule() {
             .firstOrNull { it.key.equals("Authorization", ignoreCase = true) }
             ?.value
             ?.takeIf { it.isNotBlank() }
-        val cookieHeader = runCatching {
-            CookieManager.getInstance().getCookie(uri.toString())
-        }.getOrNull()?.takeIf { it.isNotBlank() }
 
         report.appendLine("prefix=$prefix hasAuth=${authHeader != null} hasCookie=${cookieHeader != null}")
 
-        val rawJson = pendingFile.readText(Charsets.UTF_8)
-        val root = JSONObject(rawJson)
+        val rawJson = runCatching { pendingFile.readText(Charsets.UTF_8) }.getOrElse { t ->
+            report.appendLine("ERROR: failed to read pending json: ${t.message}")
+            writeResultLog(report.toString())
+            return false
+        }
+        val root = runCatching { JSONObject(rawJson) }.getOrElse { t ->
+            report.appendLine("ERROR: corrupt pending json: ${t.message}")
+            writeResultLog(report.toString())
+            consumedPendingSignatures.add(pendingSig)
+            runCatching { pendingFile.delete() }
+            return false
+        }
         val dataObj = root.optJSONObject("data") ?: run {
             report.appendLine("ERROR: missing data object in pending json")
             writeResultLog(report.toString())
-            return
+            consumedPendingSignatures.add(pendingSig)
+            runCatching { pendingFile.delete() }
+            return false
         }
         val tableName = dataObj.optString("name", "导入课程表").ifBlank { "导入课程表" }
         val targetExistingTable = root.optBoolean("targetExistingTable", false)
         val coursesArray = dataObj.optJSONArray("courses") ?: JSONArray()
+        if (coursesArray.length() == 0) {
+            report.appendLine("ERROR: refusing to import empty course list")
+            writeResultLog(report.toString())
+            consumedPendingSignatures.add(pendingSig)
+            return false
+        }
         val settingObj = dataObj.optJSONObject("setting") ?: JSONObject()
 
-        // Step 0: Query existing tables to discover active ctId and check if target table already exists
+        // Step 0: Query existing tables strictly (abort on failure)
         val step0 = executeGetRequest(
             urlString = "$prefix/tables?sourceName=$SOURCE_NAME",
             authHeader = authHeader,
@@ -751,10 +886,15 @@ class HyperEnhancedHookEntry : XposedModule() {
             origin = "$scheme://$host"
         )
         report.appendLine("step0 GET /tables code=${step0.first} body=${step0.second.take(400)}")
+        val step0Json = runCatching { JSONObject(step0.second) }.getOrNull()
+        if (step0.first != 200 || step0Json?.optInt("code", -1) != 0) {
+            writeResultLog(report.toString())
+            return false
+        }
         val existingNames = mutableSetOf<String>()
         val existingByName = mutableMapOf<String, Long>()
         val oldCurrentCtId = runCatching {
-            val tablesArr = JSONObject(step0.second).optJSONArray("data") ?: return@runCatching null
+            val tablesArr = step0Json.optJSONArray("data") ?: return@runCatching null
             var activeId: Long? = null
             for (i in 0 until tablesArr.length()) {
                 val tbl = tablesArr.optJSONObject(i) ?: continue
@@ -772,10 +912,12 @@ class HyperEnhancedHookEntry : XposedModule() {
         }.getOrNull()
 
         var targetCtId: Long = -1L
+        var createdNewTable = false
         var resolvedTableName = tableName
+        val staleCourseIdsToDelete = mutableListOf<String>()
         val matchedExistingId = existingByName[tableName]
 
-        // Reuse matching existing table if explicitly requested OR if it currently has 0 courses
+        // Reuse matching existing table ONLY after probing succeeds with valid JSON
         if (matchedExistingId != null && matchedExistingId > 0L) {
             val probeExisting = executeGetRequest(
                 urlString = "$prefix/table?ctId=$matchedExistingId&sourceName=$SOURCE_NAME",
@@ -783,32 +925,22 @@ class HyperEnhancedHookEntry : XposedModule() {
                 cookieHeader = cookieHeader,
                 origin = "$scheme://$host"
             )
-            val existingCourses = runCatching {
-                JSONObject(probeExisting.second).optJSONObject("data")?.optJSONArray("courses")
-            }.getOrNull()
+            val probeJson = runCatching { JSONObject(probeExisting.second) }.getOrNull()
+            if (probeExisting.first != 200 || probeJson?.optInt("code", -1) != 0) {
+                report.appendLine("ERROR: probe existing table failed code=${probeExisting.first}, aborting to protect user data")
+                writeResultLog(report.toString())
+                return false
+            }
+            val existingCourses = probeJson.optJSONObject("data")?.optJSONArray("courses")
             val existingCourseCount = existingCourses?.length() ?: 0
             report.appendLine("matchedExisting ctId=$matchedExistingId existingCourses=$existingCourseCount targetExisting=$targetExistingTable")
             if (targetExistingTable || existingCourseCount == 0) {
                 targetCtId = matchedExistingId
                 if (existingCourseCount > 0 && existingCourses != null) {
-                    var deleted = 0
                     for (i in 0 until existingCourses.length()) {
                         val cid = existingCourses.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() } ?: continue
-                        val delBody = JSONObject()
-                            .put("ctId", targetCtId)
-                            .put("id", cid)
-                            .put("sourceName", SOURCE_NAME)
-                        val delRes = executeJsonRequest(
-                            urlString = "$prefix/courseInfo",
-                            method = "DELETE",
-                            bodyJson = delBody.toString(),
-                            authHeader = authHeader,
-                            cookieHeader = cookieHeader,
-                            origin = "$scheme://$host"
-                        )
-                        if (delRes.first == 200) deleted++
+                        staleCourseIdsToDelete += cid
                     }
-                    report.appendLine("cleared stale courses in existing table: deleted=$deleted/$existingCourseCount")
                 }
             }
         }
@@ -837,9 +969,10 @@ class HyperEnhancedHookEntry : XposedModule() {
 
             if (!step1Ok) {
                 writeResultLog(report.toString())
-                return
+                return false
             }
             targetCtId = newCtId
+            createdNewTable = true
         }
 
         // Step 2: Switch to target table FIRST (matches official umi.js import order before courseInfos/PUT table!)
@@ -857,6 +990,14 @@ class HyperEnhancedHookEntry : XposedModule() {
                 origin = "$scheme://$host"
             )
             report.appendLine("step2 POST /table_switch code=${step2Switch.first} body=${step2Switch.second.take(300)}")
+            val s2Json = runCatching { JSONObject(step2Switch.second) }.getOrNull()
+            if (step2Switch.first != 200 || s2Json?.optInt("code", -1) != 0) {
+                if (createdNewTable) {
+                    rollbackEmptyTable(prefix, targetCtId, oldCurrentCtId, authHeader, cookieHeader, "$scheme://$host")
+                }
+                writeResultLog(report.toString())
+                return false
+            }
         } else if (oldCurrentCtId == null) {
             val currentBody = JSONObject()
                 .put("ctId", targetCtId)
@@ -870,11 +1011,16 @@ class HyperEnhancedHookEntry : XposedModule() {
                 origin = "$scheme://$host"
             )
             report.appendLine("step2 POST /table_current code=${step2Current.first} body=${step2Current.second.take(300)}")
+            val s2Json = runCatching { JSONObject(step2Current.second) }.getOrNull()
+            if (step2Current.first != 200 || s2Json?.optInt("code", -1) != 0) {
+                writeResultLog(report.toString())
+                return false
+            }
         } else {
             report.appendLine("step2 table already active ctId=$targetCtId")
         }
 
-        // Step 3: Batch upload courses into the active target table
+        // Step 3: Batch upload NEW courses FIRST before deleting old courses (prevents data loss if upload fails)
         val uploadCourses = JSONArray()
         for (i in 0 until coursesArray.length()) {
             val c = coursesArray.optJSONObject(i) ?: continue
@@ -905,8 +1051,32 @@ class HyperEnhancedHookEntry : XposedModule() {
         val step3Ok = step3Courses.first == 200 && step3Json?.optInt("code", -1) == 0
 
         if (!step3Ok) {
+            if (createdNewTable) {
+                rollbackEmptyTable(prefix, targetCtId, oldCurrentCtId, authHeader, cookieHeader, "$scheme://$host")
+            }
             writeResultLog(report.toString())
-            return
+            return false
+        }
+
+        // Step 3b: Only after new courses succeeded, delete previous courses from overwritten existing table
+        if (staleCourseIdsToDelete.isNotEmpty()) {
+            var deleted = 0
+            for (cid in staleCourseIdsToDelete) {
+                val delBody = JSONObject()
+                    .put("ctId", targetCtId)
+                    .put("id", cid)
+                    .put("sourceName", SOURCE_NAME)
+                val delRes = executeJsonRequest(
+                    urlString = "$prefix/courseInfo",
+                    method = "DELETE",
+                    bodyJson = delBody.toString(),
+                    authHeader = authHeader,
+                    cookieHeader = cookieHeader,
+                    origin = "$scheme://$host"
+                )
+                if (delRes.first == 200) deleted++
+            }
+            report.appendLine("step3b deleted stale courses after upload: deleted=$deleted/${staleCourseIdsToDelete.size}")
         }
 
         // Step 4a: Query target table setting id (required by PUT /table)
@@ -923,7 +1093,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         }.getOrDefault(1L)
         report.appendLine("step4a GET /table settingId=$settingId code=${step4a.first}")
 
-        // Step 4b: Update semester start, total weeks, segment counts (morning/afternoon+noon/night), and section times
+        // Step 4b: Update semester start, total weeks, segment counts, and section times
         val startSemesterStr = settingObj.optString("startSemester")
         val startSemesterNum = startSemesterStr.toLongOrNull() ?: 0L
         val hasWeekend = (0 until coursesArray.length()).any { idx ->
@@ -950,7 +1120,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             var a = 0
             var n = 0
             for (i in 0 until totalSections) {
-                val sMin = parseHhMmToMinutes(sectionsArr.optJSONObject(i)?.optString("s").orEmpty())
+                val sMin = parseHhMmToMinutes(sectionsArr.optJSONObject(i)?.optString("s").orEmpty()) ?: continue
                 when {
                     sMin < 12 * 60 + 30 -> m++
                     sMin < 19 * 60 -> a++
@@ -993,6 +1163,8 @@ class HyperEnhancedHookEntry : XposedModule() {
             origin = "$scheme://$host"
         )
         report.appendLine("step4b PUT /table code=${step4b.first} body=${step4b.second.take(300)}")
+        val step4bJson = runCatching { JSONObject(step4b.second) }.getOrNull()
+        val step4bOk = step4b.first == 200 && step4bJson?.optInt("code", -1) == 0
 
         // Step 5: Readback verification from cloud server
         val step5Verify = executeGetRequest(
@@ -1015,14 +1187,43 @@ class HyperEnhancedHookEntry : XposedModule() {
             report.appendLine("step5 VERIFY parse error: ${it.message}")
         }
 
+        if (!step4bOk) {
+            report.appendLine("PARTIAL_FAILURE: courses uploaded but PUT /table setting update failed")
+            writeResultLog(report.toString())
+            return false
+        }
+
         // Cleanup pending & local fallback so both fullscreen page and widget read real cloud data
-        runCatching { pendingFile.delete() }
+        val pendingDeleted = runCatching { pendingFile.delete() }.getOrDefault(false)
         runCatching { File(XIAOAI_INJECTED_COURSE_PATH).delete() }
-        cachedBean = null
-        cachedFileMtime = -1L
-        report.appendLine("SUCCESS: cloud table ready ctId=$targetCtId name=$resolvedTableName")
+        beanCache = null
+        report.appendLine("SUCCESS: cloud table ready ctId=$targetCtId name=$resolvedTableName pendingDeleted=$pendingDeleted")
         writeResultLog(report.toString())
         logInfo("Cloud multi-table import completed! ctId=$targetCtId name=$resolvedTableName")
+        return true
+    }
+
+    private fun rollbackEmptyTable(
+        prefix: String,
+        newCtId: Long,
+        restoreCtId: Long?,
+        authHeader: String?,
+        cookieHeader: String?,
+        origin: String
+    ) {
+        runCatching {
+            if (restoreCtId != null && restoreCtId > 0L && restoreCtId != newCtId) {
+                val backBody = JSONObject()
+                    .put("toCtId", restoreCtId)
+                    .put("fromCtId", newCtId)
+                    .put("sourceName", SOURCE_NAME)
+                executeJsonRequest("$prefix/table_switch", "POST", backBody.toString(), authHeader, cookieHeader, origin)
+            }
+            val delBody = JSONObject()
+                .put("ctId", newCtId)
+                .put("sourceName", SOURCE_NAME)
+            executeJsonRequest("$prefix/table", "DELETE", delBody.toString(), authHeader, cookieHeader, origin)
+        }
     }
 
     private fun executeGetRequest(
@@ -1108,11 +1309,12 @@ class HyperEnhancedHookEntry : XposedModule() {
         return "$baseName (${System.currentTimeMillis() % 10000})"
     }
 
-    private fun parseHhMmToMinutes(hhmm: String): Int {
+    private fun parseHhMmToMinutes(hhmm: String): Int? {
         val parts = hhmm.split(":")
-        if (parts.size != 2) return 0
-        val h = parts[0].toIntOrNull() ?: 0
-        val m = parts[1].toIntOrNull() ?: 0
+        if (parts.size != 2) return null
+        val h = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
         return h * 60 + m
     }
 
@@ -1126,8 +1328,10 @@ class HyperEnhancedHookEntry : XposedModule() {
         val file = File(XIAOAI_INJECTED_COURSE_PATH)
         if (!file.exists() || !file.canRead()) return null
         val mtime = file.lastModified()
-        if (mtime == cachedFileMtime && cachedBean != null) {
-            return cachedBean
+        val length = file.length()
+        val current = beanCache
+        if (current != null && current.mtime == mtime && current.length == length) {
+            return current.bean
         }
         return runCatching {
             val rawJson = file.readText(Charsets.UTF_8)
@@ -1136,8 +1340,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             val fromJson = gsonClass.getMethod("fromJson", String::class.java, Class::class.java)
             val parsed = fromJson.invoke(gson, rawJson, beanClass)
             if (parsed != null) {
-                cachedFileMtime = mtime
-                cachedBean = parsed
+                beanCache = BeanCache(mtime, length, parsed)
             }
             parsed
         }.onFailure { t ->
@@ -1233,6 +1436,7 @@ class HyperEnhancedHookEntry : XposedModule() {
                       }
                     }
                     btn.addEventListener('click', function(e) {
+                      if (!window.__heCfg || !window.__heCfg.reviveAcademic) return;
                       e.preventDefault();
                       e.stopImmediatePropagation();
                       if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openIcsImport === 'function') {
@@ -1245,14 +1449,16 @@ class HyperEnhancedHookEntry : XposedModule() {
                   var reminderRow = document.querySelector('[tabindex="20"]');
                   if (!reminderRow || (reminderRow.textContent || '').indexOf('课程提醒') === -1) {
                     reminderRow = null;
-                    var allNodes = document.querySelectorAll('div, span, p');
-                    for (var i = 0; i < allNodes.length; i++) {
-                      var el = allNodes[i];
-                      if (el.childElementCount === 0 && (el.textContent || '').trim() === '课程提醒') {
-                        var candidate = el.closest('[tabindex]') || (el.parentElement && el.parentElement.parentElement) || el.parentElement;
-                        if (candidate && (candidate.textContent || '').indexOf('提醒') !== -1) {
-                          reminderRow = candidate;
-                          break;
+                    if (location.href.indexOf('setting') !== -1 || document.getElementById('ai-class-shedule-fe-setting-button-jiaoyu')) {
+                      var allNodes = document.querySelectorAll('div, span, p');
+                      for (var i = 0; i < allNodes.length; i++) {
+                        var el = allNodes[i];
+                        if (el.childElementCount === 0 && (el.textContent || '').trim() === '课程提醒') {
+                          var candidate = el.closest('[tabindex]') || (el.parentElement && el.parentElement.parentElement) || el.parentElement;
+                          if (candidate && (candidate.textContent || '').indexOf('提醒') !== -1) {
+                            reminderRow = candidate;
+                            break;
+                          }
                         }
                       }
                     }
@@ -1267,6 +1473,7 @@ class HyperEnhancedHookEntry : XposedModule() {
                       }
                     }
                     reminderRow.addEventListener('click', function(e) {
+                      if (!window.__heCfg || !window.__heCfg.takeoverReminder) return;
                       e.preventDefault();
                       e.stopImmediatePropagation();
                       if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openCourseAlarmControl === 'function') {
@@ -1279,8 +1486,13 @@ class HyperEnhancedHookEntry : XposedModule() {
               window.__hePatchXiaoAiSettings();
               if (!window.__heSettingsObsInstalled) {
                 window.__heSettingsObsInstalled = true;
+                var timer = null;
                 var obs = new MutationObserver(function() {
-                  if (typeof window.__hePatchXiaoAiSettings === 'function') window.__hePatchXiaoAiSettings();
+                  if (timer) return;
+                  timer = setTimeout(function() {
+                    timer = null;
+                    if (typeof window.__hePatchXiaoAiSettings === 'function') window.__hePatchXiaoAiSettings();
+                  }, 120);
                 });
                 var root = document.documentElement || document.body;
                 if (root) obs.observe(root, { childList: true, subtree: true });

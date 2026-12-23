@@ -27,9 +27,7 @@ class ReminderStore(private val context: Context) {
     }
 
     fun saveSmartAlarmConfig(config: SmartClassAlarmConfig) {
-        val file = smartAlarmFile()
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(config), Charsets.UTF_8)
+        writeFileAtomically(smartAlarmFile(), json.encodeToString(config))
     }
 
     fun load(): ReminderConfig {
@@ -41,9 +39,22 @@ class ReminderStore(private val context: Context) {
     }
 
     fun save(config: ReminderConfig) {
-        val file = storeFile()
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(config), Charsets.UTF_8)
+        writeFileAtomically(storeFile(), json.encodeToString(config))
+    }
+
+    private fun writeFileAtomically(target: File, text: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeText(text, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(text, Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
     }
 
     fun mergeFromSchedule(

@@ -38,6 +38,7 @@ data class XiaoAiParsedSchedule(
     val tableName: String,
     val tableId: Long,
     val semesterStartMonday: LocalDate,
+    val weekStartDay: DayOfWeek = DayOfWeek.MONDAY,
     val totalWeeks: Int,
     val sections: Map<Int, XiaoAiSectionTime>,
     val courses: List<XiaoAiParsedCourse>
@@ -82,7 +83,9 @@ object XiaoAiCourseDataParser {
         val tableName = data["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "小爱课程表"
         val tableId = data["id"]?.jsonPrimitive?.longOrNull ?: 0L
         val totalWeeks = settingObj?.get("totalWeek")?.jsonPrimitive?.intOrNull?.coerceIn(1, 52) ?: 25
-        val semesterStartMonday = resolveSemesterStartMonday(settingObj, zoneId, fallbackToday)
+        val rawWeekStart = settingObj?.get("weekStart")?.jsonPrimitive?.intOrNull ?: 1
+        val weekStartDay = if (rawWeekStart == 0 || rawWeekStart == 7) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
+        val semesterStartDate = resolveSemesterStartDate(settingObj, weekStartDay, fallbackToday)
         val sections = parseSectionTimes(settingObj)
 
         val courses = coursesArr.mapNotNull { elem ->
@@ -108,7 +111,8 @@ object XiaoAiCourseDataParser {
         return XiaoAiParsedSchedule(
             tableName = tableName,
             tableId = tableId,
-            semesterStartMonday = semesterStartMonday,
+            semesterStartMonday = semesterStartDate,
+            weekStartDay = weekStartDay,
             totalWeeks = totalWeeks,
             sections = sections,
             courses = courses
@@ -133,7 +137,7 @@ object XiaoAiCourseDataParser {
                 val firstSec = course.sections.minOrNull() ?: continue
                 val lastSec = course.sections.maxOrNull() ?: continue
                 val startTime = schedule.sections[firstSec]?.start ?: defaultStartTime(firstSec)
-                val endTime = schedule.sections[lastSec]?.end ?: startTime.plusMinutes(45)
+                val endTime = schedule.sections[lastSec]?.end ?: defaultStartTime(lastSec).plusMinutes(45)
                 val startMillis = date.atTime(startTime).atZone(zoneId).toInstant().toEpochMilli()
                 val endMillis = date.atTime(endTime).atZone(zoneId).toInstant().toEpochMilli()
                 out += ScheduledClassItem(
@@ -152,9 +156,11 @@ object XiaoAiCourseDataParser {
         return out.sortedBy { it.startEpochMillis }
     }
 
-    private fun resolveSemesterStartMonday(
+    private val SHANGHAI_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
+
+    private fun resolveSemesterStartDate(
         settingObj: JsonObject?,
-        zoneId: ZoneId,
+        weekStartDay: DayOfWeek,
         fallbackToday: LocalDate
     ): LocalDate {
         if (settingObj != null) {
@@ -162,17 +168,17 @@ object XiaoAiCourseDataParser {
             val millis = parseEpochMillis(rawStart)
                 ?: extractExtendStartSemester(settingObj["extend"]?.jsonPrimitive?.contentOrNull)
             if (millis != null && millis > 0L) {
-                val date = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
-                return date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val date = Instant.ofEpochMilli(millis).atZone(SHANGHAI_ZONE).toLocalDate()
+                return date.with(TemporalAdjusters.previousOrSame(weekStartDay))
             }
             val presentWeek = settingObj["presentWeek"]?.jsonPrimitive?.intOrNull
                 ?: settingObj["rtPresentWeek"]?.jsonPrimitive?.intOrNull
             if (presentWeek != null && presentWeek >= 1) {
-                val thisMonday = fallbackToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                return thisMonday.minusWeeks((presentWeek - 1).toLong())
+                val thisWeekStart = fallbackToday.with(TemporalAdjusters.previousOrSame(weekStartDay))
+                return thisWeekStart.minusWeeks((presentWeek - 1).toLong())
             }
         }
-        return fallbackToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        return fallbackToday.with(TemporalAdjusters.previousOrSame(weekStartDay))
     }
 
     private fun extractExtendStartSemester(extendRaw: String?): Long? {
@@ -228,13 +234,24 @@ object XiaoAiCourseDataParser {
         return parseHhMm(hhmm) ?: LocalTime.of(8, 0)
     }
 
+    private val numericDecEntity = Regex("&#(\\d+);")
+    private val numericHexEntity = Regex("&#[xX]([0-9a-fA-F]+);")
+
     internal fun unescapeXmlEntities(input: String): String {
-        return input
+        val named = input
             .replace("&quot;", "\"")
             .replace("&apos;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace("&amp;", "&")
+        val withHex = numericHexEntity.replace(named) { m ->
+            val code = m.groupValues[1].toIntOrNull(16) ?: return@replace m.value
+            code.toChar().toString()
+        }
+        val withDec = numericDecEntity.replace(withHex) { m ->
+            val code = m.groupValues[1].toIntOrNull(10) ?: return@replace m.value
+            code.toChar().toString()
+        }
+        return withDec.replace("&amp;", "&")
     }
 }
 

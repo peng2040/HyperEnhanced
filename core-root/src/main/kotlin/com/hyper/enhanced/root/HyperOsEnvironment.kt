@@ -26,12 +26,13 @@ object HyperOsEnvironment {
 
     suspend fun probe(context: Context, lsposedActive: Boolean): EnvironmentStatus {
         val rootGranted = RootShell.isRootGranted()
-        val hyperOs = if (rootGranted) {
-            RootShell.exec("getprop ro.mi.os.version.name").stdout.firstOrNull()?.takeIf { it.isNotBlank() }
-                ?: "HyperOS"
-        } else {
-            "HyperOS"
-        }
+        val hyperOs = readSystemProp("ro.mi.os.version.name")
+            ?: if (rootGranted) {
+                RootShell.exec("getprop ro.mi.os.version.name").stdout.firstOrNull()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            ?: "HyperOS"
         val pm = context.packageManager
         val xiaoAiVer = getVersionLabel(pm, PKG_XIAOAI)
         val calVer = getVersionLabel(pm, PKG_CALENDAR)
@@ -49,6 +50,15 @@ object HyperOsEnvironment {
             calendarVersion = calVer,
             deskClockVersion = clockVer
         )
+    }
+
+    private fun readSystemProp(key: String): String? {
+        return runCatching {
+            val proc = ProcessBuilder("getprop", key).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
+            proc.waitFor()
+            out.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     private fun getVersionLabel(pm: PackageManager, pkg: String): String {

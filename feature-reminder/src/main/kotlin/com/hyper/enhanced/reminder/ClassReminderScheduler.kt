@@ -23,10 +23,28 @@ object ClassReminderScheduler {
 
     fun scheduleNextSmartSync(context: Context, triggerEpochMillis: Long? = null) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        cancelSmartSync(context, alarmManager)
         val smartCfg = ReminderStore(context).loadSmartAlarmConfig()
-        if (!smartCfg.morningEnabled && !smartCfg.noonEnabled && !smartCfg.countdownEnabled) return
+        if (!smartCfg.morningEnabled && !smartCfg.noonEnabled && !smartCfg.countdownEnabled) {
+            cancelSmartSync(context, alarmManager)
+            return
+        }
 
+        // Preserve existing precise rollover schedule when called without an explicit target timestamp
+        // (e.g., cold process start or preference save).
+        if (triggerEpochMillis == null) {
+            val probeIntent = Intent(context, ClassReminderReceiver::class.java).apply {
+                action = ACTION_SYNC_SMART_ALARMS
+            }
+            val existingPi = PendingIntent.getBroadcast(
+                context,
+                REQUEST_CODE_SMART_SYNC,
+                probeIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (existingPi != null) return
+        }
+
+        cancelSmartSync(context, alarmManager)
         val now = System.currentTimeMillis()
         val targetMillis = (triggerEpochMillis ?: (now + 3 * 60 * 60_000L)).coerceAtLeast(now + 120_000L)
         val intent = Intent(context, ClassReminderReceiver::class.java).apply {

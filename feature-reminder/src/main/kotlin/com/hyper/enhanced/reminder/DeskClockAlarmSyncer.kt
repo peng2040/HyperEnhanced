@@ -3,7 +3,8 @@ package com.hyper.enhanced.reminder
 import android.content.Context
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.root.RootShell
-import java.time.LocalDate
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -35,6 +36,7 @@ object DeskClockAlarmSyncer {
     private const val ALARM_URI = "content://com.android.deskclock/alarm"
     private const val DEFAULT_ALERT_URI = "content://settings/system/alarm_alert"
     private const val ACTION_MIUI_ALARM_CHANGED = "miui.intent.action.ALARM_CHANGED"
+    private val syncMutex = Mutex()
 
     suspend fun previewPlan(
         context: Context,
@@ -64,7 +66,7 @@ object DeskClockAlarmSyncer {
         context: Context,
         forceManual: Boolean = false,
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): SmartAlarmSyncResult {
+    ): SmartAlarmSyncResult = syncMutex.withLock {
         val store = ReminderStore(context)
         var config = store.loadSmartAlarmConfig()
         val now = ZonedDateTime.now(zoneId)
@@ -75,8 +77,10 @@ object DeskClockAlarmSyncer {
             config = config.copy(
                 morningSuppressedDate = "",
                 noonSuppressedDate = "",
-                dismissedCountdownCourseId = ""
+                dismissedCountdownCourseId = "",
+                dismissedCountdownCourseIds = emptySet()
             )
+            store.saveSmartAlarmConfig(config)
         }
 
         val countdown = ClassCountdownPlanner.evaluate(source.items, config, now)
@@ -84,7 +88,10 @@ object DeskClockAlarmSyncer {
 
         if (!RootShell.isRootGranted()) {
             val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
-            return SmartAlarmSyncResult(
+            if (config.countdownEnabled) {
+                ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
+            }
+            return@withLock SmartAlarmSyncResult(
                 success = false,
                 sourceLabel = source.sourceLabel,
                 tableName = source.tableName,
@@ -96,7 +103,32 @@ object DeskClockAlarmSyncer {
             )
         }
 
-        val existing = queryManagedAlarms()
+        val queryRes = queryManagedAlarmsResult()
+        if (queryRes.isFailure) {
+            val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
+            ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
+            return@withLock SmartAlarmSyncResult(
+                success = false,
+                sourceLabel = source.sourceLabel,
+                tableName = source.tableName,
+                plan = plan,
+                countdown = countdown,
+                config = config,
+                summaryMessage = buildSummary(plan, countdown),
+                errorMessage = "查询小米时钟闹钟表失败，已跳过写入以防重复：${queryRes.exceptionOrNull()?.message.orEmpty()}"
+            )
+        }
+        val allRowsByExtId = queryRes.getOrThrow()
+        val existing = mutableMapOf<Int, DeskClockAlarmRow>()
+        for ((extId, rows) in allRowsByExtId) {
+            if (rows.isEmpty()) continue
+            val sorted = rows.sortedByDescending { it.id }
+            existing[extId] = sorted.first()
+            // Deduplicate any stale ghost rows sharing the same managed external_id
+            for (dup in sorted.drop(1)) {
+                RootShell.exec("content delete --uri $ALARM_URI/${dup.id}")
+            }
+        }
 
         // Respect manual disable done by user inside Xiaomi DeskClock for the exact same date & time
         if (!forceManual) {
@@ -130,12 +162,24 @@ object DeskClockAlarmSyncer {
         // Notify Xiaomi DeskClock AlarmInitReceiver to recalculate system next alert
         RootShell.sendBroadcastAsRoot(ACTION_MIUI_ALARM_CHANGED, HyperOsEnvironment.PKG_DESKCLOCK)
 
+        // Re-read latest user preferences under lock so concurrent UI/dismiss edits aren't clobbered
+        val latest = store.loadSmartAlarmConfig()
         val summary = buildSummary(plan, countdown)
-        val savedConfig = config.copy(
-            lastSyncedMorningDate = if (plan.morning.shouldEnable) plan.morning.targetDate.toString() else "",
-            lastSyncedMorningTime = if (plan.morning.shouldEnable) plan.morning.timeText else "",
-            lastSyncedNoonDate = if (plan.noon.shouldEnable) plan.noon.targetDate.toString() else "",
-            lastSyncedNoonTime = if (plan.noon.shouldEnable) plan.noon.timeText else "",
+        val savedConfig = latest.copy(
+            morningSuppressedDate = if (forceManual) "" else config.morningSuppressedDate,
+            noonSuppressedDate = if (forceManual) "" else config.noonSuppressedDate,
+            lastSyncedMorningDate = if (morningOk) {
+                if (plan.morning.shouldEnable) plan.morning.targetDate.toString() else ""
+            } else latest.lastSyncedMorningDate,
+            lastSyncedMorningTime = if (morningOk) {
+                if (plan.morning.shouldEnable) plan.morning.timeText else ""
+            } else latest.lastSyncedMorningTime,
+            lastSyncedNoonDate = if (noonOk) {
+                if (plan.noon.shouldEnable) plan.noon.targetDate.toString() else ""
+            } else latest.lastSyncedNoonDate,
+            lastSyncedNoonTime = if (noonOk) {
+                if (plan.noon.shouldEnable) plan.noon.timeText else ""
+            } else latest.lastSyncedNoonTime,
             lastSyncSummary = summary,
             lastSyncEpochMillis = System.currentTimeMillis()
         )
@@ -143,7 +187,7 @@ object DeskClockAlarmSyncer {
         ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
 
         val combinedError = listOfNotNull(morningErr, noonErr).joinToString("；").takeIf { it.isNotBlank() }
-        return SmartAlarmSyncResult(
+        SmartAlarmSyncResult(
             success = morningOk && noonOk,
             sourceLabel = source.sourceLabel,
             tableName = source.tableName,
@@ -158,7 +202,7 @@ object DeskClockAlarmSyncer {
     suspend fun refreshCountdownOnly(
         context: Context,
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): CountdownEvaluation {
+    ): CountdownEvaluation = syncMutex.withLock {
         val store = ReminderStore(context)
         val config = store.loadSmartAlarmConfig()
         val now = ZonedDateTime.now(zoneId)
@@ -166,19 +210,33 @@ object DeskClockAlarmSyncer {
         val source = XiaoAiActiveCourseLoader.loadCoursesForDates(store, dates, zoneId)
         val eval = ClassCountdownPlanner.evaluate(source.items, config, now)
         applyCountdownState(context, eval)
-        return eval
+        eval
     }
 
     suspend fun dismissCountdownCourse(
         context: Context,
         courseId: String,
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): CountdownEvaluation {
+    ): CountdownEvaluation = syncMutex.withLock {
         val store = ReminderStore(context)
-        val updated = store.loadSmartAlarmConfig().copy(dismissedCountdownCourseId = courseId)
+        val current = store.loadSmartAlarmConfig()
+        val updatedIds = if (courseId.isNotBlank()) {
+            (current.dismissedCountdownCourseIds + courseId).toList().takeLast(20).toSet()
+        } else {
+            current.dismissedCountdownCourseIds
+        }
+        val updated = current.copy(
+            dismissedCountdownCourseId = courseId,
+            dismissedCountdownCourseIds = updatedIds
+        )
         store.saveSmartAlarmConfig(updated)
         ClassCountdownNotifier.cancelCountdown(context)
-        return refreshCountdownOnly(context, zoneId)
+        val now = ZonedDateTime.now(zoneId)
+        val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))
+        val source = XiaoAiActiveCourseLoader.loadCoursesForDates(store, dates, zoneId)
+        val eval = ClassCountdownPlanner.evaluate(source.items, updated, now)
+        applyCountdownState(context, eval)
+        eval
     }
 
     private fun applyCountdownState(context: Context, eval: CountdownEvaluation) {
@@ -206,7 +264,8 @@ object DeskClockAlarmSyncer {
             countdownEnabled = false,
             morningSuppressedDate = "",
             noonSuppressedDate = "",
-            dismissedCountdownCourseId = ""
+            dismissedCountdownCourseId = "",
+            dismissedCountdownCourseIds = emptySet()
         )
         store.saveSmartAlarmConfig(updated)
         ClassCountdownNotifier.cancelCountdown(context)
@@ -253,6 +312,7 @@ object DeskClockAlarmSyncer {
                 false to "写入${if (slotPlan.slot == AlarmSlot.MORNING) "早课" else "午休"}闹钟失败：${res.outputText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().take(120)}"
             }
         } else {
+            val timeChanged = existingRow.hour != hour || existingRow.minutes != minutes
             val cmd = buildString {
                 append("content update --uri $ALARM_URI/${existingRow.id} ")
                 append("--bind hour:i:$hour ")
@@ -260,12 +320,12 @@ object DeskClockAlarmSyncer {
                 append("--bind daysofweek:i:0 ")
                 append("--bind alarmtime:l:$alarmTime ")
                 append("--bind enabled:i:$enabledInt ")
-                append("--bind vibrate:i:1 ")
                 append("--bind 'message:s:$escapedMessage' ")
-                append("--bind 'alert:s:$escapedAlert' ")
                 append("--bind type:i:0 ")
                 append("--bind deleteAfterUse:i:0 ")
-                append("--bind skiptime:i:0 ")
+                if (timeChanged) {
+                    append("--bind skiptime:i:0 ")
+                }
                 append("--bind external_id:i:$externalId")
             }
             val res = RootShell.exec(cmd)
@@ -277,15 +337,17 @@ object DeskClockAlarmSyncer {
         }
     }
 
-    internal suspend fun queryManagedAlarms(): Map<Int, DeskClockAlarmRow> {
+    internal suspend fun queryManagedAlarmsResult(): Result<Map<Int, List<DeskClockAlarmRow>>> {
         val cmd = "content query --uri $ALARM_URI --where \"external_id IN ($EXTERNAL_ID_MORNING,$EXTERNAL_ID_NOON)\""
         val res = RootShell.exec(cmd)
-        if (!res.isSuccess) return emptyMap()
-        return parseContentQueryRows(res.stdout)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.outputText.ifBlank { "code=${res.code}" }))
+        }
+        return Result.success(parseContentQueryRowsGrouped(res.stdout))
     }
 
-    internal fun parseContentQueryRows(lines: List<String>): Map<Int, DeskClockAlarmRow> {
-        val out = linkedMapOf<Int, DeskClockAlarmRow>()
+    internal fun parseContentQueryRowsGrouped(lines: List<String>): Map<Int, List<DeskClockAlarmRow>> {
+        val out = linkedMapOf<Int, MutableList<DeskClockAlarmRow>>()
         for (line in lines) {
             if (!line.startsWith("Row:")) continue
             val id = extractIntField(line, "_id")?.toLong() ?: continue
@@ -295,7 +357,7 @@ object DeskClockAlarmSyncer {
             val alarmTime = extractLongField(line, "alarmtime") ?: 0L
             val extId = extractIntField(line, "external_id") ?: continue
             val message = extractStringField(line, "message")
-            out[extId] = DeskClockAlarmRow(
+            val row = DeskClockAlarmRow(
                 id = id,
                 hour = hour,
                 minutes = minutes,
@@ -304,8 +366,13 @@ object DeskClockAlarmSyncer {
                 externalId = extId,
                 message = message
             )
+            out.getOrPut(extId) { mutableListOf() }.add(row)
         }
         return out
+    }
+
+    internal fun parseContentQueryRows(lines: List<String>): Map<Int, DeskClockAlarmRow> {
+        return parseContentQueryRowsGrouped(lines).mapValues { (_, list) -> list.maxBy { it.id } }
     }
 
     private fun extractIntField(row: String, key: String): Int? {

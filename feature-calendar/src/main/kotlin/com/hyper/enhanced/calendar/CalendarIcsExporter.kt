@@ -66,10 +66,12 @@ object CalendarIcsExporter {
                     val duration = c.getString(10)?.takeIf { it.isNotBlank() }
                     val dtEnd = if (dtEndRaw > dtStart) {
                         dtEndRaw
+                    } else if (!duration.isNullOrBlank()) {
+                        dtStart + parseDurationMillis(duration)
                     } else if (allDay) {
                         dtStart + 86_400_000L
                     } else {
-                        dtStart + parseDurationMillis(duration)
+                        dtStart + 3_600_000L
                     }
                     val alarms = queryAlarmMinutes(context, eventId)
                     events += CalendarExportEvent(
@@ -99,51 +101,54 @@ object CalendarIcsExporter {
     ): String {
         val sb = StringBuilder()
         val stamp = UTC_FMT.format(Instant.ofEpochMilli(nowEpochMillis))
-        sb.appendLine("BEGIN:VCALENDAR")
-        sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//HyperEnhanced//HyperOS Calendar Export//ZH")
-        sb.appendLine("CALSCALE:GREGORIAN")
-        sb.appendLine("X-WR-CALNAME:${escapeText(calendarName)}")
-        sb.appendLine("X-WR-TIMEZONE:Asia/Shanghai")
+        fun line(text: String) {
+            sb.append(text).append("\r\n")
+        }
+        line("BEGIN:VCALENDAR")
+        line("VERSION:2.0")
+        line("PRODID:-//HyperEnhanced//HyperOS Calendar Export//ZH")
+        line("CALSCALE:GREGORIAN")
+        line("X-WR-CALNAME:${escapeText(calendarName)}")
+        line("X-WR-TIMEZONE:Asia/Shanghai")
 
         for (ev in events) {
-            sb.appendLine("BEGIN:VEVENT")
-            sb.appendLine("UID:${escapeText(ev.uid)}")
-            sb.appendLine("DTSTAMP:$stamp")
+            line("BEGIN:VEVENT")
+            line("UID:${escapeText(ev.uid)}")
+            line("DTSTAMP:$stamp")
             if (ev.allDay) {
                 val startDate = Instant.ofEpochMilli(ev.startEpochMillis).atZone(ZoneOffset.UTC).toLocalDate()
                 val endDate = Instant.ofEpochMilli(ev.endEpochMillis).atZone(ZoneOffset.UTC).toLocalDate()
                     .let { if (it.isAfter(startDate)) it else startDate.plusDays(1) }
-                sb.appendLine("DTSTART;VALUE=DATE:${DATE_FMT.format(startDate)}")
-                sb.appendLine("DTEND;VALUE=DATE:${DATE_FMT.format(endDate)}")
+                line("DTSTART;VALUE=DATE:${DATE_FMT.format(startDate)}")
+                line("DTEND;VALUE=DATE:${DATE_FMT.format(endDate)}")
             } else {
                 val zone = runCatching { ZoneId.of(ev.timeZoneId) }.getOrDefault(ZoneId.of("Asia/Shanghai"))
                 val startLocal = Instant.ofEpochMilli(ev.startEpochMillis).atZone(zone)
                 val endLocal = Instant.ofEpochMilli(ev.endEpochMillis).atZone(zone)
-                sb.appendLine("DTSTART;TZID=${zone.id}:${LOCAL_FMT.format(startLocal)}")
-                sb.appendLine("DTEND;TZID=${zone.id}:${LOCAL_FMT.format(endLocal)}")
+                line("DTSTART;TZID=${zone.id}:${LOCAL_FMT.format(startLocal)}")
+                line("DTEND;TZID=${zone.id}:${LOCAL_FMT.format(endLocal)}")
             }
             if (!ev.rrule.isNullOrBlank()) {
-                sb.appendLine("RRULE:${ev.rrule}")
+                line("RRULE:${ev.rrule}")
             }
-            sb.appendLine("SUMMARY:${escapeText(ev.title)}")
+            line("SUMMARY:${escapeText(ev.title)}")
             if (ev.location.isNotBlank()) {
-                sb.appendLine("LOCATION:${escapeText(ev.location)}")
+                line("LOCATION:${escapeText(ev.location)}")
             }
             if (ev.description.isNotBlank()) {
-                sb.appendLine("DESCRIPTION:${escapeText(ev.description)}")
+                line("DESCRIPTION:${escapeText(ev.description)}")
             }
             for (mins in ev.alarmMinutes.distinct().filter { it > 0 }) {
-                sb.appendLine("BEGIN:VALARM")
-                sb.appendLine("ACTION:DISPLAY")
-                sb.appendLine("DESCRIPTION:${escapeText(ev.title)}")
-                sb.appendLine("TRIGGER:-PT${mins}M")
-                sb.appendLine("END:VALARM")
+                line("BEGIN:VALARM")
+                line("ACTION:DISPLAY")
+                line("DESCRIPTION:${escapeText(ev.title)}")
+                line("TRIGGER:-PT${mins}M")
+                line("END:VALARM")
             }
-            sb.appendLine("END:VEVENT")
+            line("END:VEVENT")
         }
 
-        sb.appendLine("END:VCALENDAR")
+        line("END:VCALENDAR")
         return sb.toString()
     }
 
@@ -166,22 +171,33 @@ object CalendarIcsExporter {
         return list
     }
 
-    private fun parseDurationMillis(duration: String?): Long {
+    internal fun parseDurationMillis(duration: String?): Long {
         if (duration.isNullOrBlank()) return 3_600_000L
-        val secMatch = Regex("P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?").matchEntire(duration.trim())
+        val raw = duration.trim().uppercase()
+        Regex("P(\\d+)W").matchEntire(raw)?.let { m ->
+            val w = m.groupValues[1].toLongOrNull() ?: 0L
+            if (w > 0L) return w * 7L * 86_400_000L
+        }
+        // Compatibility for legacy non-standard Android/HyperEnhanced "P<n>S" durations without 'T'
+        Regex("P(\\d+)S").matchEntire(raw)?.let { m ->
+            val s = m.groupValues[1].toLongOrNull() ?: 0L
+            if (s > 0L) return (s * 1000L).coerceAtLeast(60_000L)
+        }
+        val secMatch = Regex("P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?").matchEntire(raw)
             ?: return 3_600_000L
         val d = secMatch.groupValues[1].toLongOrNull() ?: 0L
         val h = secMatch.groupValues[2].toLongOrNull() ?: 0L
         val m = secMatch.groupValues[3].toLongOrNull() ?: 0L
         val s = secMatch.groupValues[4].toLongOrNull() ?: 0L
         val total = ((d * 86400L) + (h * 3600L) + (m * 60L) + s) * 1000L
-        return total.coerceAtLeast(60_000L)
+        return if (total > 0L) total.coerceAtLeast(60_000L) else 3_600_000L
     }
 
     internal fun escapeText(input: String): String {
         return input
             .replace("\\", "\\\\")
             .replace("\r\n", "\\n")
+            .replace("\r", "\\n")
             .replace("\n", "\\n")
             .replace(",", "\\,")
             .replace(";", "\\;")

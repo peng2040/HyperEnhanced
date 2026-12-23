@@ -22,6 +22,7 @@ data class SmartClassAlarmConfig(
     val countdownEnabled: Boolean = true,
     val countdownLeadMinutes: Int = 30,
     val dismissedCountdownCourseId: String = "",
+    val dismissedCountdownCourseIds: Set<String> = emptySet(),
     val lastSyncedMorningDate: String = "",
     val lastSyncedMorningTime: String = "",
     val morningSuppressedDate: String = "",
@@ -195,6 +196,20 @@ object ClassAlarmPlanner {
         }
 
         val suppressed = config.morningSuppressedDate == tomorrow.toString()
+        if (!tomorrowTriggerDt.isAfter(now)) {
+            return PlannedSlotAlarm(
+                slot = AlarmSlot.MORNING,
+                targetDate = tomorrow,
+                shouldEnable = false,
+                suppressedByUser = false,
+                triggerTime = tomorrowTriggerLocal,
+                triggerEpochMillis = 0L,
+                label = "早课起床 · ${tomorrowFirst.title}",
+                courseTitle = tomorrowFirst.title,
+                courseStartTime = tomorrowStart,
+                reason = "明日早课触发时间（${tomorrowTriggerLocal.format(TIME_FMT)}）已过，自动保持关闭"
+            )
+        }
         return PlannedSlotAlarm(
             slot = AlarmSlot.MORNING,
             targetDate = tomorrow,
@@ -265,13 +280,14 @@ object ClassAlarmPlanner {
             }
         }
 
-        // If today hasn't passed 14:40 yet and today has noon class (no nap) or no 14:30 class:
+        // Guard against one-shot DeskClock alarm ringing TODAY when tomorrow's noon alarm clock time
+        // is still later than current wall-clock time (covers both no-class today and earlier-class-already-rang today).
         val tomorrowEval = evaluateNoonForDay(tomorrowClasses, zone)
-        if (nowTime < NOON_CLASS_WINDOW_END && todayEval.targetCourse == null) {
-            val todayReason = if (todayEval.hasMiddayConflict) {
-                "今日中午有「${todayEval.conflictCourseTitle}」，无午休，已自动关闭"
-            } else {
-                "今日 14:30 无课，已自动关闭"
+        if (nowTime < NOON_CLASS_WINDOW_END) {
+            val todayReason = when {
+                todayEval.targetCourse != null -> "今日午休闹钟已过"
+                todayEval.hasMiddayConflict -> "今日中午有「${todayEval.conflictCourseTitle}」，无午休，已自动关闭"
+                else -> "今日 14:30 无课，已自动关闭"
             }
             if (tomorrowEval.targetCourse == null) {
                 return PlannedSlotAlarm(

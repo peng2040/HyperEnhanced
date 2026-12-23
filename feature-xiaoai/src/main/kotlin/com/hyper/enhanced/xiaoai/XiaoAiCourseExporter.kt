@@ -45,16 +45,19 @@ object XiaoAiCourseExporter {
         val tableId = 8000001L
 
         val items = schedule.courses.mapIndexed { idx, course ->
-            val sectionRange = (course.startSection..course.endSection).joinToString(",")
+            val safeStart = course.startSection.coerceAtLeast(1)
+            val safeEnd = course.endSection.coerceAtLeast(safeStart)
+            val sectionRange = (safeStart..safeEnd).joinToString(",")
+            val safeWeeks = course.weeks.filter { it > 0 }.distinct().sorted()
             val secData = XiaoAiSectionEntity(
-                i = course.startSection,
+                i = safeStart,
                 s = course.startTime,
                 e = course.endTime,
                 index = sectionRange
             )
             XiaoAiCourseItem(
                 ctId = tableId,
-                day = course.dayOfWeek,
+                day = course.dayOfWeek.coerceIn(1, 7),
                 id = course.id,
                 legal = true,
                 name = course.name,
@@ -64,7 +67,7 @@ object XiaoAiCourseExporter {
                 sectionsData = secData,
                 style = palette[idx % palette.size],
                 teacher = course.teacher,
-                weeks = course.weeks.joinToString(",")
+                weeks = safeWeeks.joinToString(",")
             )
         }
 

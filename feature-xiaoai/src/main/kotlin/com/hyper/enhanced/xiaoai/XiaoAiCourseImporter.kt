@@ -3,6 +3,7 @@ package com.hyper.enhanced.xiaoai
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.root.RootShell
+import org.json.JSONObject
 
 object XiaoAiCourseImporter {
 
@@ -18,6 +19,15 @@ object XiaoAiCourseImporter {
         schedule: CourseScheduleModel,
         targetExistingTable: Boolean = false
     ): XiaoAiImportResult {
+        if (schedule.courses.isEmpty()) {
+            return XiaoAiImportResult(
+                success = false,
+                courseCount = 0,
+                writtenPath = XIAOAI_INJECTED_COURSE_PATH,
+                broadcastSent = false,
+                errorMessage = "课程表为空，已取消导入以保护现有小爱课表"
+            )
+        }
         if (!RootShell.isRootGranted()) {
             return XiaoAiImportResult(
                 success = false,
@@ -29,8 +39,10 @@ object XiaoAiCourseImporter {
         }
 
         val rawPayload = XiaoAiCourseExporter.toJson(schedule)
-        val pendingPayload = if (targetExistingTable && rawPayload.startsWith("{")) {
-            """{"targetExistingTable":true,""" + rawPayload.substring(1)
+        val pendingPayload = if (targetExistingTable) {
+            runCatching {
+                JSONObject(rawPayload).put("targetExistingTable", true).toString()
+            }.getOrDefault(rawPayload)
         } else {
             rawPayload
         }
@@ -55,6 +67,8 @@ object XiaoAiCourseImporter {
             content = pendingPayload
         )
         if (!pendingRes.isSuccess) {
+            // Roll back local override so widget doesn't get stuck on stale data without cloud sync
+            RootShell.exec("rm -f '$XIAOAI_INJECTED_COURSE_PATH'")
             return XiaoAiImportResult(
                 success = false,
                 courseCount = 0,
@@ -66,13 +80,13 @@ object XiaoAiCourseImporter {
 
         val b1 = RootShell.sendBroadcastAsRoot(ACTION_UPDATE_COURSE_DATA, HyperOsEnvironment.PKG_XIAOAI)
         val b2 = RootShell.sendBroadcastAsRoot(ACTION_TIMETABLE_REFRESH, HyperOsEnvironment.PKG_XIAOAI)
-        RootShell.sendBroadcastAsRoot(ACTION_WIDGET_CONFIG_CHANGED, HyperOsEnvironment.PKG_XIAOAI)
+        val b3 = RootShell.sendBroadcastAsRoot(ACTION_WIDGET_CONFIG_CHANGED, HyperOsEnvironment.PKG_XIAOAI)
 
         return XiaoAiImportResult(
             success = true,
             courseCount = schedule.courses.size,
             writtenPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
-            broadcastSent = b1.isSuccess || b2.isSuccess
+            broadcastSent = b1.isSuccess || b2.isSuccess || b3.isSuccess
         )
     }
 }

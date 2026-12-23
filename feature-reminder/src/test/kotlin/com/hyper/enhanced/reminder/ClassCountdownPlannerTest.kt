@@ -109,4 +109,26 @@ class ClassCountdownPlannerTest {
         assertFalse(eval.shouldShow)
         assertNull(eval.nextTriggerEpochMillis)
     }
+
+    @Test
+    fun `multiple dismissed courses do not re-trigger each other`() {
+        val today = LocalDate.of(2026, 12, 24)
+        val c1 = course(today, LocalTime.of(14, 30), LocalTime.of(15, 55), "离散数学")
+        val c2 = course(today, LocalTime.of(14, 45), LocalTime.of(16, 10), "体育")
+        val c3 = course(today, LocalTime.of(19, 30), LocalTime.of(20, 55), "大学英语")
+        val now = ZonedDateTime.of(today, LocalTime.of(14, 20), zone)
+
+        val eval = ClassCountdownPlanner.evaluate(
+            items = listOf(c1, c2, c3),
+            config = SmartClassAlarmConfig(
+                countdownEnabled = true,
+                countdownLeadMinutes = 30,
+                dismissedCountdownCourseIds = setOf(c1.id, c2.id)
+            ),
+            now = now
+        )
+
+        assertFalse(eval.shouldShow)
+        assertEquals(today.atTime(19, 0).atZone(zone).toInstant().toEpochMilli(), eval.nextTriggerEpochMillis)
+    }
 }

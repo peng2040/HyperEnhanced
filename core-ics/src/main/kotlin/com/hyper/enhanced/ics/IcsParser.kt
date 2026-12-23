@@ -256,11 +256,37 @@ object IcsParser {
     )
 
     private fun parsePropertyLine(line: String): PropertyLine? {
-        val colonIdx = line.indexOf(':')
+        var inQuotes = false
+        var colonIdx = -1
+        for (i in line.indices) {
+            when (line[i]) {
+                '"' -> inQuotes = !inQuotes
+                ':' -> if (!inQuotes) {
+                    colonIdx = i
+                    break
+                }
+            }
+        }
         if (colonIdx <= 0) return null
         val left = line.substring(0, colonIdx)
         val value = line.substring(colonIdx + 1)
-        val parts = left.split(";")
+        val parts = mutableListOf<String>()
+        val cur = StringBuilder()
+        var partInQuotes = false
+        for (ch in left) {
+            when {
+                ch == '"' -> {
+                    partInQuotes = !partInQuotes
+                    cur.append(ch)
+                }
+                ch == ';' && !partInQuotes -> {
+                    parts += cur.toString()
+                    cur.setLength(0)
+                }
+                else -> cur.append(ch)
+            }
+        }
+        parts += cur.toString()
         val name = parts.first().trim()
         val params = mutableMapOf<String, String>()
         for (i in 1 until parts.size) {
@@ -288,15 +314,16 @@ object IcsParser {
         val v = rawValue.trim()
         if (v.isEmpty()) return null
         val tzParam = params["TZID"]
-        val resolvedZone = tzParam?.let { resolveZone(it) } ?: defaultZoneId
+        val resolvedZone = tzParam?.let { resolveZone(it, defaultZoneId) } ?: defaultZoneId
         val isDateOnly = params["VALUE"].equals("DATE", ignoreCase = true) || v.length == 8
 
         return runCatching {
             when {
                 isDateOnly -> {
                     val date = LocalDate.parse(v.take(8), DATE_BASIC)
-                    val millis = date.atStartOfDay(resolvedZone).toInstant().toEpochMilli()
-                    ParsedDateTime(millis, resolvedZone, true)
+                    val utcZone = ZoneId.of("UTC")
+                    val millis = date.atStartOfDay(utcZone).toInstant().toEpochMilli()
+                    ParsedDateTime(millis, utcZone, true)
                 }
                 v.endsWith("Z", ignoreCase = true) -> {
                     val ldt = LocalDateTime.parse(v.dropLast(1), DATE_TIME_BASIC)
@@ -312,13 +339,13 @@ object IcsParser {
         }.getOrNull()
     }
 
-    private fun resolveZone(tzid: String): ZoneId {
+    private fun resolveZone(tzid: String, fallbackZone: ZoneId = ZoneId.of("Asia/Shanghai")): ZoneId {
         return runCatching { ZoneId.of(tzid) }.getOrElse {
             when {
                 tzid.contains("Shanghai", ignoreCase = true) ||
                     tzid.contains("China", ignoreCase = true) ||
                     tzid.contains("Beijing", ignoreCase = true) -> ZoneId.of("Asia/Shanghai")
-                else -> ZoneId.of("Asia/Shanghai")
+                else -> fallbackZone
             }
         }
     }
@@ -333,7 +360,17 @@ object IcsParser {
         val freq = map["FREQ"] ?: return null
         val interval = map["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val count = map["COUNT"]?.toIntOrNull()?.takeIf { it > 0 }
-        val until = map["UNTIL"]?.let { parseDateTime(it, emptyMap(), zone)?.epochMillis }
+        val until = map["UNTIL"]?.let { rawUntil ->
+            val trimmed = rawUntil.trim()
+            if (trimmed.length == 8) {
+                runCatching {
+                    val date = LocalDate.parse(trimmed, DATE_BASIC)
+                    date.atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
+                }.getOrNull()
+            } else {
+                parseDateTime(trimmed, emptyMap(), zone)?.epochMillis
+            }
+        }
         val byDay = map["BYDAY"]?.split(",")?.mapNotNull { dayToken ->
             when (dayToken.takeLast(2).uppercase()) {
                 "MO" -> 1

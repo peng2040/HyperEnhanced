@@ -4,6 +4,7 @@ import android.util.Base64
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 data class RootCommandResult(
     val isSuccess: Boolean,
@@ -34,9 +35,22 @@ object RootShell {
         }
     }
 
+    private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
+    private val ACTION_NAME_REGEX = Regex("^[a-zA-Z0-9_.-]+$")
+
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    private fun isValidAbsolutePath(path: String): Boolean {
+        return path.startsWith("/") && !path.contains('\u0000') && !path.contains('\n') && !path.contains('\r')
+    }
+
     suspend fun isRootGranted(): Boolean = withContext(Dispatchers.IO) {
         init()
         runCatching {
+            val cached = Shell.getCachedShell()
+            if (cached != null && !cached.isRoot) {
+                runCatching { cached.close() }
+            }
             val shell = Shell.getShell()
             shell.isRoot
         }.getOrDefault(false)
@@ -67,43 +81,94 @@ object RootShell {
         targetPath: String,
         content: String
     ): RootCommandResult = withContext(Dispatchers.IO) {
-        val encoded = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val tmpPath = "/data/local/tmp/he_write_${System.currentTimeMillis()}.tmp"
-        val parentDir = targetPath.substringBeforeLast('/')
-        val script = buildString {
-            appendLine("printf '%s' '$encoded' | base64 -d > '$tmpPath'")
-            appendLine("mkdir -p '$parentDir'")
-            appendLine("cp '$tmpPath' '$targetPath'")
-            appendLine("rm -f '$tmpPath'")
-            appendLine("OWNER=$(stat -c %u:%g '/data/data/$targetPackage' 2>/dev/null)")
-            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" '$targetPath'; fi")
-            appendLine("chmod 644 '$targetPath'")
+        if (!PACKAGE_NAME_REGEX.matches(targetPackage)) {
+            return@withContext RootCommandResult(
+                isSuccess = false,
+                code = -1,
+                stdout = emptyList(),
+                stderr = listOf("非法包名: $targetPackage")
+            )
         }
-        exec(script)
+        if (!isValidAbsolutePath(targetPath) || targetPath.indexOf('/', 1) < 0) {
+            return@withContext RootCommandResult(
+                isSuccess = false,
+                code = -1,
+                stdout = emptyList(),
+                stderr = listOf("非法目标路径: $targetPath")
+            )
+        }
+
+        val encoded = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val parentDir = targetPath.substringBeforeLast('/')
+        val tmpPath = "$parentDir/.he_tmp_${UUID.randomUUID()}"
+        val pkgDir = "/data/data/$targetPackage"
+
+        val qParent = shellQuote(parentDir)
+        val qTarget = shellQuote(targetPath)
+        val qTmp = shellQuote(tmpPath)
+        val qPkgDir = shellQuote(pkgDir)
+
+        val script = buildString {
+            appendLine("set -e")
+            appendLine("mkdir -p $qParent")
+            appendLine("OWNER=\$(stat -c %u:%g $qPkgDir 2>/dev/null || true)")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qParent 2>/dev/null || true; fi")
+            appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
+            encoded.chunked(76).forEach { appendLine(it) }
+            appendLine("HE_B64_EOF")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp; fi")
+            appendLine("chmod 644 $qTmp")
+            appendLine("chcon --reference=$qPkgDir $qTmp 2>/dev/null || restorecon $qTmp 2>/dev/null || true")
+            appendLine("mv -f $qTmp $qTarget")
+        }
+        val res = exec(script)
+        if (!res.isSuccess) {
+            exec("rm -f $qTmp")
+        }
+        res
     }
 
     suspend fun grantModulePermissions(packageName: String): RootCommandResult {
+        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
+            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
+        }
+        val qPkg = shellQuote(packageName)
         return exec(
-            "pm grant $packageName android.permission.READ_CALENDAR",
-            "pm grant $packageName android.permission.WRITE_CALENDAR",
-            "pm grant $packageName android.permission.POST_NOTIFICATIONS",
-            "appops set $packageName SCHEDULE_EXACT_ALARM allow"
+            "pm grant $qPkg android.permission.READ_CALENDAR",
+            "pm grant $qPkg android.permission.WRITE_CALENDAR",
+            "pm grant $qPkg android.permission.POST_NOTIFICATIONS",
+            "appops set $qPkg SCHEDULE_EXACT_ALARM allow"
         )
     }
 
     suspend fun sendBroadcastAsRoot(action: String, targetPackage: String? = null): RootCommandResult {
-        val pkgArg = targetPackage?.takeIf { it.isNotBlank() }?.let { "-p $it" }.orEmpty()
-        return exec("am broadcast -a $action $pkgArg")
+        if (!ACTION_NAME_REGEX.matches(action)) {
+            return RootCommandResult(false, -1, emptyList(), listOf("非法广播 Action: $action"))
+        }
+        val pkgArg = targetPackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+            if (!PACKAGE_NAME_REGEX.matches(pkg)) {
+                return RootCommandResult(false, -1, emptyList(), listOf("非法目标包名: $pkg"))
+            }
+            "-p ${shellQuote(pkg)}"
+        }.orEmpty()
+        return exec("am broadcast -a ${shellQuote(action)} $pkgArg")
     }
 
     suspend fun forceStopPackage(packageName: String): RootCommandResult {
-        return exec("am force-stop $packageName")
+        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
+            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
+        }
+        return exec("am force-stop ${shellQuote(packageName)}")
     }
 
     suspend fun restartPackage(packageName: String): RootCommandResult {
+        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
+            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
+        }
+        val qPkg = shellQuote(packageName)
         return exec(
-            "am force-stop $packageName",
-            "monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true"
+            "am force-stop $qPkg",
+            "monkey -p $qPkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
         )
     }
 }
