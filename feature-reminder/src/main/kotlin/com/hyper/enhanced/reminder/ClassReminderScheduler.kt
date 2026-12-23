@@ -8,47 +8,62 @@ import android.content.Intent
 object ClassReminderScheduler {
 
     const val ACTION_FIRE_CLASS_REMINDER = "com.hyper.enhanced.action.FIRE_CLASS_REMINDER"
+    const val ACTION_SYNC_SMART_ALARMS = "com.hyper.enhanced.action.SYNC_SMART_ALARMS"
     const val EXTRA_TITLE = "extra_title"
     const val EXTRA_LOCATION = "extra_location"
     const val EXTRA_TEACHER = "extra_teacher"
     const val EXTRA_START_MILLIS = "extra_start_millis"
     const val EXTRA_LEAD_MINUTES = "extra_lead_minutes"
     private const val REQUEST_CODE_NEXT_ALARM = 41001
+    private const val REQUEST_CODE_SMART_SYNC = 41002
 
-    fun rescheduleNext(context: Context): NextReminderPlan? {
-        val store = ReminderStore(context)
-        val config = store.load()
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return null
-        cancelPending(context, alarmManager)
-        if (!config.enabled || config.items.isEmpty()) return null
+    fun scheduleNextSmartSync(context: Context, triggerEpochMillis: Long? = null) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        cancelSmartSync(context, alarmManager)
+        val smartCfg = ReminderStore(context).loadSmartAlarmConfig()
+        if (!smartCfg.morningEnabled && !smartCfg.noonEnabled) return
 
-        val next = ReminderScheduleLogic.findNextReminder(
-            items = config.items,
-            leadMinutes = config.leadMinutes,
-            nowEpochMillis = System.currentTimeMillis()
-        ) ?: return null
-
+        val now = System.currentTimeMillis()
+        val targetMillis = (triggerEpochMillis ?: (now + 3 * 60 * 60_000L)).coerceAtLeast(now + 120_000L)
         val intent = Intent(context, ClassReminderReceiver::class.java).apply {
-            action = ACTION_FIRE_CLASS_REMINDER
-            putExtra(EXTRA_TITLE, next.item.title)
-            putExtra(EXTRA_LOCATION, next.item.location)
-            putExtra(EXTRA_TEACHER, next.item.teacher)
-            putExtra(EXTRA_START_MILLIS, next.item.startEpochMillis)
-            putExtra(EXTRA_LEAD_MINUTES, next.leadMinutes)
+            action = ACTION_SYNC_SMART_ALARMS
         }
         val pi = PendingIntent.getBroadcast(
             context,
-            REQUEST_CODE_NEXT_ALARM,
+            REQUEST_CODE_SMART_SYNC,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
         if (alarmManager.canScheduleExactAlarms()) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.triggerEpochMillis, pi)
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, pi)
         } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.triggerEpochMillis, pi)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, pi)
         }
-        return next
+    }
+
+    fun cancelSmartSync(context: Context, alarmManager: AlarmManager? = context.getSystemService(AlarmManager::class.java)) {
+        val am = alarmManager ?: return
+        val intent = Intent(context, ClassReminderReceiver::class.java).apply {
+            action = ACTION_SYNC_SMART_ALARMS
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_SMART_SYNC,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            am.cancel(pi)
+            pi.cancel()
+        }
+    }
+
+    fun rescheduleNext(context: Context): NextReminderPlan? {
+        // Legacy standalone class reminder notifications have been superseded by
+        // smart wakeup alarms (M2) and live class countdown (M3).
+        cancelPending(context)
+        scheduleNextSmartSync(context)
+        return null
     }
 
     fun cancelPending(context: Context, alarmManager: AlarmManager? = context.getSystemService(AlarmManager::class.java)) {

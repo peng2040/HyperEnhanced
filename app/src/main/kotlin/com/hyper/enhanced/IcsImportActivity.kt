@@ -30,8 +30,10 @@ import com.hyper.enhanced.calendar.CalendarCollectionInfo
 import com.hyper.enhanced.data.CombinedImportReport
 import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.ics.CourseScheduleModel
+import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.ui.CalendarExportBottomSheet
 import com.hyper.enhanced.ui.CalendarPresetsBottomSheet
+import com.hyper.enhanced.ui.ClassAlarmControlBottomSheet
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
 import kotlinx.coroutines.launch
@@ -69,6 +71,8 @@ class IcsImportActivity : ComponentActivity() {
 
             var collections by remember { mutableStateOf<List<CalendarCollectionInfo>>(emptyList()) }
             var readableCalendars by remember { mutableStateOf<List<CalendarAccountInfo>>(emptyList()) }
+            var smartAlarmConfig by remember { mutableStateOf(repo.loadSmartAlarmConfig()) }
+            var smartAlarmPreview by remember { mutableStateOf<SmartAlarmSyncResult?>(null) }
             var busyKey by remember { mutableStateOf<String?>(null) }
             var sheetStatus by remember { mutableStateOf<String?>(null) }
             var pendingExportTarget by remember { mutableStateOf<CalendarAccountInfo?>(null) }
@@ -162,6 +166,10 @@ class IcsImportActivity : ComponentActivity() {
                             scope.launch { readableCalendars = repo.listAllReadableCalendars() }
                         }
                     }
+                    MODE_CLASS_ALARM_CONTROL -> {
+                        smartAlarmConfig = repo.loadSmartAlarmConfig()
+                        smartAlarmPreview = repo.previewSmartAlarms(smartAlarmConfig)
+                    }
                     else -> {
                         if (selectedUri == null) {
                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
@@ -241,6 +249,52 @@ class IcsImportActivity : ComponentActivity() {
                                 pendingExportTarget = cal
                                 val safeName = cal.displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "calendar" }
                                 createExportDoc.launch("$safeName.ics")
+                            },
+                            onDismiss = { finish() }
+                        )
+                    }
+
+                    MODE_CLASS_ALARM_CONTROL -> {
+                        ClassAlarmControlBottomSheet(
+                            config = smartAlarmConfig,
+                            preview = smartAlarmPreview,
+                            syncing = busyKey == "smart_alarm",
+                            statusMessage = sheetStatus,
+                            onConfigChange = { updated ->
+                                smartAlarmConfig = updated
+                                repo.saveSmartAlarmConfig(updated)
+                                scope.launch {
+                                    smartAlarmPreview = repo.previewSmartAlarms(updated)
+                                }
+                            },
+                            onSyncNow = {
+                                busyKey = "smart_alarm"
+                                scope.launch {
+                                    repo.saveSmartAlarmConfig(smartAlarmConfig)
+                                    val res = repo.syncSmartAlarms(forceManual = true)
+                                    smartAlarmConfig = res.config
+                                    smartAlarmPreview = res
+                                    sheetStatus = if (res.success) {
+                                        "已同步至小米时钟：${res.summaryMessage}"
+                                    } else {
+                                        res.errorMessage ?: "同步失败"
+                                    }
+                                    busyKey = null
+                                }
+                            },
+                            onDisableAll = {
+                                busyKey = "smart_alarm"
+                                scope.launch {
+                                    val res = repo.disableAllSmartAlarms()
+                                    smartAlarmConfig = res.config
+                                    smartAlarmPreview = res
+                                    sheetStatus = if (res.success) {
+                                        "已关闭小米时钟中的全部课表闹钟"
+                                    } else {
+                                        res.errorMessage ?: "关闭失败"
+                                    }
+                                    busyKey = null
+                                }
                             },
                             onDismiss = { finish() }
                         )
@@ -354,5 +408,6 @@ class IcsImportActivity : ComponentActivity() {
         const val MODE_CALENDAR_PRESETS = "calendar_presets"
         const val MODE_CALENDAR_EXPORT = "calendar_export"
         const val MODE_XIAOAI_IMPORT = "xiaoai_import"
+        const val MODE_CLASS_ALARM_CONTROL = "class_alarm_control"
     }
 }

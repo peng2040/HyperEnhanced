@@ -15,10 +15,13 @@ import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.reminder.ClassReminderScheduler
+import com.hyper.enhanced.reminder.DeskClockAlarmSyncer
 import com.hyper.enhanced.reminder.NextReminderPlan
 import com.hyper.enhanced.reminder.ReminderConfig
 import com.hyper.enhanced.reminder.ReminderNotifier
 import com.hyper.enhanced.reminder.ReminderStore
+import com.hyper.enhanced.reminder.SmartAlarmSyncResult
+import com.hyper.enhanced.reminder.SmartClassAlarmConfig
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.root.RootShell
@@ -38,7 +41,8 @@ data class ModulePreferences(
     val calendarInjectPresets: Boolean = true,
     val calendarInjectExport: Boolean = true,
     val calendarHideLegacyLocalImport: Boolean = true,
-    val xiaoAiReviveAcademicImport: Boolean = true
+    val xiaoAiReviveAcademicImport: Boolean = true,
+    val xiaoAiTakeoverCourseReminder: Boolean = true
 )
 
 data class CombinedImportReport(
@@ -68,7 +72,8 @@ class HyperEnhancedRepository(private val context: Context) {
             calendarInjectPresets = prefs.getBoolean("cal_inject_presets", true),
             calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
             calendarHideLegacyLocalImport = prefs.getBoolean("cal_hide_legacy_local_import", true),
-            xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true)
+            xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true),
+            xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true)
         )
     }
 
@@ -84,6 +89,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("cal_inject_export", updated.calendarInjectExport)
             .putBoolean("cal_hide_legacy_local_import", updated.calendarHideLegacyLocalImport)
             .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
+            .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
             .apply()
         reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
         ClassReminderScheduler.rescheduleNext(context)
@@ -97,6 +103,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("calendarInjectExport", updated.calendarInjectExport)
             .put("calendarHideLegacyLocalImport", updated.calendarHideLegacyLocalImport)
             .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
+            .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
             .toString()
         val r1 = RootShell.writeFileForPackage(
             targetPackage = HyperOsEnvironment.PKG_CALENDAR,
@@ -117,6 +124,24 @@ class HyperEnhancedRepository(private val context: Context) {
     }
 
     fun loadReminderConfig(): ReminderConfig = reminderStore.load()
+
+    fun loadSmartAlarmConfig(): SmartClassAlarmConfig = reminderStore.loadSmartAlarmConfig()
+
+    fun saveSmartAlarmConfig(config: SmartClassAlarmConfig) {
+        reminderStore.saveSmartAlarmConfig(config)
+    }
+
+    suspend fun previewSmartAlarms(configOverride: SmartClassAlarmConfig? = null): SmartAlarmSyncResult {
+        return DeskClockAlarmSyncer.previewPlan(context, configOverride)
+    }
+
+    suspend fun syncSmartAlarms(forceManual: Boolean = true): SmartAlarmSyncResult {
+        return DeskClockAlarmSyncer.syncToDeskClock(context, forceManual = forceManual)
+    }
+
+    suspend fun disableAllSmartAlarms(): SmartAlarmSyncResult {
+        return DeskClockAlarmSyncer.disableAllManagedAlarms(context)
+    }
 
     fun clearReminders(): ReminderConfig {
         val cleared = reminderStore.clearAll()
@@ -182,19 +207,19 @@ class HyperEnhancedRepository(private val context: Context) {
             )
         } else null
 
+        reminderStore.mergeFromSchedule(
+            schedule = schedule,
+            dedupMode = dedupMode,
+            enabled = enableReminder,
+            leadMinutes = leadMinutes
+        )
         if (enableReminder) {
-            reminderStore.mergeFromSchedule(
-                schedule = schedule,
-                dedupMode = dedupMode,
-                enabled = true,
-                leadMinutes = leadMinutes
-            )
+            val smartCfg = reminderStore.loadSmartAlarmConfig()
+            if (smartCfg.morningEnabled || smartCfg.noonEnabled) {
+                runCatching { DeskClockAlarmSyncer.syncToDeskClock(context, forceManual = false) }
+            }
         }
-        val nextPlan = if (enableReminder) {
-            ClassReminderScheduler.rescheduleNext(context)
-        } else {
-            null
-        }
+        val nextPlan: NextReminderPlan? = null
 
         return CombinedImportReport(
             scheduleName = schedule.name,

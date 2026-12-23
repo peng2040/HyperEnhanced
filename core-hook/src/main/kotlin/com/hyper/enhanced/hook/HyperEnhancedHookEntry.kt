@@ -553,6 +553,14 @@ class HyperEnhancedHookEntry : XposedModule() {
                 launchBridgeActivity(ctx, BRIDGE_MODE_XIAOAI_IMPORT)
             }
         }
+
+        @JavascriptInterface
+        fun openCourseAlarmControl() {
+            Handler(Looper.getMainLooper()).post {
+                val ctx = webViewRef.get()?.context ?: return@post
+                launchBridgeActivity(ctx, BRIDGE_MODE_CLASS_ALARM_CONTROL)
+            }
+        }
     }
 
     private fun hookWebViewClientClass(clientClass: Class<*>) {
@@ -606,11 +614,17 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun scheduleAcademicImportPatch(webView: WebView) {
         val config = loadHostConfig(PKG_XIAOAI)
-        if (!config.optBoolean("xiaoAiReviveAcademicImport", true)) return
+        val reviveAcademic = config.optBoolean("xiaoAiReviveAcademicImport", true)
+        val takeoverReminder = config.optBoolean("xiaoAiTakeoverCourseReminder", true)
+        if (!reviveAcademic && !takeoverReminder) return
+        val script = buildXiaoAiSettingsPatchJs(
+            reviveAcademic = reviveAcademic,
+            takeoverReminder = takeoverReminder
+        )
         Handler(Looper.getMainLooper()).postDelayed({
             runCatching {
                 ensureXiaoAiJsBridge(webView)
-                webView.evaluateJavascript(ACADEMIC_IMPORT_PATCH_JS, null)
+                webView.evaluateJavascript(script, null)
             }
         }, 300L)
     }
@@ -1142,6 +1156,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val BRIDGE_MODE_CALENDAR_PRESETS = "calendar_presets"
         private const val BRIDGE_MODE_CALENDAR_EXPORT = "calendar_export"
         private const val BRIDGE_MODE_XIAOAI_IMPORT = "xiaoai_import"
+        private const val BRIDGE_MODE_CLASS_ALARM_CONTROL = "class_alarm_control"
         private const val HOOK_CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
         private const val CALENDAR_SETTINGS_ACTIVITY =
             "com.android.calendar.settings.CalendarActionbarSettingsActivity"
@@ -1159,39 +1174,83 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val XIAOAI_CLOUD_IMPORT_RESULT_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_cloud_import_result.txt"
 
-        private val ACADEMIC_IMPORT_PATCH_JS = """
+        private fun buildXiaoAiSettingsPatchJs(
+            reviveAcademic: Boolean,
+            takeoverReminder: Boolean
+        ): String = """
             (function() {
-              if (window.__heAcademicPatched) {
-                if (typeof window.__hePatchAcademicBtn === 'function') window.__hePatchAcademicBtn();
-                return;
-              }
-              window.__heAcademicPatched = true;
-              window.__hePatchAcademicBtn = function() {
-                var btn = document.getElementById('ai-class-shedule-fe-setting-button-jiaoyu');
-                if (!btn || btn.dataset.heBound === '1') return;
-                btn.dataset.heBound = '1';
-                var row = btn.closest('[tabindex]') || (btn.parentElement && btn.parentElement.parentElement);
-                if (row) {
-                  var walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null, false);
-                  var node;
-                  while ((node = walker.nextNode())) {
-                    if (node.nodeValue && node.nodeValue.indexOf('暂停维护') !== -1) {
-                      node.nodeValue = '已由 HyperEnhanced 接管：支持 .ics 课表导入';
+              window.__heCfg = {
+                reviveAcademic: $reviveAcademic,
+                takeoverReminder: $takeoverReminder
+              };
+              window.__hePatchXiaoAiSettings = function() {
+                if (window.__heCfg.reviveAcademic) {
+                  var btn = document.getElementById('ai-class-shedule-fe-setting-button-jiaoyu');
+                  if (btn && btn.dataset.heBound !== '1') {
+                    btn.dataset.heBound = '1';
+                    var row = btn.closest('[tabindex]') || (btn.parentElement && btn.parentElement.parentElement);
+                    if (row) {
+                      var walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null, false);
+                      var node;
+                      while ((node = walker.nextNode())) {
+                        if (node.nodeValue && node.nodeValue.indexOf('暂停维护') !== -1) {
+                          node.nodeValue = '已由 HyperEnhanced 接管：支持 .ics 课表导入';
+                        }
+                      }
                     }
+                    btn.addEventListener('click', function(e) {
+                      e.preventDefault();
+                      e.stopImmediatePropagation();
+                      if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openIcsImport === 'function') {
+                        window.HyperEnhancedBridge.openIcsImport();
+                      }
+                    }, true);
                   }
                 }
-                btn.addEventListener('click', function(e) {
-                  e.preventDefault();
-                  e.stopImmediatePropagation();
-                  if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openIcsImport === 'function') {
-                    window.HyperEnhancedBridge.openIcsImport();
+                if (window.__heCfg.takeoverReminder) {
+                  var reminderRow = document.querySelector('[tabindex="20"]');
+                  if (!reminderRow || (reminderRow.textContent || '').indexOf('课程提醒') === -1) {
+                    reminderRow = null;
+                    var allNodes = document.querySelectorAll('div, span, p');
+                    for (var i = 0; i < allNodes.length; i++) {
+                      var el = allNodes[i];
+                      if (el.childElementCount === 0 && (el.textContent || '').trim() === '课程提醒') {
+                        var candidate = el.closest('[tabindex]') || (el.parentElement && el.parentElement.parentElement) || el.parentElement;
+                        if (candidate && (candidate.textContent || '').indexOf('提醒') !== -1) {
+                          reminderRow = candidate;
+                          break;
+                        }
+                      }
+                    }
                   }
-                }, true);
+                  if (reminderRow && reminderRow.dataset.heReminderBound !== '1') {
+                    reminderRow.dataset.heReminderBound = '1';
+                    var rWalker = document.createTreeWalker(reminderRow, NodeFilter.SHOW_TEXT, null, false);
+                    var rNode;
+                    while ((rNode = rWalker.nextNode())) {
+                      if (rNode.nodeValue && rNode.nodeValue.indexOf('课前提醒') !== -1) {
+                        rNode.nodeValue = '已由 HyperEnhanced 接管：智能起床闹钟与上课倒计时';
+                      }
+                    }
+                    reminderRow.addEventListener('click', function(e) {
+                      e.preventDefault();
+                      e.stopImmediatePropagation();
+                      if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openCourseAlarmControl === 'function') {
+                        window.HyperEnhancedBridge.openCourseAlarmControl();
+                      }
+                    }, true);
+                  }
+                }
               };
-              window.__hePatchAcademicBtn();
-              var obs = new MutationObserver(function() { window.__hePatchAcademicBtn(); });
-              var root = document.documentElement || document.body;
-              if (root) obs.observe(root, { childList: true, subtree: true });
+              window.__hePatchXiaoAiSettings();
+              if (!window.__heSettingsObsInstalled) {
+                window.__heSettingsObsInstalled = true;
+                var obs = new MutationObserver(function() {
+                  if (typeof window.__hePatchXiaoAiSettings === 'function') window.__hePatchXiaoAiSettings();
+                });
+                var root = document.documentElement || document.body;
+                if (root) obs.observe(root, { childList: true, subtree: true });
+              }
             })();
         """.trimIndent()
     }

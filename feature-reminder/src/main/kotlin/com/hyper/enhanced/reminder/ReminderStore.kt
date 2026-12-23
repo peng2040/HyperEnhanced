@@ -16,6 +16,21 @@ class ReminderStore(private val context: Context) {
     }
 
     private fun storeFile(): File = File(context.filesDir, "hyper_enhanced_reminders.json")
+    private fun smartAlarmFile(): File = File(context.filesDir, "hyper_enhanced_smart_alarm.json")
+
+    fun loadSmartAlarmConfig(): SmartClassAlarmConfig {
+        val file = smartAlarmFile()
+        if (!file.exists()) return SmartClassAlarmConfig()
+        return runCatching {
+            json.decodeFromString<SmartClassAlarmConfig>(file.readText(Charsets.UTF_8))
+        }.getOrElse { SmartClassAlarmConfig() }
+    }
+
+    fun saveSmartAlarmConfig(config: SmartClassAlarmConfig) {
+        val file = smartAlarmFile()
+        file.parentFile?.mkdirs()
+        file.writeText(json.encodeToString(config), Charsets.UTF_8)
+    }
 
     fun load(): ReminderConfig {
         val file = storeFile()

@@ -134,7 +134,8 @@ fun HyperEnhancedRoot(
             prefs.calendarInjectPresets,
             prefs.calendarInjectExport,
             prefs.calendarHideLegacyLocalImport,
-            prefs.xiaoAiReviveAcademicImport
+            prefs.xiaoAiReviveAcademicImport,
+            prefs.xiaoAiTakeoverCourseReminder
         ).count { it }
     }
 
@@ -371,7 +372,10 @@ private fun HomeAppsTab(
         prefs.calendarInjectExport,
         prefs.calendarHideLegacyLocalImport
     ).count { it }
-    val xiaoAiActive = if (prefs.xiaoAiReviveAcademicImport) 1 else 0
+    val xiaoAiActive = listOf(
+        prefs.xiaoAiReviveAcademicImport,
+        prefs.xiaoAiTakeoverCourseReminder
+    ).count { it }
 
     val allApps = remember(env, calActive, xiaoAiActive) {
         listOf(
@@ -390,8 +394,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "HyperOS 4",
                 installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.xiaoAiInstalled ?: true,
-                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 voiceassist ics 闹钟 倒计时",
-                activeCountText = "$xiaoAiActive/1 项已启用"
+                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时",
+                activeCountText = "$xiaoAiActive/2 项已启用"
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_DESKCLOCK,
@@ -400,7 +404,7 @@ private fun HomeAppsTab(
                 installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.deskClockInstalled ?: true,
                 keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时",
-                activeCountText = "M2 / M3 规划中"
+                activeCountText = "智能闹钟已就绪"
             )
         )
     }
@@ -772,6 +776,14 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(xiaoAiReviveAcademicImport = it))
                                 }
                             )
+                            SwitchPreference(
+                                title = "接管「课程提醒」入口",
+                                summary = "点击小爱课程表「课程提醒」时弹出智能早课/午休起床闹钟控制面板",
+                                checked = prefs.xiaoAiTakeoverCourseReminder,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(xiaoAiTakeoverCourseReminder = it))
+                                }
+                            )
                         }
                     }
                     item { SmallTitle(text = "云端多课表特性") }
@@ -789,7 +801,7 @@ private fun HostAppDetailScreen(
                     }
                 }
                 else -> {
-                    item { SmallTitle(text = "M2 / M3 规划项") }
+                    item { SmallTitle(text = "小米时钟联动状态") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -797,12 +809,12 @@ private fun HostAppDetailScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "即将推出的小米时钟联动增强",
+                                    text = "已就绪：课表智能起床闹钟联动",
                                     style = MiuixTheme.textStyles.body1,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "• 课表早课起床闹钟 + 午休智能闹钟（中午无课且 14:30 有课自动开启，无课自动关闭）\n• 全课程实时上课倒计时与时钟设置页防呆总控关闭入口",
+                                    text = "• 可在小爱课程表设置页「课程提醒」中一键开启早课与午休智能闹钟（中午无课且 14:30 有课自动开启，无课自动关闭）\n• 下一阶段（M3）将补齐全课程实时上课倒计时，并在小米时钟设置页注入防呆总控关闭入口",
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )

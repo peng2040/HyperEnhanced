@@ -56,6 +56,9 @@ import com.hyper.enhanced.calendar.CalendarPresetsCatalog
 import com.hyper.enhanced.data.CombinedImportReport
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.CourseScheduleModel
+import com.hyper.enhanced.reminder.PlannedSlotAlarm
+import com.hyper.enhanced.reminder.SmartAlarmSyncResult
+import com.hyper.enhanced.reminder.SmartClassAlarmConfig
 import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
@@ -278,8 +281,8 @@ fun IcsImportBottomSheet(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             SwitchPreference(
-                title = "同步开启课前提醒",
-                summary = "提前 ${initialPrefs.leadMinutes} 分钟触发高优先级上课提醒",
+                title = "同步更新课表起床闹钟",
+                summary = "导入后自动按新课表刷新小米时钟早课与午休起床闹钟",
                 checked = enableReminder,
                 onCheckedChange = {
                     haptics.toggle(it)
@@ -682,6 +685,256 @@ fun CalendarExportBottomSheet(
             },
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+@Composable
+fun ClassAlarmControlBottomSheet(
+    config: SmartClassAlarmConfig,
+    preview: SmartAlarmSyncResult?,
+    syncing: Boolean,
+    statusMessage: String?,
+    onConfigChange: (SmartClassAlarmConfig) -> Unit,
+    onSyncNow: () -> Unit,
+    onDisableAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberHyperHaptics()
+    val subtitle = if (preview != null) {
+        "数据源：${preview.sourceLabel} · ${preview.tableName}"
+    } else {
+        "自动读取当前课表并同步至小米时钟原生闹钟"
+    }
+
+    NativePickerSheetFrame(
+        title = "课表起床闹钟",
+        subtitle = subtitle,
+        onDismiss = onDismiss
+    ) {
+        if (!statusMessage.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(12.dp)
+            ) {
+                Text(
+                    text = statusMessage,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Next alarm prediction card
+        if (preview != null) {
+            SmallTitle(text = "下一次闹钟预览")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AlarmPreviewRow(title = "早课起床", slot = preview.plan.morning)
+                    AlarmPreviewRow(title = "午休起床", slot = preview.plan.noon)
+                }
+            }
+        }
+
+        // Morning alarm config
+        SmallTitle(text = "早课起床闹钟")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "开启早课起床闹钟",
+                summary = "上午有课时按第一节课自动设闹钟，上午无课自动关闭",
+                checked = config.morningEnabled,
+                onCheckedChange = {
+                    haptics.toggle(it)
+                    onConfigChange(config.copy(morningEnabled = it))
+                }
+            )
+            if (config.morningEnabled) {
+                LeadMinutesStepperRow(
+                    label = "提前起床时间",
+                    minutes = config.morningLeadMinutes,
+                    min = 10,
+                    max = 120,
+                    onChange = { next ->
+                        haptics.tick()
+                        onConfigChange(config.copy(morningLeadMinutes = next))
+                    }
+                )
+            }
+        }
+
+        // Noon nap alarm config
+        SmallTitle(text = "午休智能闹钟")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "开启午休起床闹钟",
+                summary = "仅当 12:05–14:20 无课（有午休）且 14:30 有课时开启，中午有课或无午课自动关闭",
+                checked = config.noonEnabled,
+                onCheckedChange = {
+                    haptics.toggle(it)
+                    onConfigChange(config.copy(noonEnabled = it))
+                }
+            )
+            if (config.noonEnabled) {
+                LeadMinutesStepperRow(
+                    label = "午休提前唤醒",
+                    minutes = config.noonLeadMinutes,
+                    min = 10,
+                    max = 90,
+                    onChange = { next ->
+                        haptics.tick()
+                        onConfigChange(config.copy(noonLeadMinutes = next))
+                    }
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(14.dp)
+        ) {
+            Text(
+                text = "防呆说明：模块使用独立标识写入小米时钟，绝不改动你原有手动闹钟；在小米时钟手动关闭当天闹钟后将保持关闭，次日自动恢复滚动。全课程实时上课倒计时将在下一阶段补齐。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TextButton(
+                text = "全部关闭",
+                enabled = !syncing,
+                onClick = {
+                    haptics.reject()
+                    onDisableAll()
+                },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = if (syncing) "同步中..." else "立即同步到小米时钟",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                enabled = !syncing,
+                onClick = {
+                    haptics.confirm()
+                    onSyncNow()
+                },
+                modifier = Modifier.weight(1.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlarmPreviewRow(
+    title: String,
+    slot: PlannedSlotAlarm
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (slot.shouldEnable) MiuixTheme.colorScheme.primaryContainer
+                    else MiuixTheme.colorScheme.secondaryContainer
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = if (slot.shouldEnable) slot.timeText else "关闭",
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Bold,
+                color = if (slot.shouldEnable) MiuixTheme.colorScheme.onPrimaryContainer
+                else MiuixTheme.colorScheme.onSecondaryContainer
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = slot.reason,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+        }
+    }
+}
+
+@Composable
+private fun LeadMinutesStepperRow(
+    label: String,
+    minutes: Int,
+    min: Int,
+    max: Int,
+    onChange: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .springPressClickable(scaleDown = 0.9f) {
+                        if (minutes > min) onChange((minutes - 5).coerceAtLeast(min))
+                    }
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "-5",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            Text(
+                text = "$minutes 分钟",
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.SemiBold
+            )
+            Box(
+                modifier = Modifier
+                    .springPressClickable(scaleDown = 0.9f) {
+                        if (minutes < max) onChange((minutes + 5).coerceAtMost(max))
+                    }
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "+5",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
     }
 }
 
