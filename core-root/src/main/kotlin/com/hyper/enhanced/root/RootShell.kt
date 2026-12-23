@@ -95,4 +95,15 @@ object RootShell {
         val pkgArg = targetPackage?.takeIf { it.isNotBlank() }?.let { "-p $it" }.orEmpty()
         return exec("am broadcast -a $action $pkgArg")
     }
+
+    suspend fun forceStopPackage(packageName: String): RootCommandResult {
+        return exec("am force-stop $packageName")
+    }
+
+    suspend fun restartPackage(packageName: String): RootCommandResult {
+        return exec(
+            "am force-stop $packageName",
+            "monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true"
+        )
+    }
 }

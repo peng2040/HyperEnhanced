@@ -18,9 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.hyper.enhanced.data.CombinedImportReport
 import com.hyper.enhanced.data.HyperEnhancedRepository
-import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.HyperEnhancedRoot
 import kotlinx.coroutines.launch
@@ -45,10 +43,6 @@ class MainActivity : ComponentActivity() {
             var env by remember { mutableStateOf<EnvironmentStatus?>(null) }
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
             var reminderConfig by remember { mutableStateOf(repo.loadReminderConfig()) }
-            var pendingSchedule by remember { mutableStateOf<CourseScheduleModel?>(null) }
-            var importing by remember { mutableStateOf(false) }
-            var lastReport by remember { mutableStateOf<CombinedImportReport?>(null) }
-
             var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val permissionLauncher = rememberLauncherForActivityResult(
@@ -109,27 +103,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(lsposedActive) {
                 env = repo.probeEnvironment(lsposedActive)
-            }
-
-            val filePicker = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.OpenDocument()
-            ) { uri ->
-                if (uri != null) {
-                    scope.launch {
-                        repo.parseUri(uri)
-                            .onSuccess { schedule ->
-                                pendingSchedule = schedule
-                                lastReport = null
-                            }
-                            .onFailure { err ->
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "解析 .ics 失败：${err.message}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                    }
-                }
+                repo.syncHookConfigToHosts(prefs)
             }
 
             HyperEnhancedRoot(
@@ -137,14 +111,11 @@ class MainActivity : ComponentActivity() {
                 lsposedFramework = lsposedFramework,
                 prefs = prefs,
                 reminderConfig = reminderConfig,
-                pendingSchedule = pendingSchedule,
-                importing = importing,
-                lastReport = lastReport,
-                onPickIcsFile = {
-                    filePicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
-                },
                 onRefreshEnv = {
-                    scope.launch { env = repo.probeEnvironment(lsposedActive) }
+                    scope.launch {
+                        env = repo.probeEnvironment(lsposedActive)
+                        repo.syncHookConfigToHosts(prefs)
+                    }
                 },
                 onGrantPermissionsRoot = {
                     scope.launch {
@@ -166,8 +137,18 @@ class MainActivity : ComponentActivity() {
                     prefs = updated
                     repo.savePreferences(updated)
                     reminderConfig = repo.loadReminderConfig()
+                    scope.launch {
+                        repo.syncHookConfigToHosts(updated)
+                    }
                     if (enablingReminder) {
                         ensurePermissionsThen(needCalendar = false, needNotifications = true) {}
+                    }
+                },
+                onRestartHostApp = { pkg, appName ->
+                    scope.launch {
+                        val ok = repo.restartHostPackage(pkg)
+                        val msg = if (ok) "已重启$appName，设置已生效" else "未获取 Root 权限，请手动重启$appName"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 },
                 onSendTestReminder = {
@@ -179,33 +160,6 @@ class MainActivity : ComponentActivity() {
                 onClearReminders = {
                     reminderConfig = repo.clearReminders()
                     Toast.makeText(this@MainActivity, "已清空提醒排程", Toast.LENGTH_SHORT).show()
-                },
-                onClosePreview = {
-                    pendingSchedule = null
-                    reminderConfig = repo.loadReminderConfig()
-                },
-                onConfirmImport = { toCalendar, toXiaoAi, enableReminder, leadMinutes, dedupMode ->
-                    val schedule = pendingSchedule ?: return@HyperEnhancedRoot
-                    ensurePermissionsThen(
-                        needCalendar = toCalendar,
-                        needNotifications = enableReminder
-                    ) {
-                        importing = true
-                        scope.launch {
-                            val report = repo.executeImport(
-                                schedule = schedule,
-                                toCalendar = toCalendar,
-                                toXiaoAi = toXiaoAi,
-                                enableReminder = enableReminder,
-                                leadMinutes = leadMinutes,
-                                dedupMode = dedupMode
-                            )
-                            lastReport = report
-                            reminderConfig = repo.loadReminderConfig()
-                            importing = false
-                            Toast.makeText(this@MainActivity, "导入流程已完成", Toast.LENGTH_SHORT).show()
-                        }
-                    }
                 }
             )
         }

@@ -1,0 +1,722 @@
+package com.hyper.enhanced.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hyper.enhanced.calendar.CalendarAccountInfo
+import com.hyper.enhanced.calendar.CalendarCollectionInfo
+import com.hyper.enhanced.calendar.CalendarImporter
+import com.hyper.enhanced.calendar.CalendarPresetSpec
+import com.hyper.enhanced.calendar.CalendarPresetsCatalog
+import com.hyper.enhanced.data.CombinedImportReport
+import com.hyper.enhanced.data.ModulePreferences
+import com.hyper.enhanced.ics.CourseScheduleModel
+import com.hyper.enhanced.ui.icons.LineArtIcons
+import com.hyper.enhanced.ui.motion.HyperMotion
+import com.hyper.enhanced.ui.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.motion.springPressClickable
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun NativePickerSheetFrame(
+    title: String,
+    subtitle: String? = null,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        AnimatedVisibility(
+            visible = shown,
+            enter = slideInVertically(HyperMotion.SpatialSpring) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(HyperMotion.SpatialSpring) { it } + fadeOut(tween(140))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(MiuixTheme.colorScheme.background)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Native Android bottom-sheet drag handle pill
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f))
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = title,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun IcsImportBottomSheet(
+    mode: String, // "chooser" | "calendar_import" | "xiaoai_import"
+    schedule: CourseScheduleModel,
+    initialPrefs: ModulePreferences,
+    importing: Boolean,
+    report: CombinedImportReport?,
+    onDismiss: () -> Unit,
+    onRepickFile: (() -> Unit)?,
+    onConfirm: (
+        customName: String,
+        toCalendar: Boolean,
+        toXiaoAi: Boolean,
+        enableReminder: Boolean,
+        colorInt: Int,
+        targetExistingXiaoAi: Boolean
+    ) -> Unit
+) {
+    val haptics = rememberHyperHaptics()
+    var customName by remember(schedule.name) { mutableStateOf(schedule.name) }
+    var toCalendar by remember(mode) { mutableStateOf(mode != "xiaoai_import") }
+    var toXiaoAi by remember(mode) { mutableStateOf(mode != "calendar_import") }
+    var enableReminder by remember { mutableStateOf(initialPrefs.enableModuleReminder) }
+    var selectedColor by remember { mutableIntStateOf(CalendarImporter.COLLECTION_PALETTE.first().second) }
+    var overwriteExistingXiaoAi by remember { mutableStateOf(true) }
+
+    val sheetTitle = when (mode) {
+        "calendar_import" -> "导入到小米日历"
+        "xiaoai_import" -> "导入到小爱课程表"
+        else -> "导入 .ics 日历文件"
+    }
+    val sheetSub = "解析到 ${schedule.courses.size} 项课程 / ${schedule.rawEvents.size} 条日程 · 第 1 周起于 ${schedule.semesterStartDate} · 共 ${schedule.sectionSlots.size} 节"
+
+    NativePickerSheetFrame(
+        title = sheetTitle,
+        subtitle = sheetSub,
+        onDismiss = onDismiss
+    ) {
+        // Editable name field
+        SheetTextField(
+            label = if (mode == "xiaoai_import") "目标课表名称" else "合订集 / 课表名称",
+            value = customName,
+            placeholder = "输入名称",
+            onValueChange = { customName = it }
+        )
+
+        // Target chooser (only in external .ics chooser mode)
+        if (mode == "chooser") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = "导入到小米日历",
+                    summary = "写入独立子日历，随时可在日历设置里一键整组删除",
+                    checked = toCalendar,
+                    onCheckedChange = {
+                        haptics.toggle(it)
+                        toCalendar = it
+                    }
+                )
+                SwitchPreference(
+                    title = "导入到小爱课程表",
+                    summary = "云端建表并自动切换，按 5 / 7 / 3 同步 15 节作息",
+                    checked = toXiaoAi,
+                    onCheckedChange = {
+                        haptics.toggle(it)
+                        toXiaoAi = it
+                    }
+                )
+            }
+        }
+
+        // Calendar color picker & reminder option
+        if (toCalendar) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "日历颜色",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        CalendarImporter.COLLECTION_PALETTE.forEach { (_, colorInt) ->
+                            val selected = selectedColor == colorInt
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .springPressClickable(scaleDown = 0.9f) {
+                                        haptics.tick()
+                                        selectedColor = colorInt
+                                    }
+                                    .clip(CircleShape)
+                                    .background(Color(colorInt))
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            2.5.dp,
+                                            MiuixTheme.colorScheme.onBackground,
+                                            CircleShape
+                                        ) else Modifier
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (toXiaoAi && mode == "xiaoai_import") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = "若存在同名课表则覆写",
+                    summary = "关闭后将自动追加序号创建新课表",
+                    checked = overwriteExistingXiaoAi,
+                    onCheckedChange = {
+                        haptics.toggle(it)
+                        overwriteExistingXiaoAi = it
+                    }
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "同步开启课前提醒",
+                summary = "提前 ${initialPrefs.leadMinutes} 分钟触发高优先级上课提醒",
+                checked = enableReminder,
+                onCheckedChange = {
+                    haptics.toggle(it)
+                    enableReminder = it
+                }
+            )
+        }
+
+        if (report != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    report.calendarResult?.let { cal ->
+                        Text(
+                            text = if (cal.success) {
+                                "小米日历：已写入「${cal.calendarDisplayName}」（${cal.insertedCount} 条日程）"
+                            } else "小米日历：${cal.errorMessage}",
+                            style = MiuixTheme.textStyles.footnote1
+                        )
+                    }
+                    report.xiaoAiResult?.let { xa ->
+                        Text(
+                            text = if (xa.success) {
+                                "小爱课程表：已排队云端导入（${xa.courseCount} 门课程），返回小爱课程表自动刷新生效"
+                            } else "小爱课程表：${xa.errorMessage}",
+                            style = MiuixTheme.textStyles.footnote1
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TextButton(
+                text = if (onRepickFile != null && report == null) "重选文件" else "关闭",
+                onClick = {
+                    haptics.tap()
+                    if (onRepickFile != null && report == null) onRepickFile() else onDismiss()
+                },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = when {
+                    importing -> "导入中..."
+                    report != null -> "完成"
+                    else -> "立即导入"
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                enabled = !importing && (report != null || toCalendar || toXiaoAi),
+                onClick = {
+                    if (report != null) {
+                        haptics.tap()
+                        onDismiss()
+                    } else {
+                        haptics.confirm()
+                        onConfirm(
+                            customName.trim().ifBlank { schedule.name },
+                            toCalendar,
+                            toXiaoAi,
+                            enableReminder,
+                            selectedColor,
+                            overwriteExistingXiaoAi
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1.4f)
+            )
+        }
+    }
+}
+
+@Composable
+fun CalendarPresetsBottomSheet(
+    collections: List<CalendarCollectionInfo>,
+    busyKey: String?,
+    statusMessage: String?,
+    onImportPreset: (CalendarPresetSpec) -> Unit,
+    onImportOnlineUrl: (url: String, customName: String, colorInt: Int) -> Unit,
+    onDeleteCollection: (CalendarCollectionInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberHyperHaptics()
+    var subUrl by remember { mutableStateOf("") }
+    var subName by remember { mutableStateOf("") }
+    val managedKeys = remember(collections) { collections.map { it.collectionKey }.toSet() }
+
+    NativePickerSheetFrame(
+        title = "预设与合订集管理",
+        subtitle = "独立本地子日历管理：支持小米日历原生勾显，随时一键彻底删除",
+        onDismiss = onDismiss
+    ) {
+        if (!statusMessage.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(12.dp)
+            ) {
+                Text(
+                    text = statusMessage,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Existing managed collections
+        SmallTitle(text = "已导入合订集（${collections.size}）")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (collections.isEmpty()) {
+                Text(
+                    text = "暂无已导入合订集，可从下方预设、在线链接或 .ics 文件导入",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(vertical = 10.dp)
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    collections.forEach { col ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(col.color))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = col.displayName,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${col.eventCount} 条日程",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .springPressClickable(scaleDown = 0.9f) {
+                                        if (busyKey == null) {
+                                            haptics.reject()
+                                            onDeleteCollection(col)
+                                        }
+                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = LineArtIcons.TrashClear,
+                                        contentDescription = "删除合订集",
+                                        tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (busyKey == "del_${col.calendarId}") "删除中" else "删除",
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Built-in presets
+        SmallTitle(text = "一键内置预设")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalendarPresetsCatalog.BUILT_IN_PRESETS.forEach { preset ->
+                    val installed = preset.key in managedKeys
+                    val isBusy = busyKey == preset.key
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.defaultColor))
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = preset.title,
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = preset.subtitle,
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .springPressClickable(scaleDown = 0.92f) {
+                                    if (busyKey == null) {
+                                        haptics.confirm()
+                                        onImportPreset(preset)
+                                    }
+                                }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (installed) MiuixTheme.colorScheme.secondaryContainer
+                                    else MiuixTheme.colorScheme.primary
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    isBusy -> "处理中"
+                                    installed -> "更新"
+                                    else -> "导入"
+                                },
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (installed) MiuixTheme.colorScheme.onSecondaryContainer
+                                else MiuixTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Online .ics URL subscription
+        SmallTitle(text = "在线 .ics 订阅链接")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SheetTextField(
+                    label = "订阅地址（https:// 或 webcal://）",
+                    value = subUrl,
+                    placeholder = "https://example.com/calendar.ics",
+                    onValueChange = { subUrl = it }
+                )
+                SheetTextField(
+                    label = "合订集名称（可选）",
+                    value = subName,
+                    placeholder = "留空则自动读取日历名称",
+                    onValueChange = { subName = it }
+                )
+                TextButton(
+                    text = if (busyKey == "online_sub") "正在拉取并导入..." else "拉取并导入为合订集",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    enabled = busyKey == null && subUrl.trim().isNotEmpty(),
+                    onClick = {
+                        haptics.confirm()
+                        onImportOnlineUrl(
+                            subUrl.trim(),
+                            subName.trim(),
+                            CalendarImporter.COLLECTION_PALETTE[3].second
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        TextButton(
+            text = "完成",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+fun CalendarExportBottomSheet(
+    calendars: List<CalendarAccountInfo>,
+    exporting: Boolean,
+    statusMessage: String?,
+    onSelectCalendar: (CalendarAccountInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberHyperHaptics()
+
+    NativePickerSheetFrame(
+        title = "导出日历为 .ics",
+        subtitle = "选择要导出的日历或合订集，随后在系统文件选择器中指定保存位置",
+        onDismiss = onDismiss
+    ) {
+        if (!statusMessage.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(12.dp)
+            ) {
+                Text(
+                    text = statusMessage,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (calendars.isEmpty()) {
+                Text(
+                    text = "未读取到本机日历，请确认已授予日历读取权限",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    calendars.forEach { cal ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .springPressClickable(scaleDown = 0.98f) {
+                                    if (!exporting) {
+                                        haptics.tap()
+                                        onSelectCalendar(cal)
+                                    }
+                                }
+                                .clip(RoundedCornerShape(12.dp))
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(cal.color))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cal.displayName,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${cal.eventCount} 条日程 · ${if (cal.isManagedCollection) "HyperEnhanced 合订集" else cal.accountName}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = LineArtIcons.ExportFile,
+                                contentDescription = "导出",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        TextButton(
+            text = "关闭",
+            onClick = {
+                haptics.tap()
+                onDismiss()
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SheetTextField(
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}

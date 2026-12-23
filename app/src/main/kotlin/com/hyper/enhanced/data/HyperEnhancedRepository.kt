@@ -3,8 +3,14 @@ package com.hyper.enhanced.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.hyper.enhanced.calendar.CalendarAccountInfo
+import com.hyper.enhanced.calendar.CalendarCollectionInfo
+import com.hyper.enhanced.calendar.CalendarIcsExporter
 import com.hyper.enhanced.calendar.CalendarImportResult
 import com.hyper.enhanced.calendar.CalendarImporter
+import com.hyper.enhanced.calendar.CalendarPresetSpec
+import com.hyper.enhanced.calendar.CalendarPresetsCatalog
+import com.hyper.enhanced.calendar.OnlineIcsFetcher
 import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
@@ -20,13 +26,18 @@ import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 data class ModulePreferences(
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
     val enableModuleReminder: Boolean = true,
     val leadMinutes: Int = 15,
-    val dedupMode: ImportDedupMode = ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
+    val dedupMode: ImportDedupMode = ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
+    val calendarInjectIcsImport: Boolean = true,
+    val calendarInjectPresets: Boolean = true,
+    val calendarInjectExport: Boolean = true,
+    val xiaoAiReviveAcademicImport: Boolean = true
 )
 
 data class CombinedImportReport(
@@ -51,7 +62,11 @@ class HyperEnhancedRepository(private val context: Context) {
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
             enableModuleReminder = prefs.getBoolean("enable_reminder", true),
             leadMinutes = prefs.getInt("lead_minutes", 15).coerceIn(1, 180),
-            dedupMode = mode
+            dedupMode = mode,
+            calendarInjectIcsImport = prefs.getBoolean("cal_inject_ics_import", true),
+            calendarInjectPresets = prefs.getBoolean("cal_inject_presets", true),
+            calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
+            xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true)
         )
     }
 
@@ -62,9 +77,39 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("enable_reminder", updated.enableModuleReminder)
             .putInt("lead_minutes", updated.leadMinutes.coerceIn(1, 180))
             .putString("dedup_mode", updated.dedupMode.name)
+            .putBoolean("cal_inject_ics_import", updated.calendarInjectIcsImport)
+            .putBoolean("cal_inject_presets", updated.calendarInjectPresets)
+            .putBoolean("cal_inject_export", updated.calendarInjectExport)
+            .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
             .apply()
         reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
         ClassReminderScheduler.rescheduleNext(context)
+    }
+
+    suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean {
+        if (!RootShell.isRootGranted()) return false
+        val json = JSONObject()
+            .put("calendarInjectIcsImport", updated.calendarInjectIcsImport)
+            .put("calendarInjectPresets", updated.calendarInjectPresets)
+            .put("calendarInjectExport", updated.calendarInjectExport)
+            .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
+            .toString()
+        val r1 = RootShell.writeFileForPackage(
+            targetPackage = HyperOsEnvironment.PKG_CALENDAR,
+            targetPath = "/data/data/${HyperOsEnvironment.PKG_CALENDAR}/files/hyper_enhanced_hook_config.json",
+            content = json
+        )
+        val r2 = RootShell.writeFileForPackage(
+            targetPackage = HyperOsEnvironment.PKG_XIAOAI,
+            targetPath = "/data/data/${HyperOsEnvironment.PKG_XIAOAI}/files/hyper_enhanced_hook_config.json",
+            content = json
+        )
+        return r1.isSuccess || r2.isSuccess
+    }
+
+    suspend fun restartHostPackage(packageName: String): Boolean {
+        if (!RootShell.isRootGranted()) return false
+        return RootShell.restartPackage(packageName).isSuccess
     }
 
     fun loadReminderConfig(): ReminderConfig = reminderStore.load()
@@ -112,31 +157,38 @@ class HyperEnhancedRepository(private val context: Context) {
         toXiaoAi: Boolean,
         enableReminder: Boolean,
         leadMinutes: Int,
-        dedupMode: ImportDedupMode
+        dedupMode: ImportDedupMode,
+        collectionColor: Int = CalendarImporter.COLLECTION_PALETTE.first().second,
+        targetExistingXiaoAiTable: Boolean = false
     ): CombinedImportReport {
         val calResult = if (toCalendar) {
             CalendarImporter.importSchedule(
                 context = context,
                 schedule = schedule,
                 dedupMode = dedupMode,
-                reminderMinutes = leadMinutes
+                reminderMinutes = leadMinutes,
+                collectionColor = collectionColor
             )
         } else null
 
         val xiaoAiResult = if (toXiaoAi) {
-            XiaoAiCourseImporter.importSchedule(schedule)
+            XiaoAiCourseImporter.importSchedule(
+                schedule = schedule,
+                targetExistingTable = targetExistingXiaoAiTable
+            )
         } else null
 
-        reminderStore.mergeFromSchedule(
-            schedule = schedule,
-            dedupMode = dedupMode,
-            enabled = enableReminder,
-            leadMinutes = leadMinutes
-        )
+        if (enableReminder) {
+            reminderStore.mergeFromSchedule(
+                schedule = schedule,
+                dedupMode = dedupMode,
+                enabled = true,
+                leadMinutes = leadMinutes
+            )
+        }
         val nextPlan = if (enableReminder) {
             ClassReminderScheduler.rescheduleNext(context)
         } else {
-            ClassReminderScheduler.cancelPending(context)
             null
         }
 
@@ -147,6 +199,65 @@ class HyperEnhancedRepository(private val context: Context) {
             xiaoAiResult = xiaoAiResult,
             nextReminder = nextPlan
         )
+    }
+
+    suspend fun listManagedCollections(): List<CalendarCollectionInfo> {
+        return CalendarImporter.listManagedCollections(context)
+    }
+
+    suspend fun listAllReadableCalendars(): List<CalendarAccountInfo> {
+        return CalendarImporter.listAllReadableCalendars(context)
+    }
+
+    suspend fun deleteManagedCollection(calendarId: Long): Boolean {
+        return CalendarImporter.deleteCollection(context, calendarId)
+    }
+
+    suspend fun importBuiltInPreset(spec: CalendarPresetSpec): Pair<CalendarImportResult, String> {
+        val (events, note) = CalendarPresetsCatalog.loadPresetEvents(spec, preferOnline = true)
+        val res = CalendarImporter.importEventsAsCollection(
+            context = context,
+            collectionKey = spec.key,
+            displayName = spec.title,
+            colorInt = spec.defaultColor,
+            events = events,
+            reminderMinutes = 0,
+            replaceExisting = true
+        )
+        return res to note
+    }
+
+    suspend fun importOnlineSubscription(
+        url: String,
+        customName: String?,
+        colorInt: Int
+    ): Result<CalendarImportResult> {
+        return OnlineIcsFetcher.fetchEvents(url).map { (parsedName, events) ->
+            val finalName = customName?.takeIf { it.isNotBlank() } ?: parsedName
+            CalendarImporter.importEventsAsCollection(
+                context = context,
+                collectionKey = "sub_${url.trim().hashCode().toUInt()}",
+                displayName = finalName,
+                colorInt = colorInt,
+                events = events,
+                reminderMinutes = 0,
+                replaceExisting = true
+            )
+        }
+    }
+
+    suspend fun exportCalendarToUri(
+        calendarId: Long,
+        calendarName: String,
+        outputUri: Uri
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        CalendarIcsExporter.exportCalendarToIcs(context, calendarId, calendarName).mapCatching { (ics, count) ->
+            context.contentResolver.openOutputStream(outputUri)?.use { out ->
+                out.write(ics.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("无法写入目标导出文件")
+            count
+        }
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

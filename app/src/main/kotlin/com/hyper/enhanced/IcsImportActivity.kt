@@ -15,21 +15,28 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.calendar.CalendarAccountInfo
+import com.hyper.enhanced.calendar.CalendarCollectionInfo
 import com.hyper.enhanced.data.CombinedImportReport
 import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.ics.CourseScheduleModel
-import com.hyper.enhanced.ui.ImportPreviewScreen
+import com.hyper.enhanced.ui.CalendarExportBottomSheet
+import com.hyper.enhanced.ui.CalendarPresetsBottomSheet
+import com.hyper.enhanced.ui.IcsImportBottomSheet
+import com.hyper.enhanced.ui.NativePickerSheetFrame
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -44,34 +51,32 @@ class IcsImportActivity : ComponentActivity() {
         )
         window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
-        val incomingUri = extractIncomingUri(intent)
-        if (incomingUri == null) {
-            Toast.makeText(this, "未收到有效的 .ics 文件", Toast.LENGTH_SHORT).show()
-            finish()
-            return
-        }
 
+        val incomingUri = extractIncomingUri(intent)
+        val bridgeMode = intent?.getStringExtra(EXTRA_BRIDGE_MODE) ?: MODE_CHOOSER
         val repo = HyperEnhancedRepository(applicationContext)
 
         setContent {
             val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
             val scope = rememberCoroutineScope()
             val prefs = remember { repo.loadPreferences() }
+
+            var selectedUri by remember { mutableStateOf(incomingUri) }
             var schedule by remember { mutableStateOf<CourseScheduleModel?>(null) }
-            var errorMsg by remember { mutableStateOf<String?>(null) }
+            var parseError by remember { mutableStateOf<String?>(null) }
             var importing by remember { mutableStateOf(false) }
             var report by remember { mutableStateOf<CombinedImportReport?>(null) }
+
+            var collections by remember { mutableStateOf<List<CalendarCollectionInfo>>(emptyList()) }
+            var readableCalendars by remember { mutableStateOf<List<CalendarAccountInfo>>(emptyList()) }
+            var busyKey by remember { mutableStateOf<String?>(null) }
+            var sheetStatus by remember { mutableStateOf<String?>(null) }
+            var pendingExportTarget by remember { mutableStateOf<CalendarAccountInfo?>(null) }
             var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) { results ->
-                val granted = results.values.count { it }
-                Toast.makeText(
-                    this@IcsImportActivity,
-                    "已授予 $granted/${results.size} 项系统权限",
-                    Toast.LENGTH_SHORT
-                ).show()
+            ) {
                 val action = pendingActionAfterPermission
                 pendingActionAfterPermission = null
                 action?.invoke()
@@ -106,56 +111,219 @@ class IcsImportActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(incomingUri) {
-                repo.parseUri(incomingUri)
-                    .onSuccess { schedule = it }
-                    .onFailure { errorMsg = it.message ?: "无法解析 .ics 文件" }
+            val openIcsPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    selectedUri = uri
+                    parseError = null
+                    report = null
+                } else if (schedule == null) {
+                    finish()
+                }
             }
 
-            MiuixTheme(controller = themeController) {
-                val parsed = schedule
-                when {
-                    parsed != null -> {
-                        ImportPreviewScreen(
-                            schedule = parsed,
-                            initialPrefs = prefs,
-                            importing = importing,
-                            report = report,
-                            onBack = { finish() },
-                            onConfirmImport = { toCal, toXiaoAi, enableRem, leadMin, dedup ->
-                                ensurePermissionsThen(
-                                    needCalendar = toCal,
-                                    needNotifications = enableRem
-                                ) {
-                                    importing = true
-                                    scope.launch {
-                                        report = repo.executeImport(
-                                            schedule = parsed,
-                                            toCalendar = toCal,
-                                            toXiaoAi = toXiaoAi,
-                                            enableReminder = enableRem,
-                                            leadMinutes = leadMin,
-                                            dedupMode = dedup
-                                        )
-                                        importing = false
-                                        Toast.makeText(
-                                            this@IcsImportActivity,
-                                            "导入已完成",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
+            val createExportDoc = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/calendar")
+            ) { outputUri ->
+                val target = pendingExportTarget
+                pendingExportTarget = null
+                if (outputUri != null && target != null) {
+                    busyKey = "export"
+                    scope.launch {
+                        repo.exportCalendarToUri(target.id, target.displayName, outputUri)
+                            .onSuccess { count ->
+                                sheetStatus = "已导出「${target.displayName}」（共 $count 条日程）"
+                                Toast.makeText(this@IcsImportActivity, "导出成功（$count 条日程）", Toast.LENGTH_SHORT).show()
                             }
-                        )
+                            .onFailure { err ->
+                                sheetStatus = "导出失败：${err.message}"
+                            }
+                        busyKey = null
                     }
-                    errorMsg != null -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(text = "解析失败：$errorMsg")
+                }
+            }
+
+            // Trigger initial native SAF picker or data load per bridge mode
+            LaunchedEffect(bridgeMode) {
+                when (bridgeMode) {
+                    MODE_CALENDAR_IMPORT, MODE_XIAOAI_IMPORT -> {
+                        if (selectedUri == null) {
+                            openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                        }
+                    }
+                    MODE_CALENDAR_PRESETS -> {
+                        ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                            scope.launch { collections = repo.listManagedCollections() }
+                        }
+                    }
+                    MODE_CALENDAR_EXPORT -> {
+                        ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                            scope.launch { readableCalendars = repo.listAllReadableCalendars() }
                         }
                     }
                     else -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(text = "正在解析 .ics 课表...")
+                        if (selectedUri == null) {
+                            openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(selectedUri) {
+                val uri = selectedUri ?: return@LaunchedEffect
+                repo.parseUri(uri)
+                    .onSuccess { schedule = it }
+                    .onFailure { parseError = it.message ?: "无法解析 .ics 文件" }
+            }
+
+            MiuixTheme(controller = themeController) {
+                when (bridgeMode) {
+                    MODE_CALENDAR_PRESETS -> {
+                        CalendarPresetsBottomSheet(
+                            collections = collections,
+                            busyKey = busyKey,
+                            statusMessage = sheetStatus,
+                            onImportPreset = { spec ->
+                                ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    busyKey = spec.key
+                                    scope.launch {
+                                        val (res, note) = repo.importBuiltInPreset(spec)
+                                        collections = repo.listManagedCollections()
+                                        sheetStatus = if (res.success) {
+                                            "$note（共写入 ${res.insertedCount} 条日程）"
+                                        } else {
+                                            res.errorMessage ?: "预设导入失败"
+                                        }
+                                        busyKey = null
+                                    }
+                                }
+                            },
+                            onImportOnlineUrl = { url, customName, colorInt ->
+                                ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    busyKey = "online_sub"
+                                    scope.launch {
+                                        repo.importOnlineSubscription(url, customName, colorInt)
+                                            .onSuccess { res ->
+                                                collections = repo.listManagedCollections()
+                                                sheetStatus = if (res.success) {
+                                                    "已订阅「${res.calendarDisplayName}」（${res.insertedCount} 条日程）"
+                                                } else res.errorMessage
+                                            }
+                                            .onFailure { err ->
+                                                sheetStatus = "拉取失败：${err.message}"
+                                            }
+                                        busyKey = null
+                                    }
+                                }
+                            },
+                            onDeleteCollection = { col ->
+                                ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    busyKey = "del_${col.calendarId}"
+                                    scope.launch {
+                                        val ok = repo.deleteManagedCollection(col.calendarId)
+                                        collections = repo.listManagedCollections()
+                                        sheetStatus = if (ok) "已彻底删除合订集「${col.displayName}」" else "删除失败"
+                                        busyKey = null
+                                    }
+                                }
+                            },
+                            onDismiss = { finish() }
+                        )
+                    }
+
+                    MODE_CALENDAR_EXPORT -> {
+                        CalendarExportBottomSheet(
+                            calendars = readableCalendars,
+                            exporting = busyKey == "export",
+                            statusMessage = sheetStatus,
+                            onSelectCalendar = { cal ->
+                                pendingExportTarget = cal
+                                val safeName = cal.displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "calendar" }
+                                createExportDoc.launch("$safeName.ics")
+                            },
+                            onDismiss = { finish() }
+                        )
+                    }
+
+                    else -> {
+                        val parsed = schedule
+                        when {
+                            parsed != null -> {
+                                IcsImportBottomSheet(
+                                    mode = bridgeMode,
+                                    schedule = parsed,
+                                    initialPrefs = prefs,
+                                    importing = importing,
+                                    report = report,
+                                    onDismiss = { finish() },
+                                    onRepickFile = {
+                                        openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                                    },
+                                    onConfirm = { customName, toCal, toXiaoAi, enableRem, colorInt, targetExistingXiaoAi ->
+                                        ensurePermissionsThen(
+                                            needCalendar = toCal,
+                                            needNotifications = enableRem
+                                        ) {
+                                            importing = true
+                                            scope.launch {
+                                                val renamed = parsed.copy(name = customName)
+                                                val res = repo.executeImport(
+                                                    schedule = renamed,
+                                                    toCalendar = toCal,
+                                                    toXiaoAi = toXiaoAi,
+                                                    enableReminder = enableRem,
+                                                    leadMinutes = prefs.leadMinutes,
+                                                    dedupMode = prefs.dedupMode,
+                                                    collectionColor = colorInt,
+                                                    targetExistingXiaoAiTable = targetExistingXiaoAi
+                                                )
+                                                report = res
+                                                importing = false
+                                                if (bridgeMode == MODE_XIAOAI_IMPORT && res.xiaoAiResult?.success == true) {
+                                                    Toast.makeText(
+                                                        this@IcsImportActivity,
+                                                        "已写入「$customName」，正在返回小爱课程表自动同步",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                    finish()
+                                                } else {
+                                                    Toast.makeText(this@IcsImportActivity, "导入已完成", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            parseError != null -> {
+                                NativePickerSheetFrame(
+                                    title = "解析 .ics 失败",
+                                    subtitle = parseError,
+                                    onDismiss = { finish() }
+                                ) {
+                                    TextButton(
+                                        text = "重新选择文件",
+                                        onClick = {
+                                            parseError = null
+                                            openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            selectedUri != null -> {
+                                NativePickerSheetFrame(
+                                    title = "正在解析 .ics 文件...",
+                                    onDismiss = { finish() }
+                                ) {
+                                    Box(modifier = Modifier.padding(vertical = 12.dp)) {
+                                        Text(
+                                            text = "正在读取课程、作息与日程事件...",
+                                            style = MiuixTheme.textStyles.body2
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -177,5 +345,14 @@ class IcsImportActivity : ComponentActivity() {
             }
             else -> intent.data
         }
+    }
+
+    companion object {
+        const val EXTRA_BRIDGE_MODE = "he_bridge_mode"
+        const val MODE_CHOOSER = "chooser"
+        const val MODE_CALENDAR_IMPORT = "calendar_import"
+        const val MODE_CALENDAR_PRESETS = "calendar_presets"
+        const val MODE_CALENDAR_EXPORT = "calendar_export"
+        const val MODE_XIAOAI_IMPORT = "xiaoai_import"
     }
 }

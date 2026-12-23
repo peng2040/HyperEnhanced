@@ -313,4 +313,158 @@ object LineArtIcons {
             }
         }.build()
     }
+
+    val ChevronRight: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtChevronRight",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9.5f, 6.5f)
+                lineTo(15f, 12f)
+                lineTo(9.5f, 17.5f)
+            }
+        }.build()
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtArrowBack",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(19f, 12f)
+                horizontalLineTo(5.5f)
+                moveTo(11f, 6.5f)
+                lineTo(5.5f, 12f)
+                lineTo(11f, 17.5f)
+            }
+        }.build()
+    }
+
+    val Search: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtSearch",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(11f, 4.5f)
+                arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10.99f, 4.5f)
+                moveTo(15.8f, 15.8f)
+                lineTo(20f, 20f)
+            }
+        }.build()
+    }
+
+    val HomeModules: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtHomeModules",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.5f, 10.5f)
+                lineTo(12f, 4.2f)
+                lineTo(19.5f, 10.5f)
+                verticalLineTo(18.5f)
+                curveTo(19.5f, 19.3f, 18.8f, 20f, 18f, 20f)
+                horizontalLineTo(6f)
+                curveTo(5.2f, 20f, 4.5f, 19.3f, 4.5f, 18.5f)
+                close()
+                moveTo(9.5f, 20f)
+                verticalLineTo(14f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(20f)
+            }
+        }.build()
+    }
+
+    val ExportFile: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtExportFile",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 15.5f)
+                verticalLineTo(5f)
+                moveTo(8.5f, 8.5f)
+                lineTo(12f, 5f)
+                lineTo(15.5f, 8.5f)
+                moveTo(4.5f, 15.5f)
+                verticalLineTo(17.5f)
+                curveTo(4.5f, 18.88f, 5.62f, 20f, 7f, 20f)
+                horizontalLineTo(17f)
+                curveTo(18.38f, 20f, 19.5f, 18.88f, 19.5f, 17.5f)
+                verticalLineTo(15.5f)
+            }
+        }.build()
+    }
+
+    val LayersPreset: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtLayersPreset",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 4f)
+                lineTo(20f, 8.2f)
+                lineTo(12f, 12.4f)
+                lineTo(4f, 8.2f)
+                close()
+                moveTo(4f, 12.2f)
+                lineTo(12f, 16.4f)
+                lineTo(20f, 12.2f)
+                moveTo(4f, 16.2f)
+                lineTo(12f, 20.4f)
+                lineTo(20f, 16.2f)
+            }
+        }.build()
+    }
 }

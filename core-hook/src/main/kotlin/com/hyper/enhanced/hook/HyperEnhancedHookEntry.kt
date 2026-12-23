@@ -1,8 +1,15 @@
 package com.hyper.enhanced.hook
 
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -11,6 +18,8 @@ import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
+import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -18,7 +27,11 @@ import java.util.concurrent.ConcurrentHashMap
 class HyperEnhancedHookEntry : XposedModule() {
 
     private val hookedWebViewClients = ConcurrentHashMap.newKeySet<String>()
+    private val bridgedWebViews = ConcurrentHashMap.newKeySet<Int>()
     private val cloudImportLock = Any()
+
+    @Volatile
+    private var lastXiaoAiWebView: WeakReference<WebView>? = null
 
     @Volatile
     private var cachedFileMtime: Long = -1L
@@ -36,16 +49,387 @@ class HyperEnhancedHookEntry : XposedModule() {
         if (!param.isFirstPackage) return
         when (param.packageName) {
             PKG_XIAOAI -> installXiaoAiHooks(param.classLoader)
-            PKG_CALENDAR -> {
-                logInfo("Attached to Xiaomi Calendar (${param.packageName})")
-            }
+            PKG_CALENDAR -> installCalendarHooks(param.classLoader)
         }
     }
+
+    // region Xiaomi Calendar Settings Hooks
+
+    private fun installCalendarHooks(classLoader: ClassLoader) {
+        logInfo("Installing HyperEnhanced hooks in $PKG_CALENDAR")
+        runCatching {
+            val actClass = classLoader.loadClass(CALENDAR_SETTINGS_ACTIVITY)
+            val onCreateMethod = actClass.getDeclaredMethod("onCreate", android.os.Bundle::class.java)
+            hook(onCreateMethod).intercept { chain ->
+                val result = chain.proceed()
+                val activity = chain.thisObject as? Activity
+                if (activity != null) {
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        runCatching {
+                            injectIntoCalendarSettingsActivity(classLoader, activity)
+                        }.onFailure { t ->
+                            writeCalendarDebugLog("ERROR: ${t.stackTraceToString()}")
+                            logError("Calendar settings injection failed: ${t.message}", t)
+                        }
+                    }, 350L)
+                }
+                result
+            }
+            logInfo("Hooked $CALENDAR_SETTINGS_ACTIVITY.onCreate")
+        }.onFailure { t ->
+            writeCalendarDebugLog("HOOK_INIT_ERROR: ${t.stackTraceToString()}")
+            logError("Failed to hook $CALENDAR_SETTINGS_ACTIVITY.onCreate: ${t.message}", t)
+        }
+    }
+
+    private fun writeCalendarDebugLog(msg: String) {
+        runCatching {
+            File("/data/data/$PKG_CALENDAR/files/hyper_enhanced_cal_hook_debug.txt").writeText(msg, Charsets.UTF_8)
+        }
+    }
+
+    private fun injectIntoCalendarSettingsActivity(classLoader: ClassLoader, activity: Activity) {
+        val dbg = StringBuilder()
+        dbg.appendLine("enter injectIntoCalendarSettingsActivity")
+        val config = loadHostConfig(PKG_CALENDAR)
+        val injectImport = config.optBoolean("calendarInjectIcsImport", true)
+        val injectPresets = config.optBoolean("calendarInjectPresets", true)
+        val injectExport = config.optBoolean("calendarInjectExport", true)
+        dbg.appendLine("flags=$injectImport,$injectPresets,$injectExport")
+        if (!injectImport && !injectPresets && !injectExport) {
+            writeCalendarDebugLog(dbg.toString())
+            return
+        }
+
+        val prefClass = classLoader.loadClass("androidx.preference.Preference")
+        val prefGroupClass = classLoader.loadClass("androidx.preference.PreferenceGroup")
+        val prefScreenClass = classLoader.loadClass("androidx.preference.PreferenceScreen")
+        val prefCategoryClass = runCatching {
+            classLoader.loadClass("miuix.preference.PreferenceCategory")
+        }.getOrElse {
+            classLoader.loadClass("androidx.preference.PreferenceCategory")
+        }
+        val itemPrefClass = runCatching {
+            classLoader.loadClass("miuix.preference.TextPreference")
+        }.getOrElse {
+            prefClass
+        }
+
+        val screen = findPreferenceScreenInActivity(activity, prefScreenClass, dbg)
+        if (screen == null) {
+            dbg.appendLine("PreferenceScreen NOT FOUND")
+            writeCalendarDebugLog(dbg.toString())
+            return
+        }
+        dbg.appendLine("Found PreferenceScreen=${screen.javaClass.name}")
+
+        // Resolve PreferenceGroup methods by signature & invariant probing (R8-proof)
+        val findPrefMethod = prefGroupClass.declaredMethods.firstOrNull { m ->
+            m.parameterTypes.size == 1 &&
+                m.parameterTypes[0] == CharSequence::class.java &&
+                m.returnType == prefClass
+        }
+        if (findPrefMethod != null) {
+            findPrefMethod.isAccessible = true
+            if (findPrefMethod.invoke(screen, "he_calendar_category") != null) {
+                dbg.appendLine("Already injected")
+                writeCalendarDebugLog(dbg.toString())
+                return
+            }
+        }
+
+        val prefContext = findContextOnPreference(screen, prefClass) ?: activity
+        val probeCat = instantiatePreference(prefCategoryClass, prefContext) ?: run {
+            dbg.appendLine("Failed to instantiate category ${prefCategoryClass.name}")
+            writeCalendarDebugLog(dbg.toString())
+            return
+        }
+        val probeItem = instantiatePreference(itemPrefClass, prefContext) ?: run {
+            dbg.appendLine("Failed to instantiate item ${itemPrefClass.name}")
+            writeCalendarDebugLog(dbg.toString())
+            return
+        }
+
+        val listFieldOnGroup = prefGroupClass.declaredFields.firstOrNull { f ->
+            List::class.java.isAssignableFrom(f.type)
+        }?.apply { isAccessible = true }
+
+        val publicPrefBoolMethods = prefGroupClass.declaredMethods.filter { m ->
+            java.lang.reflect.Modifier.isPublic(m.modifiers) &&
+                m.parameterTypes.size == 1 &&
+                m.parameterTypes[0] == prefClass &&
+                m.returnType == Boolean::class.javaPrimitiveType
+        }
+        var addPrefMethod: java.lang.reflect.Method? = publicPrefBoolMethods.firstOrNull { it.name == "addPreference" }
+        if (addPrefMethod == null) {
+            val baseCatClass = classLoader.loadClass("androidx.preference.PreferenceCategory")
+            for (m in publicPrefBoolMethods) {
+                m.isAccessible = true
+                val testCat = instantiatePreference(baseCatClass, prefContext) ?: probeCat
+                val testPref = instantiatePreference(prefClass, prefContext) ?: probeItem
+                val before = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
+                val res = runCatching { m.invoke(testCat, testPref) as? Boolean ?: false }
+                val after = (listFieldOnGroup?.get(testCat) as? List<*>)?.size ?: -1
+                dbg.appendLine("probe ${m.name}: ok=${res.getOrNull()} before=$before after=$after err=${res.exceptionOrNull()?.message}")
+                if (after > before || res.getOrNull() == true) {
+                    addPrefMethod = m
+                    break
+                }
+            }
+        }
+        if (addPrefMethod == null) {
+            dbg.appendLine("Could not resolve PreferenceGroup.addPreference")
+            writeCalendarDebugLog(dbg.toString())
+            return
+        }
+        addPrefMethod.isAccessible = true
+        dbg.appendLine("Resolved addPref=${addPrefMethod.name}")
+
+        // Resolve Preference.setKey(String), setTitle(CharSequence), setSummary(CharSequence), setOrder(int), setOnClickListener
+        val setKeyMethod = prefClass.declaredMethods.firstOrNull { m ->
+            m.parameterTypes.size == 1 && m.parameterTypes[0] == String::class.java && m.returnType == Void.TYPE
+        }?.apply { isAccessible = true }
+
+        val charSeqFields = prefClass.declaredFields.filter { it.type == CharSequence::class.java }
+            .onEach { it.isAccessible = true }
+        val charSeqSetters = prefClass.declaredMethods.filter { m ->
+            m.parameterTypes.size == 1 && m.parameterTypes[0] == CharSequence::class.java && m.returnType == Void.TYPE
+        }.onEach { it.isAccessible = true }
+
+        var setTitleMethod: java.lang.reflect.Method? = null
+        var setSummaryMethod: java.lang.reflect.Method? = null
+        if (charSeqFields.size >= 2) {
+            val titleField = charSeqFields[0]
+            val summaryField = charSeqFields[1]
+            for (setter in charSeqSetters) {
+                val p = instantiatePreference(prefClass, prefContext) ?: continue
+                runCatching { setter.invoke(p, "__he_probe__") }
+                if (titleField.get(p) == "__he_probe__") setTitleMethod = setter
+                if (summaryField.get(p) == "__he_probe__") setSummaryMethod = setter
+            }
+        }
+        if (setTitleMethod == null) setTitleMethod = charSeqSetters.lastOrNull()
+        if (setSummaryMethod == null) setSummaryMethod = charSeqSetters.firstOrNull()
+
+        val orderField = prefClass.declaredFields.firstOrNull { f ->
+            if (f.type != Int::class.javaPrimitiveType) return@firstOrNull false
+            f.isAccessible = true
+            runCatching { f.getInt(probeItem) == Int.MAX_VALUE }.getOrDefault(false)
+        }
+        val setOrderMethod = if (orderField != null) {
+            prefClass.declaredMethods.firstOrNull { m ->
+                if (m.parameterTypes.size != 1 || m.parameterTypes[0] != Int::class.javaPrimitiveType || m.returnType != Void.TYPE) {
+                    return@firstOrNull false
+                }
+                m.isAccessible = true
+                val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
+                runCatching { m.invoke(p, 7) }
+                runCatching { orderField.getInt(p) == 7 }.getOrDefault(false)
+            }
+        } else null
+
+        var onClickInterface: Class<*>? = null
+        var setOnClickMethod: java.lang.reflect.Method? = null
+        for (m in prefClass.declaredMethods) {
+            if (m.parameterTypes.size == 1 && m.returnType == Void.TYPE && m.parameterTypes[0].isInterface) {
+                val iface = m.parameterTypes[0]
+                val ifaceMethods = iface.declaredMethods
+                if (ifaceMethods.size == 1 &&
+                    ifaceMethods[0].parameterTypes.size == 1 &&
+                    ifaceMethods[0].parameterTypes[0] == prefClass &&
+                    ifaceMethods[0].returnType == Boolean::class.javaPrimitiveType
+                ) {
+                    onClickInterface = iface
+                    setOnClickMethod = m.apply { isAccessible = true }
+                    break
+                }
+            }
+        }
+        dbg.appendLine("Resolved title=${setTitleMethod?.name} summary=${setSummaryMethod?.name} order=${setOrderMethod?.name} click=${setOnClickMethod?.name}")
+
+        val category = instantiatePreference(prefCategoryClass, prefContext) ?: return
+        setKeyMethod?.invoke(category, "he_calendar_category")
+        setTitleMethod?.invoke(category, "HyperEnhanced 增强")
+        setOrderMethod?.invoke(category, 0)
+        val catAdded = addPrefMethod.invoke(screen, category)
+        dbg.appendLine("catAdded=$catAdded")
+
+        fun createNativePref(key: String, title: String, summary: String, mode: String, order: Int): Any? {
+            val pref = instantiatePreference(itemPrefClass, prefContext) ?: return null
+            setKeyMethod?.invoke(pref, key)
+            setTitleMethod?.invoke(pref, title)
+            setSummaryMethod?.invoke(pref, summary)
+            setOrderMethod?.invoke(pref, order)
+            if (onClickInterface != null && setOnClickMethod != null) {
+                val clickMethodName = onClickInterface.declaredMethods[0].name
+                val listener = Proxy.newProxyInstance(
+                    classLoader,
+                    arrayOf(onClickInterface)
+                ) { _, method, _ ->
+                    if (method.name == clickMethodName) {
+                        launchBridgeActivity(activity, mode)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                setOnClickMethod.invoke(pref, listener)
+            }
+            return pref
+        }
+
+        if (injectImport) {
+            createNativePref(
+                key = "he_calendar_import_ics",
+                title = ".ics 文件导入",
+                summary = "选择本地 .ics 文件并导入为独立合订集",
+                mode = BRIDGE_MODE_CALENDAR_IMPORT,
+                order = 1
+            )?.let { addPrefMethod.invoke(category, it) }
+        }
+        if (injectPresets) {
+            createNativePref(
+                key = "he_calendar_presets",
+                title = "预设与合订集管理",
+                summary = "课程表、历史上的今天、节假日、农历与在线订阅导入或整组删除",
+                mode = BRIDGE_MODE_CALENDAR_PRESETS,
+                order = 2
+            )?.let { addPrefMethod.invoke(category, it) }
+        }
+        if (injectExport) {
+            createNativePref(
+                key = "he_calendar_export_ics",
+                title = "导出日历为 .ics",
+                summary = "将任意日历或合订集导出为标准 .ics 文件",
+                mode = BRIDGE_MODE_CALENDAR_EXPORT,
+                order = 3
+            )?.let { addPrefMethod.invoke(category, it) }
+        }
+        dbg.appendLine("SUCCESS")
+        writeCalendarDebugLog(dbg.toString())
+        logInfo("Injected HyperEnhanced preferences into $CALENDAR_SETTINGS_ACTIVITY successfully!")
+    }
+
+    private fun instantiatePreference(clazz: Class<*>, ctx: Context): Any? {
+        runCatching {
+            return clazz.getConstructor(Context::class.java).newInstance(ctx)
+        }
+        runCatching {
+            val attrSetClass = android.util.AttributeSet::class.java
+            return clazz.getConstructor(Context::class.java, attrSetClass).newInstance(ctx, null)
+        }
+        return null
+    }
+
+    private fun findContextOnPreference(pref: Any, prefClass: Class<*>): Context? {
+        for (m in prefClass.declaredMethods) {
+            if (m.parameterTypes.isEmpty() && m.returnType == Context::class.java) {
+                m.isAccessible = true
+                val ctx = runCatching { m.invoke(pref) as? Context }.getOrNull()
+                if (ctx != null) return ctx
+            }
+        }
+        return null
+    }
+
+    private fun findPreferenceScreenInActivity(
+        activity: Activity,
+        prefScreenClass: Class<*>,
+        dbg: StringBuilder
+    ): Any? {
+        val visited = HashSet<Int>()
+        val queue = ArrayDeque<Pair<Any, Int>>()
+        queue.add(activity to 0)
+        var scanned = 0
+
+        while (queue.isNotEmpty() && scanned < 600) {
+            val (obj, depth) = queue.removeFirst()
+            val id = System.identityHashCode(obj)
+            if (!visited.add(id)) continue
+            scanned++
+            if (prefScreenClass.isInstance(obj)) return obj
+            if (depth >= 6) continue
+
+            if (obj is Collection<*>) {
+                for (el in obj) {
+                    if (el != null) {
+                        if (prefScreenClass.isInstance(el)) return el
+                        queue.add(el to (depth + 1))
+                    }
+                }
+                continue
+            }
+            if (obj is Map<*, *>) {
+                for (el in obj.values) {
+                    if (el != null) {
+                        if (prefScreenClass.isInstance(el)) return el
+                        queue.add(el to (depth + 1))
+                    }
+                }
+                continue
+            }
+
+            var cls: Class<*>? = obj.javaClass
+            while (cls != null && cls != Any::class.java) {
+                val cName = cls.name
+                if (cName.startsWith("java.") || cName.startsWith("android.app.") || cName.startsWith("android.content.") || cName.startsWith("android.os.")) {
+                    break
+                }
+                for (f in cls.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+                    if (f.type.isPrimitive || f.type == String::class.java) continue
+                    val tName = f.type.name
+                    if (tName.startsWith("android.view.") || tName.startsWith("android.widget.") || tName.startsWith("android.graphics.") || tName.startsWith("android.os.") || tName.startsWith("android.content.")) continue
+                    f.isAccessible = true
+                    val v = runCatching { f.get(obj) }.getOrNull() ?: continue
+                    if (prefScreenClass.isInstance(v)) return v
+                    val vName = v.javaClass.name
+                    if (vName.startsWith("android.view.") || vName.startsWith("android.widget.") || vName.startsWith("android.graphics.") || vName.startsWith("android.content.") || vName.startsWith("android.os.") || vName.startsWith("java.lang.")) continue
+                    queue.add(v to (depth + 1))
+                }
+                cls = cls.superclass
+            }
+        }
+        dbg.appendLine("BFS scanned=$scanned nodes without finding PreferenceScreen")
+        return null
+    }
+
+    // endregion
+
+    // region XiaoAi Course Schedule Hooks
 
     private fun installXiaoAiHooks(classLoader: ClassLoader) {
         logInfo("Installing HyperEnhanced hooks in $PKG_XIAOAI")
         installCourseBeanHooks(classLoader)
         installXiaoAiWebViewHooks()
+        installXiaoAiResumeReloadHook()
+    }
+
+    private fun installXiaoAiResumeReloadHook() {
+        runCatching {
+            val onResumeMethod = Activity::class.java.getDeclaredMethod("onResume")
+            hook(onResumeMethod).intercept { chain ->
+                val res = chain.proceed()
+                val act = chain.thisObject as? Activity
+                if (act != null && act.javaClass.name.contains("AiWebActivity")) {
+                    val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
+                    val wv = lastXiaoAiWebView?.get()
+                    if (pendingFile.exists() && wv != null) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            runCatching {
+                                if (File(XIAOAI_PENDING_CLOUD_IMPORT_PATH).exists()) {
+                                    logInfo("Pending cloud import detected on AiWebActivity resume; reloading WebView")
+                                    wv.reload()
+                                }
+                            }
+                        }, 250L)
+                    }
+                }
+                res
+            }
+        }.onFailure { t ->
+            logError("Failed to hook AiWebActivity onResume: ${t.message}", t)
+        }
     }
 
     private fun installCourseBeanHooks(classLoader: ClassLoader) {
@@ -85,7 +469,11 @@ class HyperEnhancedHookEntry : XposedModule() {
                 WebViewClient::class.java
             )
             hook(setClientMethod).intercept { chain ->
+                val webView = chain.thisObject as? WebView
                 val client = chain.getArg(0) as? WebViewClient
+                if (webView != null) {
+                    ensureXiaoAiJsBridge(webView)
+                }
                 if (client != null) {
                     hookWebViewClientClass(client.javaClass)
                 }
@@ -97,26 +485,101 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
+    private fun ensureXiaoAiJsBridge(webView: WebView) {
+        val id = System.identityHashCode(webView)
+        if (!bridgedWebViews.add(id)) return
+        runCatching {
+            webView.addJavascriptInterface(XiaoAiJsBridge(WeakReference(webView)), "HyperEnhancedBridge")
+            logInfo("Registered HyperEnhancedBridge JavascriptInterface on WebView#$id")
+        }.onFailure { t ->
+            logError("Failed to register JavascriptInterface: ${t.message}", t)
+        }
+    }
+
+    private inner class XiaoAiJsBridge(private val webViewRef: WeakReference<WebView>) {
+        @JavascriptInterface
+        fun openIcsImport() {
+            Handler(Looper.getMainLooper()).post {
+                val ctx = webViewRef.get()?.context ?: return@post
+                launchBridgeActivity(ctx, BRIDGE_MODE_XIAOAI_IMPORT)
+            }
+        }
+    }
+
     private fun hookWebViewClientClass(clientClass: Class<*>) {
         val className = clientClass.name
         if (!hookedWebViewClients.add(className)) return
-        val targetMethod = findShouldInterceptRequest(clientClass) ?: return
-        runCatching {
-            hook(targetMethod).intercept { chain ->
-                val request = chain.getArg(1) as? WebResourceRequest
-                if (request != null) {
-                    runCatching {
-                        maybeTriggerCloudImport(request)
-                    }.onFailure { t ->
-                        logError("Cloud import check failed: ${t.message}", t)
+        findShouldInterceptRequest(clientClass)?.let { targetMethod ->
+            runCatching {
+                hook(targetMethod).intercept { chain ->
+                    val webView = chain.getArg(0) as? WebView
+                    val request = chain.getArg(1) as? WebResourceRequest
+                    if (request != null) {
+                        val urlStr = request.url?.toString().orEmpty()
+                        if (webView != null && (urlStr.contains("ai-schedule") || urlStr.contains("course-multi") || urlStr.contains("p__settings__index"))) {
+                            lastXiaoAiWebView = WeakReference(webView)
+                            if (urlStr.contains("p__settings__index")) {
+                                scheduleAcademicImportPatch(webView)
+                            }
+                        }
+                        runCatching {
+                            maybeTriggerCloudImport(request)
+                        }.onFailure { t ->
+                            logError("Cloud import check failed: ${t.message}", t)
+                        }
                     }
+                    chain.proceed()
                 }
-                chain.proceed()
+                logInfo("Hooked $className.shouldInterceptRequest")
+            }.onFailure { t ->
+                logError("Failed to hook $className.shouldInterceptRequest: ${t.message}", t)
             }
-            logInfo("Hooked $className.shouldInterceptRequest")
-        }.onFailure { t ->
-            logError("Failed to hook $className.shouldInterceptRequest: ${t.message}", t)
         }
+
+        findOnPageFinished(clientClass)?.let { pageFinishedMethod ->
+            runCatching {
+                hook(pageFinishedMethod).intercept { chain ->
+                    val res = chain.proceed()
+                    val webView = chain.getArg(0) as? WebView
+                    val url = chain.getArg(1) as? String
+                    if (webView != null && url != null && url.contains("ai-schedule")) {
+                        lastXiaoAiWebView = WeakReference(webView)
+                        scheduleAcademicImportPatch(webView)
+                    }
+                    res
+                }
+                logInfo("Hooked $className.onPageFinished")
+            }.onFailure { t ->
+                logError("Failed to hook $className.onPageFinished: ${t.message}", t)
+            }
+        }
+    }
+
+    private fun scheduleAcademicImportPatch(webView: WebView) {
+        val config = loadHostConfig(PKG_XIAOAI)
+        if (!config.optBoolean("xiaoAiReviveAcademicImport", true)) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching {
+                ensureXiaoAiJsBridge(webView)
+                webView.evaluateJavascript(ACADEMIC_IMPORT_PATCH_JS, null)
+            }
+        }, 300L)
+    }
+
+    private fun findOnPageFinished(startClass: Class<*>): java.lang.reflect.Method? {
+        var current: Class<*>? = startClass
+        while (current != null && current != Any::class.java) {
+            val found = runCatching {
+                current.getDeclaredMethod(
+                    "onPageFinished",
+                    WebView::class.java,
+                    String::class.java
+                )
+            }.getOrNull()
+            if (found != null) return found
+            current = current.superclass
+        }
+        return null
     }
 
     private fun findShouldInterceptRequest(startClass: Class<*>): java.lang.reflect.Method? {
@@ -600,8 +1063,39 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
+    private fun launchBridgeActivity(context: Context, mode: String) {
+        runCatching {
+            val intent = Intent().apply {
+                component = ComponentName(MODULE_PACKAGE, BRIDGE_ACTIVITY_CLASS)
+                putExtra(EXTRA_BRIDGE_MODE, mode)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure { t ->
+            logError("Failed to launch bridge activity ($mode): ${t.message}", t)
+        }
+    }
+
+    private fun loadHostConfig(packageName: String): JSONObject {
+        val file = File("/data/data/$packageName/files/$HOOK_CONFIG_FILENAME")
+        if (!file.exists() || !file.canRead()) return JSONObject()
+        return runCatching {
+            JSONObject(file.readText(Charsets.UTF_8))
+        }.getOrDefault(JSONObject())
+    }
+
     companion object {
         private const val TAG = "HyperEnhancedHook"
+        private const val MODULE_PACKAGE = "com.hyper.enhanced"
+        private const val BRIDGE_ACTIVITY_CLASS = "com.hyper.enhanced.IcsImportActivity"
+        private const val EXTRA_BRIDGE_MODE = "he_bridge_mode"
+        private const val BRIDGE_MODE_CALENDAR_IMPORT = "calendar_import"
+        private const val BRIDGE_MODE_CALENDAR_PRESETS = "calendar_presets"
+        private const val BRIDGE_MODE_CALENDAR_EXPORT = "calendar_export"
+        private const val BRIDGE_MODE_XIAOAI_IMPORT = "xiaoai_import"
+        private const val HOOK_CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
+        private const val CALENDAR_SETTINGS_ACTIVITY =
+            "com.android.calendar.settings.CalendarActionbarSettingsActivity"
         private const val PKG_XIAOAI = "com.miui.voiceassist"
         private const val PKG_CALENDAR = "com.android.calendar"
         private const val SOURCE_NAME = "course-app-miui"
@@ -611,5 +1105,41 @@ class HyperEnhancedHookEntry : XposedModule() {
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_pending_cloud_import.json"
         private const val XIAOAI_CLOUD_IMPORT_RESULT_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_cloud_import_result.txt"
+
+        private val ACADEMIC_IMPORT_PATCH_JS = """
+            (function() {
+              if (window.__heAcademicPatched) {
+                if (typeof window.__hePatchAcademicBtn === 'function') window.__hePatchAcademicBtn();
+                return;
+              }
+              window.__heAcademicPatched = true;
+              window.__hePatchAcademicBtn = function() {
+                var btn = document.getElementById('ai-class-shedule-fe-setting-button-jiaoyu');
+                if (!btn || btn.dataset.heBound === '1') return;
+                btn.dataset.heBound = '1';
+                var row = btn.closest('[tabindex]') || (btn.parentElement && btn.parentElement.parentElement);
+                if (row) {
+                  var walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null, false);
+                  var node;
+                  while ((node = walker.nextNode())) {
+                    if (node.nodeValue && node.nodeValue.indexOf('暂停维护') !== -1) {
+                      node.nodeValue = '已由 HyperEnhanced 接管：支持 .ics 课表导入';
+                    }
+                  }
+                }
+                btn.addEventListener('click', function(e) {
+                  e.preventDefault();
+                  e.stopImmediatePropagation();
+                  if (window.HyperEnhancedBridge && typeof window.HyperEnhancedBridge.openIcsImport === 'function') {
+                    window.HyperEnhancedBridge.openIcsImport();
+                  }
+                }, true);
+              };
+              window.__hePatchAcademicBtn();
+              var obs = new MutationObserver(function() { window.__hePatchAcademicBtn(); });
+              var root = document.documentElement || document.body;
+              if (root) obs.observe(root, { childList: true, subtree: true });
+            })();
+        """.trimIndent()
     }
 }

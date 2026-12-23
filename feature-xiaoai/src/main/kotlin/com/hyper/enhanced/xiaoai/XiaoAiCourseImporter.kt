@@ -14,7 +14,10 @@ object XiaoAiCourseImporter {
     const val ACTION_TIMETABLE_REFRESH = "com.xiaomi.voiceassistant.timeTableWidget.refresh"
     const val ACTION_WIDGET_CONFIG_CHANGED = "com.miui.timetable.config.action.APPWIDGET_CONFIG_CHANGED"
 
-    suspend fun importSchedule(schedule: CourseScheduleModel): XiaoAiImportResult {
+    suspend fun importSchedule(
+        schedule: CourseScheduleModel,
+        targetExistingTable: Boolean = false
+    ): XiaoAiImportResult {
         if (!RootShell.isRootGranted()) {
             return XiaoAiImportResult(
                 success = false,
@@ -25,11 +28,16 @@ object XiaoAiCourseImporter {
             )
         }
 
-        val payload = XiaoAiCourseExporter.toJson(schedule)
+        val rawPayload = XiaoAiCourseExporter.toJson(schedule)
+        val pendingPayload = if (targetExistingTable && rawPayload.startsWith("{")) {
+            """{"targetExistingTable":true,""" + rawPayload.substring(1)
+        } else {
+            rawPayload
+        }
         val writeRes = RootShell.writeFileForPackage(
             targetPackage = HyperOsEnvironment.PKG_XIAOAI,
             targetPath = XIAOAI_INJECTED_COURSE_PATH,
-            content = payload
+            content = rawPayload
         )
         if (!writeRes.isSuccess) {
             return XiaoAiImportResult(
@@ -44,7 +52,7 @@ object XiaoAiCourseImporter {
         val pendingRes = RootShell.writeFileForPackage(
             targetPackage = HyperOsEnvironment.PKG_XIAOAI,
             targetPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
-            content = payload
+            content = pendingPayload
         )
         if (!pendingRes.isSuccess) {
             return XiaoAiImportResult(
