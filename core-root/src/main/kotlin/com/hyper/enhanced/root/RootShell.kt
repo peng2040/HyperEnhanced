@@ -239,4 +239,12 @@ object RootShell {
         }
         return exec("am force-stop ${shellQuote(packageName)}")
     }
+
+    suspend fun restartSystemUi(): RootCommandResult {
+        return exec("pkill -x com.android.systemui || killall com.android.systemui")
+    }
+
+    suspend fun rebootDevice(): RootCommandResult {
+        return exec("svc power reboot || reboot")
+    }
 }

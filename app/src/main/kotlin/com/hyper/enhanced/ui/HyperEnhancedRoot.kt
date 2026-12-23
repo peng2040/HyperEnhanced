@@ -97,7 +97,6 @@ import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
@@ -106,10 +105,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -122,10 +121,61 @@ import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Key
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Power
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+
+private data class HyperNavTab(
+    val label: String,
+    val symbol: VariableSymbol
+)
+
+private enum class PowerMenuAction(
+    val title: String,
+    val summary: String,
+    val dialogTitle: String,
+    val dialogSummary: String,
+    val confirmLabel: String
+) {
+    RESTART_REGULAR_SCOPES(
+        title = "重启常规作用域",
+        summary = "不含 SystemUI 与系统框架",
+        dialogTitle = "确认重启常规作用域？",
+        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家与扫一扫进程，使最新配置生效（不含 SystemUI 与系统框架）。",
+        confirmLabel = "确认重启"
+    ),
+    RESTART_SYSTEM_UI(
+        title = "重启 SystemUI",
+        summary = "快速重启系统界面",
+        dialogTitle = "确认重启系统界面？",
+        dialogSummary = "将重启 SystemUI 进程，屏幕会短暂黑屏并在数秒内自动恢复，无需冷重启。",
+        confirmLabel = "确认重启"
+    ),
+    REBOOT_DEVICE(
+        title = "冷重启",
+        summary = "重启手机以使系统框架生效",
+        dialogTitle = "确认冷重启手机？",
+        dialogSummary = "将立即重启设备以使系统框架（system_server）作用域生效，请确保未保存的工作已妥善保存。",
+        confirmLabel = "立即重启"
+    )
+}
 
 data class FeedbackBannerMessage(
     val text: String,
@@ -142,7 +192,7 @@ private data class HostAppEntry(
     val installed: Boolean,
     val keywords: String,
     val activeCountText: String,
-    val customIcon: ImageVector? = null
+    val customSymbol: VariableSymbol? = null
 )
 
 @Composable
@@ -155,7 +205,13 @@ fun HyperEnhancedRoot(
     onRefreshEnv: () -> Unit,
     onGrantPermissionsRoot: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onRestartHostApp: (String, String) -> Unit
+    onRestartHostApp: (String, String) -> Unit,
+    onRestartHostPackages: (List<String>, String) -> Unit = { pkgs, _ ->
+        pkgs.forEach { onRestartHostApp(it, it) }
+    },
+    onRestartRegularScopes: () -> Unit = {},
+    onRestartSystemUi: () -> Unit = {},
+    onRebootDevice: () -> Unit = {}
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
@@ -187,9 +243,9 @@ fun HyperEnhancedRoot(
 
     val navItems = remember {
         listOf(
-            NavigationItem("主页", LineArtIcons.HomeModules),
-            NavigationItem("设置", LineArtIcons.SettingsSliders),
-            NavigationItem("关于", LineArtIcons.InfoCircle)
+            HyperNavTab("主页", MiuixIcons.Symbol.HomeScreen),
+            HyperNavTab("设置", MiuixIcons.Symbol.Settings),
+            HyperNavTab("关于", MiuixIcons.Symbol.Info)
         )
     }
 
@@ -241,6 +297,10 @@ fun HyperEnhancedRoot(
                             onConfirmRestartApp = { pkg, name ->
                                 haptics.confirm()
                                 onRestartHostApp(pkg, name)
+                            },
+                            onConfirmRestartPackages = { pkgs, label ->
+                                haptics.confirm()
+                                onRestartHostPackages(pkgs, label)
                             }
                         )
                     }
@@ -284,6 +344,18 @@ fun HyperEnhancedRoot(
                                             onOpenHostApp = { pkg ->
                                                 showThemeSettings = false
                                                 activeHostPackage = pkg
+                                            },
+                                            onRestartRegularScopes = {
+                                                haptics.confirm()
+                                                onRestartRegularScopes()
+                                            },
+                                            onRestartSystemUi = {
+                                                haptics.confirm()
+                                                onRestartSystemUi()
+                                            },
+                                            onRebootDevice = {
+                                                haptics.confirm()
+                                                onRebootDevice()
                                             }
                                         )
                                         1 -> SettingsTab(
@@ -296,17 +368,13 @@ fun HyperEnhancedRoot(
                                                 showThemeSettings = true
                                             },
                                             onGrantPermissionsRoot = {
-                                                haptics.tap()
+                                                haptics.confirm()
                                                 onGrantPermissionsRoot()
                                             }
                                         )
                                         else -> AboutScreen(
                                             isActiveTabProvider = isAboutActiveProvider,
-                                            bottomNavPadding = bottomNavPadding,
-                                            onRefreshEnv = {
-                                                haptics.tap()
-                                                onRefreshEnv()
-                                            }
+                                            bottomNavPadding = bottomNavPadding
                                         )
                                     }
                                 }
@@ -377,8 +445,8 @@ fun HyperEnhancedRoot(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (msg.isError) LineArtIcons.InfoCircle else LineArtIcons.CheckCircle,
+                        Symbol(
+                            symbol = if (msg.isError) MiuixIcons.Symbol.Info else MiuixIcons.Symbol.Ok,
                             contentDescription = null,
                             tint = iconTint,
                             modifier = Modifier.size(16.dp)
@@ -407,9 +475,24 @@ private fun HomeAppsTab(
     onSearchQueryChange: (String) -> Unit,
     bottomNavPadding: androidx.compose.ui.unit.Dp,
     onRefreshEnv: () -> Unit,
-    onOpenHostApp: (String) -> Unit
+    onOpenHostApp: (String) -> Unit,
+    onRestartRegularScopes: () -> Unit,
+    onRestartSystemUi: () -> Unit,
+    onRebootDevice: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    var pendingPowerAction by remember { mutableStateOf<PowerMenuAction?>(null) }
+    val powerMenuEntry = remember {
+        DropdownEntry(
+            items = PowerMenuAction.entries.map { action ->
+                DropdownItem(
+                    text = action.title,
+                    summary = action.summary,
+                    onClick = { pendingPowerAction = action }
+                )
+            }
+        )
+    }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
@@ -558,7 +641,7 @@ private fun HomeAppsTab(
                 installed = true,
                 keywords = "通行密钥 passkey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
                 activeCountText = "$passkeyActive/4 项已启用",
-                customIcon = LineArtIcons.KeyPermission
+                customSymbol = MiuixIcons.Symbol.Key
             )
         )
     }
@@ -573,19 +656,30 @@ private fun HomeAppsTab(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = "HyperEnhanced",
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    IconButton(onClick = onRefreshEnv) {
-                        Icon(
-                            imageVector = LineArtIcons.Refresh,
-                            contentDescription = "刷新环境状态",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    OverlayIconDropdownMenu(
+                        entry = powerMenuEntry,
+                        renderInRootScaffold = false
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Power,
+                                contentDescription = "电源与重启菜单",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             )
@@ -618,20 +712,26 @@ private fun HomeAppsTab(
                         shape = heroShape
                     )
             ) {
-                Icon(
-                    imageVector = LineArtIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = heroBadgeColor,
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(118.dp)
+                        .size(112.dp)
                         .offset(x = 18.dp, y = 24.dp)
                         .graphicsLayer {
                             scaleX = watermarkScale
                             scaleY = watermarkScale
                             alpha = watermarkAlpha
                         }
-                )
+                        .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = null,
+                        tint = heroBadgeColor,
+                        modifier = Modifier.size(60.dp)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -686,8 +786,8 @@ private fun HomeAppsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = LineArtIcons.Search,
+                Symbol(
+                    symbol = MiuixIcons.Symbol.Search,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(18.dp)
@@ -709,6 +809,17 @@ private fun HomeAppsTab(
                         ),
                         cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.SearchBoxClear,
+                        contentDescription = "清除搜索",
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .clickable { onSearchQueryChange("") }
                     )
                 }
             }
@@ -743,6 +854,41 @@ private fun HomeAppsTab(
         }
     }
     }
+
+    val activePower = pendingPowerAction
+    OverlayDialog(
+        show = activePower != null,
+        title = activePower?.dialogTitle.orEmpty(),
+        summary = activePower?.dialogSummary.orEmpty(),
+        onDismissRequest = { pendingPowerAction = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingPowerAction = null },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = activePower?.confirmLabel ?: "确认",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = {
+                    val action = pendingPowerAction
+                    pendingPowerAction = null
+                    when (action) {
+                        PowerMenuAction.RESTART_REGULAR_SCOPES -> onRestartRegularScopes()
+                        PowerMenuAction.RESTART_SYSTEM_UI -> onRestartSystemUi()
+                        PowerMenuAction.REBOOT_DEVICE -> onRebootDevice()
+                        null -> Unit
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+    }
 }
 
 @Composable
@@ -753,7 +899,7 @@ private fun HostAppRow(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     val neutralBadgeFg = if (isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF47505E)
-    val iconBitmap = if (entry.customIcon == null) rememberAppIconBitmap(entry.packageName) else null
+    val iconBitmap = if (entry.customSymbol == null) rememberAppIconBitmap(entry.packageName) else null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -779,8 +925,8 @@ private fun HostAppRow(
                     .background(neutralBadgeBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = entry.customIcon ?: LineArtIcons.CalendarImport,
+                Symbol(
+                    symbol = entry.customSymbol ?: MiuixIcons.Symbol.Key,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -819,11 +965,11 @@ private fun HostAppRow(
             )
         }
 
-        Icon(
-            imageVector = LineArtIcons.ChevronRight,
+        Symbol(
+            symbol = MiuixIcons.Symbol.ChevronForward,
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
         )
     }
 }
@@ -835,11 +981,42 @@ private fun HostAppDetailScreen(
     prefs: ModulePreferences,
     onBack: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onConfirmRestartApp: (String, String) -> Unit
+    onConfirmRestartApp: (String, String) -> Unit,
+    onConfirmRestartPackages: (List<String>, String) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val isPasskeyGroup = packageName == HyperOsEnvironment.KEY_PASSKEY_GROUP
-    var restartTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var restartTarget by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
+    val passkeyAllTargets = remember {
+        listOf(
+            HyperOsEnvironment.PKG_SETTINGS,
+            HyperOsEnvironment.PKG_SECURITY_CENTER,
+            HyperOsEnvironment.PKG_XIAOMI_SCANNER
+        )
+    }
+    val passkeyRestartMenuEntry = remember {
+        DropdownEntry(
+            items = listOf(
+                DropdownItem(
+                    text = "重启全部通行密钥作用域",
+                    summary = "系统设置、手机管家、扫一扫",
+                    onClick = { restartTarget = passkeyAllTargets to "全部通行密钥作用域" }
+                ),
+                DropdownItem(
+                    text = "重启系统设置",
+                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_SETTINGS) to "系统设置" }
+                ),
+                DropdownItem(
+                    text = "重启手机管家",
+                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_SECURITY_CENTER) to "手机管家" }
+                ),
+                DropdownItem(
+                    text = "重启扫一扫",
+                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_XIAOMI_SCANNER) to "扫一扫" }
+                )
+            )
+        )
+    }
     val (title, verifiedVersion, installedVersion) = when (packageName) {
         HyperOsEnvironment.PKG_CALENDAR -> Triple(
             "日历",
@@ -863,6 +1040,7 @@ private fun HostAppDetailScreen(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -870,8 +1048,8 @@ private fun HostAppDetailScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = LineArtIcons.ArrowBack,
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Back,
                             contentDescription = "返回",
                             tint = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier.size(22.dp)
@@ -879,10 +1057,29 @@ private fun HostAppDetailScreen(
                     }
                 },
                 actions = {
-                    if (!isPasskeyGroup) {
-                        IconButton(onClick = { restartTarget = packageName to title }) {
-                            Icon(
-                                imageVector = LineArtIcons.Refresh,
+                    if (isPasskeyGroup) {
+                        OverlayIconDropdownMenu(
+                            entry = passkeyRestartMenuEntry,
+                            renderInRootScaffold = false
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Refresh,
+                                    contentDescription = "重启通行密钥作用域",
+                                    tint = MiuixTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = { restartTarget = listOf(packageName) to title }) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Refresh,
                                 contentDescription = "重启$title",
                                 tint = MiuixTheme.colorScheme.onBackground,
                                 modifier = Modifier.size(21.dp)
@@ -1069,30 +1266,29 @@ private fun HostAppDetailScreen(
                         val isDarkDetail = MiuixTheme.colorScheme.background.luminance() < 0.5f
                         val detailBadgeBg = if (isDarkDetail) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
                         val detailBadgeFg = if (isDarkDetail) Color.White.copy(alpha = 0.78f) else Color(0xFF47505E)
-                        HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            Column {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "系统框架（system）",
-                                            style = MiuixTheme.textStyles.body1,
-                                            fontWeight = FontWeight.Medium
+                                            style = MiuixTheme.textStyles.headline2,
+                                            color = MiuixTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "禁止单应用强停，开关或作用域变更后请重启手机生效",
+                                            text = "禁止单应用强停，变更后请使用主页冷重启",
                                             style = MiuixTheme.textStyles.footnote1,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                         )
                                     }
                                     StatusBadge(
-                                        text = "需重启手机",
+                                        text = "需冷重启",
                                         containerColor = detailBadgeBg,
                                         contentColor = detailBadgeFg
                                     )
@@ -1102,34 +1298,11 @@ private fun HostAppDetailScreen(
                                     Triple(HyperOsEnvironment.PKG_SECURITY_CENTER, "手机管家", env?.securityCenterVersion.orEmpty()),
                                     Triple(HyperOsEnvironment.PKG_XIAOMI_SCANNER, "扫一扫", env?.scannerVersion.orEmpty())
                                 ).forEach { (pkg, label, ver) ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { restartTarget = pkg to label }
-                                            .padding(vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "重启$label",
-                                                style = MiuixTheme.textStyles.body1,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            Text(
-                                                text = if (ver.isNotBlank()) "$pkg · $ver" else pkg,
-                                                style = MiuixTheme.textStyles.footnote1,
-                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = LineArtIcons.Refresh,
-                                            contentDescription = "重启$label",
-                                            tint = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    ArrowPreference(
+                                        title = "重启$label",
+                                        summary = if (ver.isNotBlank()) "$pkg · $ver" else pkg,
+                                        onClick = { restartTarget = listOf(pkg) to label }
+                                    )
                                 }
                             }
                         }
@@ -1193,10 +1366,15 @@ private fun HostAppDetailScreen(
 
         // Native MIUIX bottom-anchored confirmation dialog for one-hand thumb reach
         val activeRestart = restartTarget
+        val restartSummary = if (activeRestart != null && activeRestart.first.size > 1) {
+            "将通过 KernelSU 强制停止「${activeRestart.second}」（共 ${activeRestart.first.size} 个进程）以使最新增强设置生效，未保存的页面状态可能会丢失。"
+        } else {
+            "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first?.firstOrNull().orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。"
+        }
         OverlayDialog(
             show = activeRestart != null,
             title = "确认重启「${activeRestart?.second.orEmpty()}」？",
-            summary = "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first.orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
+            summary = restartSummary,
             onDismissRequest = { restartTarget = null }
         ) {
             Row(
@@ -1214,14 +1392,22 @@ private fun HostAppDetailScreen(
                     onClick = {
                         val target = restartTarget
                         restartTarget = null
-                        if (target != null && target.first != HyperOsEnvironment.PKG_SYSTEM) {
-                            onConfirmRestartApp(target.first, target.second)
+                        if (target != null) {
+                            if (target.first.size > 1) {
+                                onConfirmRestartPackages(target.first, target.second)
+                            } else {
+                                val pkg = target.first.firstOrNull()
+                                if (pkg != null && pkg != HyperOsEnvironment.PKG_SYSTEM) {
+                                    onConfirmRestartApp(pkg, target.second)
+                                }
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
+    }
     }
 }
 
@@ -1234,6 +1420,7 @@ private fun SettingsTab(
     onGrantPermissionsRoot: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    var showGrantConfirm by remember { mutableStateOf(false) }
     val themeModeLabel = when (prefs.themeMode) {
         AppThemeMode.SYSTEM -> "跟随系统"
         AppThemeMode.LIGHT -> "浅色"
@@ -1242,15 +1429,16 @@ private fun SettingsTab(
     val blurLabel = if (prefs.enableBlur) "毛玻璃" else "关闭模糊"
     val themeSummary = "$themeModeLabel · $blurLabel · ${prefs.uiScalePercent}%"
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = "设置",
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    IconButton(onClick = onGrantPermissionsRoot) {
-                        Icon(
-                            imageVector = LineArtIcons.KeyPermission,
+                    IconButton(onClick = { showGrantConfirm = true }) {
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Key,
                             contentDescription = "补齐权限",
                             tint = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier.size(22.dp)
@@ -1275,70 +1463,47 @@ private fun SettingsTab(
             item { SmallTitle(text = "主题") }
 
             item {
-                HyperCeilerCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenThemeSettings)
-                            .padding(vertical = 10.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "主题设置",
-                                style = MiuixTheme.textStyles.headline2,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = themeSummary,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        Icon(
-                            imageVector = LineArtIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            item { SmallTitle(text = "权限管理") }
-
-            item {
-                HyperCeilerCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        InfoRow(
-                            icon = LineArtIcons.KeyPermission,
-                            title = "系统权限补齐",
-                            subtitle = if (env?.kernelSuRootGranted == true) {
-                                "通过 KernelSU 静默授予日历、通知与精准闹钟权限（不需要所有文件权限）"
-                            } else {
-                                "通过系统弹窗申请日历与通知权限（全程采用 Picker API，零存储权限）"
-                            }
-                        )
-                        TextButton(
-                            text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐权限" else "申请系统权限",
-                            onClick = onGrantPermissionsRoot,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                    ArrowPreference(
+                        title = "主题设置",
+                        summary = themeSummary,
+                        onClick = onOpenThemeSettings
+                    )
                 }
             }
         }
+    }
+
+    OverlayDialog(
+        show = showGrantConfirm,
+        title = "确认补齐系统权限？",
+        summary = if (env?.kernelSuRootGranted == true) {
+            "将通过 KernelSU 静默授予日历读写、通知与精准闹钟权限（全程无需所有文件权限）。"
+        } else {
+            "将弹出系统权限申请窗口，申请日历读写与通知权限（全程采用 Picker API，零存储权限）。"
+        },
+        onDismissRequest = { showGrantConfirm = false }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { showGrantConfirm = false },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = "确认授权",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = {
+                    showGrantConfirm = false
+                    onGrantPermissionsRoot()
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
     }
 }
 
@@ -1364,7 +1529,7 @@ private fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
 
 @Composable
 private fun DraggableFloatingNavBar(
-    items: List<NavigationItem>,
+    items: List<HyperNavTab>,
     pagerState: PagerState,
     homeBadgeCount: Int,
     backdrop: LayerBackdrop,
@@ -1659,8 +1824,8 @@ private fun DraggableFloatingNavBar(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                imageVector = item.icon,
+                            Symbol(
+                                symbol = item.symbol,
                                 contentDescription = item.label,
                                 tint = contentColor,
                                 modifier = Modifier
@@ -1726,42 +1891,5 @@ private fun StatusBadge(
             fontWeight = FontWeight.SemiBold,
             color = contentColor
         )
-    }
-}
-
-@Composable
-private fun InfoRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(20.dp)
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-            )
-        }
     }
 }

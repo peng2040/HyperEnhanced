@@ -154,6 +154,46 @@ class MainActivity : ComponentActivity() {
                             showFeedback("重启「$appName」失败：未获取 KernelSU Root 权限", isError = true)
                         }
                     }
+                },
+                onRestartHostPackages = { pkgs, label ->
+                    scope.launch {
+                        val count = repo.restartPackages(pkgs)
+                        if (count >= 0) {
+                            showFeedback("已停止「$label」（共 $count 个作用域进程）")
+                        } else {
+                            showFeedback("重启「$label」失败：未获取 KernelSU Root 权限", isError = true)
+                        }
+                    }
+                },
+                onRestartRegularScopes = {
+                    scope.launch {
+                        val count = repo.restartRegularScopes()
+                        if (count >= 0) {
+                            showFeedback("已重启常规作用域（共停止 $count 个进程）")
+                        } else {
+                            showFeedback("重启常规作用域失败：未获取 KernelSU Root 权限", isError = true)
+                        }
+                    }
+                },
+                onRestartSystemUi = {
+                    scope.launch {
+                        val ok = repo.restartSystemUi()
+                        if (ok) {
+                            showFeedback("正在重启系统界面（SystemUI）")
+                        } else {
+                            showFeedback("重启 SystemUI 失败：未获取 KernelSU Root 权限", isError = true)
+                        }
+                    }
+                },
+                onRebootDevice = {
+                    scope.launch {
+                        val ok = repo.rebootDevice()
+                        if (ok) {
+                            showFeedback("正在冷重启手机...")
+                        } else {
+                            showFeedback("冷重启失败：未获取 KernelSU Root 权限", isError = true)
+                        }
+                    }
                 }
             )
         }

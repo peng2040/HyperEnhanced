@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,20 +53,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.R
-import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class AboutCreditItem(
@@ -143,8 +139,7 @@ private val EnhancedItalicFont = FontFamily(
 @Composable
 fun AboutScreen(
     isActiveTabProvider: () -> Boolean,
-    bottomNavPadding: Dp,
-    onRefreshEnv: () -> Unit
+    bottomNavPadding: Dp
 ) {
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
@@ -345,11 +340,9 @@ fun AboutScreen(
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)
             )
             HyperCeilerCard(
-                style = HyperCardSurfaceStyle.Frosted,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                style = HyperCardSurfaceStyle.Frosted
             ) {
-                AboutPreferenceRow(
-                    isDark = isDark,
+                ArrowPreference(
                     title = "开源协议",
                     summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
                     onClick = {
@@ -410,20 +403,6 @@ fun AboutScreen(
                         alpha = ((sy - logoPaddingPx) / logoFadeRangePx).coerceIn(0f, 1f)
                     }
             )
-            IconButton(
-                onClick = {
-                    haptics.tap()
-                    onRefreshEnv()
-                },
-                modifier = Modifier.align(Alignment.CenterEnd)
-            ) {
-                Icon(
-                    imageVector = LineArtIcons.Refresh,
-                    contentDescription = "重新检测环境",
-                    tint = MiuixTheme.colorScheme.onBackground.copy(alpha = if (isDark) 0.92f else 0.86f),
-                    modifier = Modifier.size(21.dp)
-                )
-            }
         }
 
         OverlayDialog(
@@ -471,66 +450,17 @@ private fun AboutGlassCard(
     onClick: (AboutCreditItem) -> Unit
 ) {
     HyperCeilerCard(
-        style = HyperCardSurfaceStyle.Frosted,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+        style = HyperCardSurfaceStyle.Frosted
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column {
             items.forEach { item ->
-                AboutPreferenceRow(
-                    isDark = isDark,
+                ArrowPreference(
                     title = item.title,
                     summary = item.summary,
                     onClick = { onClick(item) }
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AboutPreferenceRow(
-    isDark: Boolean,
-    title: String,
-    summary: String,
-    onClick: () -> Unit
-) {
-    val titleColor = if (isDark) Color.White.copy(alpha = 0.94f) else MiuixTheme.colorScheme.onSurface
-    val summaryColor = if (isDark) Color.White.copy(alpha = 0.64f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val chevronColor = if (isDark) Color.White.copy(alpha = 0.45f) else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.headline2,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = summary,
-                style = MiuixTheme.textStyles.footnote1,
-                color = summaryColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = LineArtIcons.ChevronRight,
-            contentDescription = null,
-            tint = chevronColor,
-            modifier = Modifier.size(18.dp)
-        )
     }
 }
 

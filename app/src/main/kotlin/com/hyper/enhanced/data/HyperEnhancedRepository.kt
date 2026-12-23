@@ -211,6 +211,45 @@ class HyperEnhancedRepository(private val context: Context) {
         return RootShell.forceStopPackage(packageName).isSuccess
     }
 
+    suspend fun restartPackages(packages: List<String>): Int {
+        if (!RootShell.isRootGranted()) return -1
+        val pm = context.packageManager
+        val targets = packages
+            .distinct()
+            .filter { it != HyperOsEnvironment.PKG_SYSTEM && it != "com.android.systemui" }
+            .filter { pkg -> runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess }
+        var stopped = 0
+        for (pkg in targets) {
+            if (RootShell.forceStopPackage(pkg).isSuccess) {
+                stopped++
+            }
+        }
+        return stopped
+    }
+
+    suspend fun restartRegularScopes(): Int {
+        return restartPackages(
+            listOf(
+                HyperOsEnvironment.PKG_CALENDAR,
+                HyperOsEnvironment.PKG_XIAOAI,
+                HyperOsEnvironment.PKG_DESKCLOCK,
+                HyperOsEnvironment.PKG_SETTINGS,
+                HyperOsEnvironment.PKG_SECURITY_CENTER,
+                HyperOsEnvironment.PKG_XIAOMI_SCANNER
+            )
+        )
+    }
+
+    suspend fun restartSystemUi(): Boolean {
+        if (!RootShell.isRootGranted()) return false
+        return RootShell.restartSystemUi().isSuccess
+    }
+
+    suspend fun rebootDevice(): Boolean {
+        if (!RootShell.isRootGranted()) return false
+        return RootShell.rebootDevice().isSuccess
+    }
+
     fun loadSmartAlarmConfig(): SmartClassAlarmConfig = reminderStore.loadSmartAlarmConfig()
 
     fun saveSmartAlarmConfig(config: SmartClassAlarmConfig) {

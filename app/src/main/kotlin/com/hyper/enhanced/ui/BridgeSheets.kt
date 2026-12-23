@@ -60,16 +60,18 @@ import com.hyper.enhanced.reminder.CountdownEvaluation
 import com.hyper.enhanced.reminder.PlannedSlotAlarm
 import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.reminder.SmartClassAlarmConfig
-import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -441,8 +443,8 @@ fun CalendarPresetsBottomSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = LineArtIcons.TrashClear,
+                                    Symbol(
+                                        symbol = MiuixIcons.Symbol.Delete,
                                         contentDescription = "删除合订集",
                                         tint = MiuixTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(14.dp)
@@ -656,8 +658,8 @@ fun CalendarExportBottomSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Icon(
-                                imageVector = LineArtIcons.ExportFile,
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Share,
                                 contentDescription = "导出",
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(18.dp)

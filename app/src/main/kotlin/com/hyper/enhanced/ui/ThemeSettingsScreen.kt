@@ -34,10 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.ModulePreferences
-import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -45,7 +43,11 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -80,8 +82,8 @@ fun ThemeSettingsScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = LineArtIcons.ArrowBack,
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Back,
                             contentDescription = "返回",
                             tint = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier.size(22.dp)
@@ -217,8 +219,8 @@ fun ThemeSettingsScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
-                                Icon(
-                                    imageVector = LineArtIcons.ChevronRight,
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.ChevronForward,
                                     contentDescription = "重置为 100%",
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
                                     modifier = Modifier.size(16.dp)
@@ -227,6 +229,7 @@ fun ThemeSettingsScreen(
                         }
 
                         val currentStepIndex = UI_SCALE_STEPS.indexOf(previewScale).coerceAtLeast(0).toFloat()
+                        val keyPointValues = remember { UI_SCALE_STEPS.indices.map { it.toFloat() } }
                         Slider(
                             value = currentStepIndex,
                             onValueChange = { raw ->
@@ -239,6 +242,8 @@ fun ThemeSettingsScreen(
                             },
                             valueRange = 0f..UI_SCALE_STEPS.lastIndex.toFloat(),
                             steps = UI_SCALE_STEPS.size - 2,
+                            showKeyPoints = true,
+                            keyPoints = keyPointValues,
                             onValueChangeFinished = {
                                 if (prefs.uiScalePercent != previewScale) {
                                     onUpdatePrefs(prefs.copy(uiScalePercent = previewScale))
