@@ -1,8 +1,21 @@
 package com.hyper.enhanced.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +41,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +58,9 @@ import com.hyper.enhanced.reminder.ReminderConfig
 import com.hyper.enhanced.reminder.ReminderScheduleLogic
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.icons.LineArtIcons
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.hyper.enhanced.ui.motion.HyperMotion
+import com.hyper.enhanced.ui.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,6 +100,7 @@ fun HyperEnhancedRoot(
     onConfirmImport: (Boolean, Boolean, Boolean, Int, ImportDedupMode) -> Unit
 ) {
     val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
+    val haptics = rememberHyperHaptics()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val navItems = remember {
@@ -101,111 +116,190 @@ fun HyperEnhancedRoot(
     }
 
     MiuixTheme(controller = themeController) {
-        if (pendingSchedule != null) {
-            ImportPreviewScreen(
-                schedule = pendingSchedule,
-                initialPrefs = prefs,
-                importing = importing,
-                report = lastReport,
-                onBack = onClosePreview,
-                onConfirmImport = onConfirmImport
-            )
-            return@MiuixTheme
-        }
+        AnimatedContent(
+            targetState = pendingSchedule,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeOut(tween(180)))
+                } else {
+                    (slideInHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
+                }
+            },
+            label = "rootPreviewTransition"
+        ) { activeSchedule ->
+            if (activeSchedule != null) {
+                ImportPreviewScreen(
+                    schedule = activeSchedule,
+                    initialPrefs = prefs,
+                    importing = importing,
+                    report = lastReport,
+                    onBack = {
+                        haptics.tap()
+                        onClosePreview()
+                    },
+                    onConfirmImport = onConfirmImport
+                )
+            } else {
+                val scrollBehavior = MiuixScrollBehavior()
+                val pageTitle = when (selectedTab) {
+                    0 -> "HyperEnhanced"
+                    1 -> "课表与提醒"
+                    else -> "设置"
+                }
 
-        val scrollBehavior = MiuixScrollBehavior()
-        val pageTitle = when (selectedTab) {
-            0 -> "HyperEnhanced"
-            1 -> "课表与提醒"
-            else -> "设置"
-        }
-
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = pageTitle,
-                    scrollBehavior = scrollBehavior,
-                    actions = {
-                        when (selectedTab) {
-                            0 -> IconButton(onClick = onRefreshEnv) {
-                                Icon(
-                                    imageVector = LineArtIcons.Refresh,
-                                    contentDescription = "刷新环境状态",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = pageTitle,
+                            scrollBehavior = scrollBehavior,
+                            actions = {
+                                when (selectedTab) {
+                                    0 -> IconButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            onRefreshEnv()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = LineArtIcons.Refresh,
+                                            contentDescription = "刷新环境状态",
+                                            tint = MiuixTheme.colorScheme.onBackground,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    1 -> IconButton(
+                                        onClick = {
+                                            haptics.confirm()
+                                            onSendTestReminder()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = LineArtIcons.ScheduleBell,
+                                            contentDescription = "发送测试提醒",
+                                            tint = MiuixTheme.colorScheme.onBackground,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
                             }
-                            1 -> IconButton(onClick = onSendTestReminder) {
-                                Icon(
-                                    imageVector = LineArtIcons.ScheduleBell,
-                                    contentDescription = "发送测试提醒",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    bottomBar = {
+                        FloatingNavigationBar(
+                            color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                            cornerRadius = 32.dp,
+                            shadowElevation = 6.dp,
+                            showDivider = true,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                        ) {
+                            navItems.forEachIndexed { index, item ->
+                                val badgeCount = if (index == 1 && upcomingCount > 0) upcomingCount else 0
+                                FloatingCapsuleNavItem(
+                                    selected = selectedTab == index,
+                                    icon = item.icon,
+                                    label = item.label,
+                                    badgeCount = badgeCount,
+                                    onClick = {
+                                        if (selectedTab != index) {
+                                            haptics.tick()
+                                            selectedTab = index
+                                        }
+                                    }
                                 )
                             }
                         }
                     }
-                )
-            },
-            bottomBar = {
-                FloatingNavigationBar(
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                    cornerRadius = 32.dp,
-                    shadowElevation = 6.dp,
-                    showDivider = true,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
-                ) {
-                    navItems.forEachIndexed { index, item ->
-                        val badgeCount = if (index == 1 && upcomingCount > 0) upcomingCount else 0
-                        FloatingCapsuleNavItem(
-                            selected = selectedTab == index,
-                            icon = item.icon,
-                            label = item.label,
-                            badgeCount = badgeCount,
-                            onClick = { selectedTab = index }
-                        )
+                ) { paddingValues ->
+                    val contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = paddingValues.calculateTopPadding() + 8.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 92.dp
+                    )
+
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val forward = targetState > initialState
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(HyperMotion.SpatialSpring) { dir * (it / 7) } + fadeIn(tween(200)))
+                                .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -dir * (it / 9) } + fadeOut(tween(150)))
+                        },
+                        label = "tabTransition"
+                    ) { tab ->
+                        when (tab) {
+                            0 -> OverviewImportTab(
+                                env = env,
+                                lsposedFramework = lsposedFramework,
+                                reminderConfig = reminderConfig,
+                                upcomingCount = upcomingCount,
+                                lastReport = lastReport,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                onPickIcsFile = {
+                                    haptics.tap()
+                                    onPickIcsFile()
+                                },
+                                onRefreshEnv = {
+                                    haptics.tap()
+                                    onRefreshEnv()
+                                },
+                                onSendTestReminder = {
+                                    haptics.confirm()
+                                    onSendTestReminder()
+                                },
+                                onGrantPermissionsRoot = {
+                                    haptics.tap()
+                                    onGrantPermissionsRoot()
+                                }
+                            )
+                            1 -> ReminderTab(
+                                prefs = prefs,
+                                reminderConfig = reminderConfig,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                onUpdatePrefs = { updated ->
+                                    if (updated.enableModuleReminder != prefs.enableModuleReminder) {
+                                        haptics.toggle(updated.enableModuleReminder)
+                                    }
+                                    onUpdatePrefs(updated)
+                                },
+                                onSendTestReminder = {
+                                    haptics.confirm()
+                                    onSendTestReminder()
+                                },
+                                onClearReminders = {
+                                    haptics.reject()
+                                    onClearReminders()
+                                }
+                            )
+                            else -> SettingsTab(
+                                prefs = prefs,
+                                env = env,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                onUpdatePrefs = { updated ->
+                                    if (updated.importToCalendar != prefs.importToCalendar) {
+                                        haptics.toggle(updated.importToCalendar)
+                                    } else if (updated.importToXiaoAi != prefs.importToXiaoAi) {
+                                        haptics.toggle(updated.importToXiaoAi)
+                                    } else if (updated.dedupMode != prefs.dedupMode) {
+                                        haptics.toggle(updated.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE)
+                                    } else if (updated.leadMinutes != prefs.leadMinutes) {
+                                        haptics.tick()
+                                    }
+                                    onUpdatePrefs(updated)
+                                },
+                                onGrantPermissionsRoot = {
+                                    haptics.tap()
+                                    onGrantPermissionsRoot()
+                                }
+                            )
+                        }
                     }
                 }
-            }
-        ) { paddingValues ->
-            val contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = paddingValues.calculateTopPadding() + 8.dp,
-                bottom = paddingValues.calculateBottomPadding() + 92.dp
-            )
-
-            when (selectedTab) {
-                0 -> OverviewImportTab(
-                    env = env,
-                    lsposedFramework = lsposedFramework,
-                    reminderConfig = reminderConfig,
-                    upcomingCount = upcomingCount,
-                    lastReport = lastReport,
-                    contentPadding = contentPadding,
-                    scrollBehavior = scrollBehavior,
-                    onPickIcsFile = onPickIcsFile,
-                    onRefreshEnv = onRefreshEnv,
-                    onSendTestReminder = onSendTestReminder,
-                    onGrantPermissionsRoot = onGrantPermissionsRoot
-                )
-                1 -> ReminderTab(
-                    prefs = prefs,
-                    reminderConfig = reminderConfig,
-                    contentPadding = contentPadding,
-                    scrollBehavior = scrollBehavior,
-                    onUpdatePrefs = onUpdatePrefs,
-                    onSendTestReminder = onSendTestReminder,
-                    onClearReminders = onClearReminders
-                )
-                else -> SettingsTab(
-                    prefs = prefs,
-                    env = env,
-                    contentPadding = contentPadding,
-                    scrollBehavior = scrollBehavior,
-                    onUpdatePrefs = onUpdatePrefs,
-                    onGrantPermissionsRoot = onGrantPermissionsRoot
-                )
             }
         }
     }
@@ -219,22 +313,31 @@ private fun FloatingCapsuleNavItem(
     badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
-    val bgColor = if (selected) {
-        MiuixTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
-    }
-    val contentColor = if (selected) {
-        MiuixTheme.colorScheme.onSecondaryContainer
-    } else {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MiuixTheme.colorScheme.secondaryContainer else Color.Transparent,
+        animationSpec = tween(220),
+        label = "navItemBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MiuixTheme.colorScheme.onSecondaryContainer
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+        animationSpec = tween(200),
+        label = "navItemFg"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 0.96f,
+        animationSpec = HyperMotion.SnappySpring,
+        label = "navIconScale"
+    )
 
     Box(
         modifier = Modifier
+            .springPressClickable(scaleDown = 0.94f, onClick = onClick)
             .clip(RoundedCornerShape(24.dp))
             .background(bgColor)
-            .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -247,9 +350,18 @@ private fun FloatingCapsuleNavItem(
                     imageVector = icon,
                     contentDescription = label,
                     tint = contentColor,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
                 )
-                if (badgeCount > 0) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = badgeCount > 0,
+                    enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
+                    exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
+                ) {
                     Box(
                         modifier = Modifier
                             .offset(x = 9.dp, y = (-5).dp)
@@ -295,16 +407,35 @@ private fun OverviewImportTab(
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
     val fullyActive = rootGranted && lsposedActive
-    val heroContainer = if (fullyActive || rootGranted) {
-        MiuixTheme.colorScheme.primaryContainer
-    } else {
-        MiuixTheme.colorScheme.surfaceContainerHigh
-    }
-    val heroContent = if (fullyActive || rootGranted) {
-        MiuixTheme.colorScheme.onPrimaryContainer
-    } else {
-        MiuixTheme.colorScheme.onSurface
-    }
+
+    val heroContainer by animateColorAsState(
+        targetValue = if (fullyActive || rootGranted) {
+            MiuixTheme.colorScheme.primaryContainer
+        } else {
+            MiuixTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(280),
+        label = "heroContainerColor"
+    )
+    val heroContent by animateColorAsState(
+        targetValue = if (fullyActive || rootGranted) {
+            MiuixTheme.colorScheme.onPrimaryContainer
+        } else {
+            MiuixTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(280),
+        label = "heroContentColor"
+    )
+    val watermarkScale by animateFloatAsState(
+        targetValue = if (fullyActive) 1.04f else if (rootGranted) 0.98f else 0.90f,
+        animationSpec = HyperMotion.SnappySpring,
+        label = "heroWatermarkScale"
+    )
+    val watermarkAlpha by animateFloatAsState(
+        targetValue = if (fullyActive) 0.22f else if (rootGranted) 0.16f else 0.10f,
+        animationSpec = HyperMotion.EffectSpring,
+        label = "heroWatermarkAlpha"
+    )
     val heroSubContent = heroContent.copy(alpha = 0.78f)
 
     LazyColumn(
@@ -319,9 +450,9 @@ private fun OverviewImportTab(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .springPressClickable(scaleDown = 0.98f, onClick = onRefreshEnv)
                     .clip(RoundedCornerShape(22.dp))
                     .background(heroContainer)
-                    .clickable(onClick = onRefreshEnv)
             ) {
                 Icon(
                     imageVector = LineArtIcons.CheckCircle,
@@ -331,7 +462,11 @@ private fun OverviewImportTab(
                         .align(Alignment.BottomEnd)
                         .size(116.dp)
                         .offset(x = 20.dp, y = 26.dp)
-                        .alpha(0.18f)
+                        .graphicsLayer {
+                            scaleX = watermarkScale
+                            scaleY = watermarkScale
+                            alpha = watermarkAlpha
+                        }
                 )
                 Column(
                     modifier = Modifier
@@ -363,14 +498,10 @@ private fun OverviewImportTab(
                         }
                     }
                     Text(
-                        text = buildString {
-                            append(
-                                when {
-                                    fullyActive -> lsposedFramework.ifBlank { "LSPosed 与 KernelSU 已就绪" }
-                                    rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选作用域以启用课表注入"
-                                    else -> "免 Root 支持 .ics 解析、小米日历导入与课前提醒"
-                                }
-                            )
+                        text = when {
+                            fullyActive -> lsposedFramework.ifBlank { "LSPosed 与 KernelSU 已就绪" }
+                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选作用域以启用课表注入"
+                            else -> "免 Root 支持 .ics 解析、小米日历导入与课前提醒"
                         },
                         style = MiuixTheme.textStyles.body2,
                         color = heroSubContent
@@ -436,43 +567,49 @@ private fun OverviewImportTab(
             }
         }
 
-        if (lastReport != null) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        item {
+            AnimatedVisibility(
+                visible = lastReport != null,
+                enter = fadeIn(tween(240)) + expandVertically(HyperMotion.SizeSpring),
+                exit = fadeOut(tween(180)) + shrinkVertically(HyperMotion.SizeSpring)
+            ) {
+                lastReport?.let { report ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(16.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = LineArtIcons.XiaoAiSparkle,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "最近导入：${lastReport.scheduleName}",
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "共 ${lastReport.courseCount} 门课程 · 已同步 ${reminderConfig.items.size} 节课次提醒",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = LineArtIcons.XiaoAiSparkle,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "最近导入：${report.scheduleName}",
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "共 ${report.courseCount} 门课程 · 已同步 ${reminderConfig.items.size} 节课次提醒",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
                         }
                     }
                 }
@@ -551,8 +688,8 @@ private fun QuickActionCircle(
 ) {
     Column(
         modifier = modifier
+            .springPressClickable(scaleDown = 0.93f, onClick = onClick)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -728,7 +865,9 @@ private fun ReminderTab(
             items(upcoming, key = { it.id }) { item ->
                 val zdt = Instant.ofEpochMilli(item.startEpochMillis).atZone(ZoneId.systemDefault())
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
                     insideMargin = PaddingValues(14.dp)
                 ) {
                     Row(
@@ -846,23 +985,42 @@ private fun SettingsTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(5, 10, 15, 30).forEach { mins ->
-                        if (prefs.leadMinutes == mins) {
-                            Button(
-                                onClick = { onUpdatePrefs(prefs.copy(leadMinutes = mins)) },
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = "${mins}分",
-                                    style = MiuixTheme.textStyles.button,
-                                    color = MiuixTheme.colorScheme.onPrimary
+                        val selected = prefs.leadMinutes == mins
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.surfaceContainerHigh
+                            },
+                            animationSpec = tween(200),
+                            label = "leadChipBg"
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MiuixTheme.colorScheme.onPrimary
+                            } else {
+                                MiuixTheme.colorScheme.onSurface
+                            },
+                            animationSpec = tween(200),
+                            label = "leadChipFg"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .springPressClickable(
+                                    scaleDown = 0.93f,
+                                    onClick = { onUpdatePrefs(prefs.copy(leadMinutes = mins)) }
                                 )
-                            }
-                        } else {
-                            TextButton(
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(chipBg)
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
                                 text = "${mins}分",
-                                onClick = { onUpdatePrefs(prefs.copy(leadMinutes = mins)) },
-                                modifier = Modifier.weight(1f)
+                                style = MiuixTheme.textStyles.button,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = chipFg
                             )
                         }
                     }
@@ -881,8 +1039,8 @@ private fun SettingsTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .springPressClickable(scaleDown = 0.97f, onClick = onGrantPermissionsRoot)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onGrantPermissionsRoot)
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
