@@ -116,8 +116,8 @@ object DeskClockAlarmSyncer {
         }
 
         val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
-        val morningOk = upsertAlarmSlot(EXTERNAL_ID_MORNING, plan.morning, existing[EXTERNAL_ID_MORNING])
-        val noonOk = upsertAlarmSlot(EXTERNAL_ID_NOON, plan.noon, existing[EXTERNAL_ID_NOON])
+        val (morningOk, morningErr) = upsertAlarmSlot(EXTERNAL_ID_MORNING, plan.morning, existing[EXTERNAL_ID_MORNING])
+        val (noonOk, noonErr) = upsertAlarmSlot(EXTERNAL_ID_NOON, plan.noon, existing[EXTERNAL_ID_NOON])
 
         // Notify Xiaomi DeskClock AlarmInitReceiver to recalculate system next alert
         RootShell.sendBroadcastAsRoot(ACTION_MIUI_ALARM_CHANGED, HyperOsEnvironment.PKG_DESKCLOCK)
@@ -134,6 +134,7 @@ object DeskClockAlarmSyncer {
         store.saveSmartAlarmConfig(savedConfig)
         ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
 
+        val combinedError = listOfNotNull(morningErr, noonErr).joinToString("；").takeIf { it.isNotBlank() }
         return SmartAlarmSyncResult(
             success = morningOk && noonOk,
             sourceLabel = source.sourceLabel,
@@ -141,7 +142,7 @@ object DeskClockAlarmSyncer {
             plan = plan,
             config = savedConfig,
             summaryMessage = summary,
-            errorMessage = if (morningOk && noonOk) null else "部分闹钟写入失败，请确认小米时钟正常且已授予 Root"
+            errorMessage = combinedError
         )
     }
 
@@ -164,17 +165,18 @@ object DeskClockAlarmSyncer {
         externalId: Int,
         slotPlan: PlannedSlotAlarm,
         existingRow: DeskClockAlarmRow?
-    ): Boolean {
+    ): Pair<Boolean, String?> {
         val enabledInt = if (slotPlan.shouldEnable) 1 else 0
         val hour = slotPlan.triggerTime?.hour ?: existingRow?.hour ?: if (slotPlan.slot == AlarmSlot.MORNING) 7 else 14
         val minutes = slotPlan.triggerTime?.minute ?: existingRow?.minutes ?: if (slotPlan.slot == AlarmSlot.MORNING) 20 else 5
         val alarmTime = if (slotPlan.shouldEnable) slotPlan.triggerEpochMillis else 0L
-        val safeMessage = sanitizeShellArg(slotPlan.label)
+        val escapedMessage = escapeContentBindValue(slotPlan.label.take(48))
+        val escapedAlert = escapeContentBindValue(DEFAULT_ALERT_URI)
 
         if (existingRow == null) {
             if (!slotPlan.shouldEnable) {
                 // Keep DeskClock alarm list clean when this slot doesn't need to be enabled yet
-                return true
+                return true to null
             }
             val cmd = buildString {
                 append("content insert --uri $ALARM_URI ")
@@ -184,14 +186,19 @@ object DeskClockAlarmSyncer {
                 append("--bind alarmtime:l:$alarmTime ")
                 append("--bind enabled:i:1 ")
                 append("--bind vibrate:i:1 ")
-                append("--bind message:s:'$safeMessage' ")
-                append("--bind alert:s:'$DEFAULT_ALERT_URI' ")
+                append("--bind 'message:s:$escapedMessage' ")
+                append("--bind 'alert:s:$escapedAlert' ")
                 append("--bind type:i:0 ")
                 append("--bind deleteAfterUse:i:0 ")
                 append("--bind skiptime:i:0 ")
                 append("--bind external_id:i:$externalId")
             }
-            return RootShell.exec(cmd).isSuccess
+            val res = RootShell.exec(cmd)
+            return if (res.isSuccess) {
+                true to null
+            } else {
+                false to "写入${if (slotPlan.slot == AlarmSlot.MORNING) "早课" else "午休"}闹钟失败：${res.outputText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().take(120)}"
+            }
         } else {
             val cmd = buildString {
                 append("content update --uri $ALARM_URI/${existingRow.id} ")
@@ -201,14 +208,19 @@ object DeskClockAlarmSyncer {
                 append("--bind alarmtime:l:$alarmTime ")
                 append("--bind enabled:i:$enabledInt ")
                 append("--bind vibrate:i:1 ")
-                append("--bind message:s:'$safeMessage' ")
-                append("--bind alert:s:'$DEFAULT_ALERT_URI' ")
+                append("--bind 'message:s:$escapedMessage' ")
+                append("--bind 'alert:s:$escapedAlert' ")
                 append("--bind type:i:0 ")
                 append("--bind deleteAfterUse:i:0 ")
                 append("--bind skiptime:i:0 ")
                 append("--bind external_id:i:$externalId")
             }
-            return RootShell.exec(cmd).isSuccess
+            val res = RootShell.exec(cmd)
+            return if (res.isSuccess) {
+                true to null
+            } else {
+                false to "更新${if (slotPlan.slot == AlarmSlot.MORNING) "早课" else "午休"}闹钟失败：${res.outputText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().take(120)}"
+            }
         }
     }
 
@@ -259,14 +271,15 @@ object DeskClockAlarmSyncer {
         return if (raw.equals("null", ignoreCase = true)) "" else raw
     }
 
-    private fun sanitizeShellArg(input: String): String {
+    internal fun escapeContentBindValue(input: String): String {
         return input
             .replace("'", "")
             .replace("\"", "")
             .replace("\n", " ")
             .replace("\r", " ")
             .trim()
-            .take(48)
+            .replace("\\", "\\\\")
+            .replace(":", "\\:")
     }
 
     private fun buildSummary(plan: SmartAlarmPlan): String {

@@ -133,7 +133,6 @@ fun HyperEnhancedRoot(
             prefs.calendarInjectIcsImport,
             prefs.calendarInjectPresets,
             prefs.calendarInjectExport,
-            prefs.calendarHideLegacyLocalImport,
             prefs.xiaoAiReviveAcademicImport,
             prefs.xiaoAiTakeoverCourseReminder
         ).count { it }
@@ -369,8 +368,7 @@ private fun HomeAppsTab(
     val calActive = listOf(
         prefs.calendarInjectIcsImport,
         prefs.calendarInjectPresets,
-        prefs.calendarInjectExport,
-        prefs.calendarHideLegacyLocalImport
+        prefs.calendarInjectExport
     ).count { it }
     val xiaoAiActive = listOf(
         prefs.xiaoAiReviveAcademicImport,
@@ -385,8 +383,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "18.0.1.36",
                 installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
                 installed = env?.calendarInstalled ?: true,
-                keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日 本地导入",
-                activeCountText = "$calActive/4 项已启用"
+                keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
+                activeCountText = "$calActive/3 项已启用"
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_XIAOAI,
@@ -738,14 +736,6 @@ private fun HostAppDetailScreen(
                                 checked = prefs.calendarInjectExport,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(calendarInjectExport = it))
-                                }
-                            )
-                            SwitchPreference(
-                                title = "隐藏宿主原「本地导入」入口",
-                                summary = "屏蔽「日程账号管理 → 导入账号」中需要所有文件权限的旧本地导入项",
-                                checked = prefs.calendarHideLegacyLocalImport,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(calendarHideLegacyLocalImport = it))
                                 }
                             )
                         }

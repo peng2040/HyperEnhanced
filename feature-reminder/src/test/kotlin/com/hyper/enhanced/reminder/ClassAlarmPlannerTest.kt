@@ -168,4 +168,16 @@ class ClassAlarmPlannerTest {
         assertEquals(12L, n.id)
         assertFalse(n.enabled)
     }
+
+    @Test
+    fun `escapes colons for Android content command bind syntax`() {
+        assertEquals(
+            "content\\://settings/system/alarm_alert",
+            DeskClockAlarmSyncer.escapeContentBindValue("content://settings/system/alarm_alert")
+        )
+        assertEquals(
+            "午休起床 · 离散数学\\:实验",
+            DeskClockAlarmSyncer.escapeContentBindValue("午休起床 · 离散数学:实验")
+        )
+    }
 }

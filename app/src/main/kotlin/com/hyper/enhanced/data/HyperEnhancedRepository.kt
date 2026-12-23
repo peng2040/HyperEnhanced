@@ -40,7 +40,6 @@ data class ModulePreferences(
     val calendarInjectIcsImport: Boolean = true,
     val calendarInjectPresets: Boolean = true,
     val calendarInjectExport: Boolean = true,
-    val calendarHideLegacyLocalImport: Boolean = true,
     val xiaoAiReviveAcademicImport: Boolean = true,
     val xiaoAiTakeoverCourseReminder: Boolean = true
 )
@@ -71,7 +70,6 @@ class HyperEnhancedRepository(private val context: Context) {
             calendarInjectIcsImport = prefs.getBoolean("cal_inject_ics_import", true),
             calendarInjectPresets = prefs.getBoolean("cal_inject_presets", true),
             calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
-            calendarHideLegacyLocalImport = prefs.getBoolean("cal_hide_legacy_local_import", true),
             xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true),
             xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true)
         )
@@ -87,7 +85,6 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("cal_inject_ics_import", updated.calendarInjectIcsImport)
             .putBoolean("cal_inject_presets", updated.calendarInjectPresets)
             .putBoolean("cal_inject_export", updated.calendarInjectExport)
-            .putBoolean("cal_hide_legacy_local_import", updated.calendarHideLegacyLocalImport)
             .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
             .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
             .apply()
@@ -101,7 +98,6 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("calendarInjectIcsImport", updated.calendarInjectIcsImport)
             .put("calendarInjectPresets", updated.calendarInjectPresets)
             .put("calendarInjectExport", updated.calendarInjectExport)
-            .put("calendarHideLegacyLocalImport", updated.calendarHideLegacyLocalImport)
             .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
             .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
             .toString()
