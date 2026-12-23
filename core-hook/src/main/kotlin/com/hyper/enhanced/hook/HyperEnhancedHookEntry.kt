@@ -78,11 +78,19 @@ class HyperEnhancedHookEntry : XposedModule() {
     // region Xiaomi DeskClock Settings Hooks
 
     private fun installDeskClockHooks(classLoader: ClassLoader) {
+        val config = loadHostConfig(PKG_DESKCLOCK)
+        if (!isEffectiveEnabled(config, "deskClockMasterEnabled", "deskClockInjectAlarmControl")) {
+            logInfo("DeskClock hooks disabled by config, skipping registration")
+            writeHookStatus(PKG_DESKCLOCK, ok = true)
+            return
+        }
         logInfo("Installing HyperEnhanced hooks in $PKG_DESKCLOCK")
         val targetActivities = listOf(
             DESKCLOCK_SETTINGS_ACTIVITY,
             DESKCLOCK_ALARM_SETTINGS_ACTIVITY
         )
+        var hookedCount = 0
+        var lastErr: String? = null
         for (actName in targetActivities) {
             runCatching {
                 val actClass = classLoader.loadClass(actName)
@@ -104,16 +112,23 @@ class HyperEnhancedHookEntry : XposedModule() {
                     }
                     result
                 }
+                hookedCount++
                 logInfo("Hooked $actName.onCreate")
             }.onFailure { t ->
+                lastErr = t.message ?: t.javaClass.simpleName
                 logError("Failed to hook $actName.onCreate: ${t.message}", t)
             }
         }
+        writeHookStatus(
+            PKG_DESKCLOCK,
+            ok = hookedCount > 0,
+            error = if (hookedCount == 0) lastErr ?: "No DeskClock hooks installed" else null
+        )
     }
 
     private fun injectIntoDeskClockSettingsActivity(classLoader: ClassLoader, activity: Activity) {
         val config = loadHostConfig(PKG_DESKCLOCK)
-        if (!config.optBoolean("deskClockInjectAlarmControl", true)) return
+        if (!isEffectiveEnabled(config, "deskClockMasterEnabled", "deskClockInjectAlarmControl")) return
         injectNativePreferenceCategory(
             classLoader = classLoader,
             activity = activity,
@@ -144,6 +159,15 @@ class HyperEnhancedHookEntry : XposedModule() {
     // region Xiaomi Calendar Settings Hooks
 
     private fun installCalendarHooks(classLoader: ClassLoader) {
+        val config = loadHostConfig(PKG_CALENDAR)
+        val anyEnabled = isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectIcsImport") ||
+            isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectPresets") ||
+            isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectExport")
+        if (!anyEnabled) {
+            logInfo("Calendar hooks disabled by config, skipping registration")
+            writeHookStatus(PKG_CALENDAR, ok = true)
+            return
+        }
         logInfo("Installing HyperEnhanced hooks in $PKG_CALENDAR")
         runCatching {
             val actClass = classLoader.loadClass(CALENDAR_SETTINGS_ACTIVITY)
@@ -165,17 +189,19 @@ class HyperEnhancedHookEntry : XposedModule() {
                 }
                 result
             }
+            writeHookStatus(PKG_CALENDAR, ok = true)
             logInfo("Hooked $CALENDAR_SETTINGS_ACTIVITY.onCreate")
         }.onFailure { t ->
+            writeHookStatus(PKG_CALENDAR, ok = false, error = t.message ?: t.javaClass.simpleName)
             logError("Failed to hook $CALENDAR_SETTINGS_ACTIVITY.onCreate: ${t.message}", t)
         }
     }
 
     private fun injectIntoCalendarSettingsActivity(classLoader: ClassLoader, activity: Activity) {
         val config = loadHostConfig(PKG_CALENDAR)
-        val injectImport = config.optBoolean("calendarInjectIcsImport", true)
-        val injectPresets = config.optBoolean("calendarInjectPresets", true)
-        val injectExport = config.optBoolean("calendarInjectExport", true)
+        val injectImport = isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectIcsImport")
+        val injectPresets = isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectPresets")
+        val injectExport = isEffectiveEnabled(config, "calendarMasterEnabled", "calendarInjectExport")
         val items = buildList {
             if (injectImport) {
                 add(
@@ -540,10 +566,21 @@ class HyperEnhancedHookEntry : XposedModule() {
     // region XiaoAi Course Schedule Hooks
 
     private fun installXiaoAiHooks(classLoader: ClassLoader) {
-        logInfo("Installing HyperEnhanced hooks in $PKG_XIAOAI")
-        installCourseBeanHooks(classLoader)
-        installXiaoAiWebViewHooks()
-        installXiaoAiResumeReloadHook()
+        val config = loadHostConfig(PKG_XIAOAI)
+        val reviveAcademic = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")
+        val takeoverReminder = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiTakeoverCourseReminder")
+        if (!reviveAcademic && !takeoverReminder) {
+            logInfo("XiaoAi hooks disabled by config, skipping registration")
+            writeHookStatus(PKG_XIAOAI, ok = true)
+            return
+        }
+        logInfo("Installing HyperEnhanced hooks in $PKG_XIAOAI (reviveAcademic=$reviveAcademic, takeoverReminder=$takeoverReminder)")
+        if (reviveAcademic) {
+            installCourseBeanHooks(classLoader)
+            installXiaoAiResumeReloadHook()
+        }
+        val (webViewOk, webViewErr) = installXiaoAiWebViewHooks()
+        writeHookStatus(PKG_XIAOAI, ok = webViewOk, error = webViewErr)
     }
 
     private fun installXiaoAiResumeReloadHook() {
@@ -553,6 +590,9 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val res = chain.proceed()
                 val act = chain.thisObject as? Activity
                 if (act != null && act.javaClass.name.contains("AiWebActivity")) {
+                    if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) {
+                        return@intercept res
+                    }
                     val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
                     val wvRef = lastXiaoAiWebView
                     val actRef = WeakReference(act)
@@ -584,11 +624,17 @@ class HyperEnhancedHookEntry : XposedModule() {
             val getCodeMethod = beanClass.getDeclaredMethod("getCode")
 
             hook(getCodeMethod).intercept { chain ->
+                if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) {
+                    return@intercept chain.proceed()
+                }
                 val injected = loadInjectedBean(classLoader, beanClass)
                 if (injected != null) 0 else chain.proceed()
             }
 
             hook(getDataMethod).intercept { chain ->
+                if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) {
+                    return@intercept chain.proceed()
+                }
                 val injected = loadInjectedBean(classLoader, beanClass)
                 if (injected != null) {
                     val dataField = runCatching {
@@ -606,9 +652,9 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
-    private fun installXiaoAiWebViewHooks() {
+    private fun installXiaoAiWebViewHooks(): Pair<Boolean, String?> {
         hookWebViewClientClass(WebViewClient::class.java)
-        runCatching {
+        return runCatching {
             val setClientMethod = WebView::class.java.getDeclaredMethod(
                 "setWebViewClient",
                 WebViewClient::class.java
@@ -625,8 +671,10 @@ class HyperEnhancedHookEntry : XposedModule() {
                 chain.proceed()
             }
             logInfo("Hooked WebView.setWebViewClient successfully")
-        }.onFailure { t ->
+            true to null
+        }.getOrElse { t ->
             logError("Failed to hook WebView.setWebViewClient: ${t.message}", t)
+            false to (t.message ?: t.javaClass.simpleName)
         }
     }
 
@@ -730,8 +778,9 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun scheduleAcademicImportPatch(webView: WebView) {
         val config = loadHostConfig(PKG_XIAOAI)
-        val reviveAcademic = config.optBoolean("xiaoAiReviveAcademicImport", true)
-        val takeoverReminder = config.optBoolean("xiaoAiTakeoverCourseReminder", true)
+        val reviveAcademic = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")
+        val takeoverReminder = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiTakeoverCourseReminder")
+        if (!reviveAcademic && !takeoverReminder) return
         val script = buildXiaoAiSettingsPatchJs(
             reviveAcademic = reviveAcademic,
             takeoverReminder = takeoverReminder
@@ -741,9 +790,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             val wv = wvRef.get() ?: return@postDelayed
             if (!wv.isAttachedToWindow) return@postDelayed
             runCatching {
-                if (reviveAcademic || takeoverReminder) {
-                    ensureXiaoAiJsBridge(wv)
-                }
+                ensureXiaoAiJsBridge(wv)
                 wv.evaluateJavascript(script, null)
             }
         }, 300L)
@@ -783,6 +830,7 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun maybeTriggerCloudImport(request: WebResourceRequest) {
         if (request.method.equals("OPTIONS", ignoreCase = true)) return
+        if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) return
         val uri = request.url ?: return
         val path = uri.path.orEmpty()
         if (!path.contains("/course-multi-auth/") && !path.contains("/course-multi/")) return
@@ -1386,6 +1434,26 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
+    private fun isEffectiveEnabled(config: JSONObject, masterKey: String, subKey: String): Boolean {
+        return config.optBoolean("globalEnabled", true) &&
+            config.optBoolean(masterKey, true) &&
+            config.optBoolean(subKey, true)
+    }
+
+    private fun writeHookStatus(packageName: String, ok: Boolean, error: String? = null) {
+        runCatching {
+            val file = File("/data/data/$packageName/files/$HOOK_STATUS_FILENAME")
+            file.parentFile?.mkdirs()
+            val payload = if (error.isNullOrBlank()) {
+                """{"ok":$ok,"ts":${System.currentTimeMillis()}}"""
+            } else {
+                val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
+                """{"ok":$ok,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
+            }
+            file.writeText(payload, Charsets.UTF_8)
+        }
+    }
+
     private fun loadHostConfig(packageName: String): JSONObject {
         val file = File("/data/data/$packageName/files/$HOOK_CONFIG_FILENAME")
         if (!file.exists() || !file.canRead()) return JSONObject()
@@ -1405,6 +1473,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val BRIDGE_MODE_XIAOAI_IMPORT = "xiaoai_import"
         private const val BRIDGE_MODE_CLASS_ALARM_CONTROL = "class_alarm_control"
         private const val HOOK_CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
+        private const val HOOK_STATUS_FILENAME = "hyper_enhanced_hook_status.json"
         private const val CALENDAR_SETTINGS_ACTIVITY =
             "com.android.calendar.settings.CalendarActionbarSettingsActivity"
         private const val DESKCLOCK_SETTINGS_ACTIVITY =

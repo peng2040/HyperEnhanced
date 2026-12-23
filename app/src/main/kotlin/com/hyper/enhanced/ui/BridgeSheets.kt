@@ -385,7 +385,7 @@ fun CalendarPresetsBottomSheet(
         }
 
         // Existing managed collections
-        SmallTitle(text = "已导入合订集（${collections.size}）")
+        SmallTitle(text = "已导入合订集 · ${collections.size}")
         HyperCeilerCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
@@ -540,15 +540,15 @@ fun CalendarPresetsBottomSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SheetTextField(
-                    label = "订阅地址（https:// 或 webcal://）",
+                    label = "订阅地址",
                     value = subUrl,
-                    placeholder = "https://example.com/calendar.ics",
+                    placeholder = "https:// 或 webcal:// 开头的 .ics 地址",
                     onValueChange = { subUrl = it }
                 )
                 SheetTextField(
-                    label = "合订集名称（可选）",
+                    label = "合订集名称",
                     value = subName,
-                    placeholder = "留空则自动读取日历名称",
+                    placeholder = "可选，留空则自动读取日历名称",
                     onValueChange = { subName = it }
                 )
                 TextButton(

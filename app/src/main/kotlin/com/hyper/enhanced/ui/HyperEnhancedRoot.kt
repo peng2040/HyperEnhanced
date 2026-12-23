@@ -111,6 +111,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -183,6 +184,12 @@ data class FeedbackBannerMessage(
     val id: Long = System.nanoTime()
 )
 
+private enum class HookBadgeState {
+    ACTIVE,
+    DISABLED,
+    FAILED
+}
+
 private data class HostAppEntry(
     val packageName: String,
     val displayName: String,
@@ -191,7 +198,8 @@ private data class HostAppEntry(
     val installedVersion: String,
     val installed: Boolean,
     val keywords: String,
-    val activeCountText: String,
+    val badgeText: String,
+    val badgeState: HookBadgeState,
     val customSymbol: VariableSymbol? = null
 )
 
@@ -250,18 +258,32 @@ fun HyperEnhancedRoot(
     }
 
     val enabledFeatureCount = remember(prefs) {
-        listOf(
-            prefs.calendarInjectIcsImport,
-            prefs.calendarInjectPresets,
-            prefs.calendarInjectExport,
-            prefs.xiaoAiReviveAcademicImport,
-            prefs.xiaoAiTakeoverCourseReminder,
-            prefs.deskClockInjectAlarmControl,
-            prefs.passkeySystemServer,
-            prefs.passkeySettings,
-            prefs.passkeySecurityCenter,
-            prefs.passkeyScanner
-        ).count { it }
+        if (!prefs.globalEnabled) 0
+        else {
+            val cal = if (prefs.calendarMasterEnabled) {
+                listOf(
+                    prefs.calendarInjectIcsImport,
+                    prefs.calendarInjectPresets,
+                    prefs.calendarInjectExport
+                ).count { it }
+            } else 0
+            val xiaoAi = if (prefs.xiaoAiMasterEnabled) {
+                listOf(
+                    prefs.xiaoAiReviveAcademicImport,
+                    prefs.xiaoAiTakeoverCourseReminder
+                ).count { it }
+            } else 0
+            val clock = if (prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
+            val passkey = if (prefs.passkeyMasterEnabled) {
+                listOf(
+                    prefs.passkeySystemServer,
+                    prefs.passkeySettings,
+                    prefs.passkeySecurityCenter,
+                    prefs.passkeyScanner
+                ).count { it }
+            } else 0
+            cal + xiaoAi + clock + passkey
+        }
     }
 
     HyperAppTheme(prefs = prefs) {
@@ -340,6 +362,10 @@ fun HyperEnhancedRoot(
                                             onRefreshEnv = {
                                                 haptics.tap()
                                                 onRefreshEnv()
+                                            },
+                                            onToggleGlobalEnabled = { enabled ->
+                                                haptics.tick()
+                                                onUpdatePrefs(prefs.copy(globalEnabled = enabled))
                                             },
                                             onOpenHostApp = { pkg ->
                                                 showThemeSettings = false
@@ -475,6 +501,7 @@ private fun HomeAppsTab(
     onSearchQueryChange: (String) -> Unit,
     bottomNavPadding: androidx.compose.ui.unit.Dp,
     onRefreshEnv: () -> Unit,
+    onToggleGlobalEnabled: (Boolean) -> Unit,
     onOpenHostApp: (String) -> Unit,
     onRestartRegularScopes: () -> Unit,
     onRestartSystemUi: () -> Unit,
@@ -494,10 +521,11 @@ private fun HomeAppsTab(
         )
     }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val globalEnabled = prefs.globalEnabled
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
-    val fullyActive = rootGranted && lsposedActive
-    val partialActive = !fullyActive && (rootGranted || lsposedActive)
+    val fullyActive = globalEnabled && rootGranted && lsposedActive
+    val partialActive = globalEnabled && !fullyActive && (rootGranted || lsposedActive)
 
     // LSPosed-inspired restrained Hero palette (deep emerald dark / soft sage light)
     val heroContainer by animateColorAsState(
@@ -580,67 +608,108 @@ private fun HomeAppsTab(
             fullyActive -> 0.86f
             partialActive && isDark -> 0.86f
             partialActive -> 0.82f
+            !globalEnabled -> 0.14f
             else -> 0.25f
         },
         animationSpec = HyperMotion.EffectSpring,
         label = "heroWatermarkAlpha"
     )
 
-    val calActive = listOf(
-        prefs.calendarInjectIcsImport,
-        prefs.calendarInjectPresets,
-        prefs.calendarInjectExport
-    ).count { it }
-    val xiaoAiActive = listOf(
-        prefs.xiaoAiReviveAcademicImport,
-        prefs.xiaoAiTakeoverCourseReminder
-    ).count { it }
-    val clockActive = if (prefs.deskClockInjectAlarmControl) 1 else 0
-    val passkeyActive = listOf(
-        prefs.passkeySystemServer,
-        prefs.passkeySettings,
-        prefs.passkeySecurityCenter,
-        prefs.passkeyScanner
-    ).count { it }
+    val calActive = if (globalEnabled && prefs.calendarMasterEnabled) {
+        listOf(
+            prefs.calendarInjectIcsImport,
+            prefs.calendarInjectPresets,
+            prefs.calendarInjectExport
+        ).count { it }
+    } else 0
+    val xiaoAiActive = if (globalEnabled && prefs.xiaoAiMasterEnabled) {
+        listOf(
+            prefs.xiaoAiReviveAcademicImport,
+            prefs.xiaoAiTakeoverCourseReminder
+        ).count { it }
+    } else 0
+    val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
+    val passkeyEnabledScopes = remember(prefs) {
+        if (!prefs.globalEnabled || !prefs.passkeyMasterEnabled) emptyList()
+        else buildList {
+            if (prefs.passkeySystemServer) add(HyperOsEnvironment.PKG_SYSTEM)
+            if (prefs.passkeySettings) add(HyperOsEnvironment.PKG_SETTINGS)
+            if (prefs.passkeySecurityCenter) add(HyperOsEnvironment.PKG_SECURITY_CENTER)
+            if (prefs.passkeyScanner) add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
+        }
+    }
+    val passkeyActive = passkeyEnabledScopes.size
 
-    val allApps = remember(env, calActive, xiaoAiActive, clockActive, passkeyActive) {
+    fun resolveBadgeState(
+        activeCount: Int,
+        installed: Boolean,
+        enabledScopePackages: List<String>
+    ): HookBadgeState {
+        if (activeCount == 0) return HookBadgeState.DISABLED
+        if (!installed) return HookBadgeState.FAILED
+        val probed = env ?: return HookBadgeState.ACTIVE
+        if (!probed.lsposedActive) return HookBadgeState.FAILED
+        if (probed.lsposedScopes.isNotEmpty()) {
+            val missingScope = enabledScopePackages.any { pkg ->
+                if (pkg == HyperOsEnvironment.PKG_SYSTEM) {
+                    "system" !in probed.lsposedScopes && "android" !in probed.lsposedScopes
+                } else {
+                    pkg !in probed.lsposedScopes
+                }
+            }
+            if (missingScope) return HookBadgeState.FAILED
+        }
+        if (enabledScopePackages.any { pkg -> probed.scopeHookHealth[pkg] == false }) {
+            return HookBadgeState.FAILED
+        }
+        return HookBadgeState.ACTIVE
+    }
+
+    val allApps = remember(env, calActive, xiaoAiActive, clockActive, passkeyActive, passkeyEnabledScopes) {
+        val calInstalled = env?.calendarInstalled ?: true
+        val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
+        val clockInstalled = env?.deskClockInstalled ?: true
         listOf(
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_CALENDAR,
                 displayName = "日历",
                 verifiedVersion = "18.0.1.36",
                 installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
-                installed = env?.calendarInstalled ?: true,
+                installed = calInstalled,
                 keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
-                activeCountText = "$calActive/3 项已启用"
+                badgeText = "$calActive/3",
+                badgeState = resolveBadgeState(calActive, calInstalled, listOf(HyperOsEnvironment.PKG_CALENDAR))
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_XIAOAI,
                 displayName = "超级小爱",
                 verifiedVersion = "HyperOS 4",
                 installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
-                installed = env?.xiaoAiInstalled ?: true,
+                installed = xiaoAiInstalled,
                 keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时",
-                activeCountText = "$xiaoAiActive/2 项已启用"
+                badgeText = "$xiaoAiActive/2",
+                badgeState = resolveBadgeState(xiaoAiActive, xiaoAiInstalled, listOf(HyperOsEnvironment.PKG_XIAOAI))
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_DESKCLOCK,
                 displayName = "时钟",
                 verifiedVersion = "18.28.0",
                 installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
-                installed = env?.deskClockInstalled ?: true,
+                installed = clockInstalled,
                 keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
-                activeCountText = "$clockActive/1 项已启用"
+                badgeText = "$clockActive/1",
+                badgeState = resolveBadgeState(clockActive, clockInstalled, listOf(HyperOsEnvironment.PKG_DESKCLOCK))
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.KEY_PASSKEY_GROUP,
-                displayName = "通行密钥增强（HyperPasskey）",
+                displayName = "通行密钥增强",
                 subtitle = "system · 设置 · 手机管家 · 扫一扫",
                 verifiedVersion = "HyperOS 4 / Android 17",
                 installedVersion = "4 个作用域",
                 installed = true,
-                keywords = "通行密钥 passkey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
-                activeCountText = "$passkeyActive/4 项已启用",
+                keywords = "通行密钥 passkey hyperpasskey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
+                badgeText = "$passkeyActive/4",
+                badgeState = resolveBadgeState(passkeyActive, true, passkeyEnabledScopes),
                 customSymbol = MiuixIcons.Symbol.Key
             )
         )
@@ -742,17 +811,28 @@ private fun HomeAppsTab(
                         Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
                             .find(lsposedFramework)?.groupValues?.getOrNull(1) ?: "102"
                     }
-                    Text(
-                        text = when {
-                            fullyActive -> "已激活"
-                            partialActive -> "部分激活"
-                            env == null -> "检测中"
-                            else -> "未激活"
-                        },
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = heroTitleColor
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                !globalEnabled -> "已停用"
+                                fullyActive -> "已激活"
+                                partialActive -> "部分激活"
+                                env == null -> "检测中"
+                                else -> "未激活"
+                            },
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = heroTitleColor
+                        )
+                        Switch(
+                            checked = globalEnabled,
+                            onCheckedChange = onToggleGlobalEnabled
+                        )
+                    }
                     Text(
                         text = when {
                             env == null -> "ROOT · 检测中"
@@ -898,7 +978,6 @@ private fun HostAppRow(
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-    val neutralBadgeFg = if (isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF47505E)
     val iconBitmap = if (entry.customSymbol == null) rememberAppIconBitmap(entry.packageName) else null
     Row(
         modifier = Modifier
@@ -938,24 +1017,13 @@ private fun HostAppRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = entry.displayName,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                StatusBadge(
-                    text = entry.activeCountText,
-                    containerColor = neutralBadgeBg,
-                    contentColor = neutralBadgeFg
-                )
-            }
+            Text(
+                text = entry.displayName,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = entry.subtitle,
                 style = MiuixTheme.textStyles.footnote1,
@@ -964,6 +1032,30 @@ private fun HostAppRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        val (badgeBg, badgeFg) = when (entry.badgeState) {
+            HookBadgeState.ACTIVE -> if (isDark) {
+                Color(0xFF1D3D27) to Color(0xFF4ADE80)
+            } else {
+                Color(0xFFE6F4EA) to Color(0xFF1E7E34)
+            }
+            HookBadgeState.DISABLED -> if (isDark) {
+                Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
+            } else {
+                Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+            }
+            HookBadgeState.FAILED -> if (isDark) {
+                Color(0xFF3F1D21) to Color(0xFFFF8A90)
+            } else {
+                Color(0xFFFDECEE) to Color(0xFFC62828)
+            }
+        }
+        StatusBadge(
+            text = entry.badgeText,
+            containerColor = badgeBg,
+            contentColor = badgeFg,
+            modifier = Modifier.widthIn(min = 42.dp)
+        )
 
         Symbol(
             symbol = MiuixIcons.Symbol.ChevronForward,
@@ -1045,6 +1137,7 @@ private fun HostAppDetailScreen(
         topBar = {
             TopAppBar(
                 title = title,
+                subtitle = "已适配 $verifiedVersion · 已安装 $installedVersion",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -1104,6 +1197,23 @@ private fun HostAppDetailScreen(
         ) {
             when (packageName) {
                 HyperOsEnvironment.PKG_CALENDAR -> {
+                    val calEnabled = prefs.globalEnabled && prefs.calendarMasterEnabled
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "启用日历增强",
+                                summary = if (!prefs.globalEnabled) {
+                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
+                                } else {
+                                    "关闭后将完全停用此应用的全部 Hook"
+                                },
+                                checked = prefs.calendarMasterEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(calendarMasterEnabled = it))
+                                }
+                            )
+                        }
+                    }
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -1111,6 +1221,7 @@ private fun HostAppDetailScreen(
                                 title = "注入「.ics 文件导入」",
                                 summary = "在小米日历设置页使用原生 Picker 选择 .ics 文件并导入为独立合订集",
                                 checked = prefs.calendarInjectIcsImport,
+                                enabled = calEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(calendarInjectIcsImport = it))
                                 }
@@ -1119,6 +1230,7 @@ private fun HostAppDetailScreen(
                                 title = "注入「预设与合订集管理」",
                                 summary = "课程表、历史上的今天、法定节假日、农历与在线订阅导入及一键整组删除",
                                 checked = prefs.calendarInjectPresets,
+                                enabled = calEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(calendarInjectPresets = it))
                                 }
@@ -1127,6 +1239,7 @@ private fun HostAppDetailScreen(
                                 title = "注入「导出日历为 .ics」",
                                 summary = "将任意本地日历或合订集导出为标准 RFC 5545 .ics 文件",
                                 checked = prefs.calendarInjectExport,
+                                enabled = calEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(calendarInjectExport = it))
                                 }
@@ -1140,6 +1253,7 @@ private fun HostAppDetailScreen(
                                 title = "同名合订集覆盖更新",
                                 summary = "关闭后将保留旧日程并以追加模式写入",
                                 checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
+                                enabled = calEnabled,
                                 onCheckedChange = { checked ->
                                     onUpdatePrefs(
                                         prefs.copy(
@@ -1166,6 +1280,23 @@ private fun HostAppDetailScreen(
                     }
                 }
                 HyperOsEnvironment.PKG_XIAOAI -> {
+                    val xiaoAiEnabled = prefs.globalEnabled && prefs.xiaoAiMasterEnabled
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "启用超级小爱增强",
+                                summary = if (!prefs.globalEnabled) {
+                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
+                                } else {
+                                    "关闭后将完全停用此应用的全部 Hook"
+                                },
+                                checked = prefs.xiaoAiMasterEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(xiaoAiMasterEnabled = it))
+                                }
+                            )
+                        }
+                    }
                     item { SmallTitle(text = "小爱课程表增强") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -1173,6 +1304,7 @@ private fun HostAppDetailScreen(
                                 title = "「教务网站导入」原地复活",
                                 summary = "接管小爱课程表设置页已下线的教务导入按钮，直接唤起 .ics 课表导入弹窗",
                                 checked = prefs.xiaoAiReviveAcademicImport,
+                                enabled = xiaoAiEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(xiaoAiReviveAcademicImport = it))
                                 }
@@ -1181,6 +1313,7 @@ private fun HostAppDetailScreen(
                                 title = "接管「课程提醒」入口",
                                 summary = "点击小爱课程表「课程提醒」时弹出智能早课/午休起床闹钟控制面板",
                                 checked = prefs.xiaoAiTakeoverCourseReminder,
+                                enabled = xiaoAiEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(xiaoAiTakeoverCourseReminder = it))
                                 }
@@ -1202,6 +1335,23 @@ private fun HostAppDetailScreen(
                     }
                 }
                 HyperOsEnvironment.KEY_PASSKEY_GROUP -> {
+                    val passkeyEnabled = prefs.globalEnabled && prefs.passkeyMasterEnabled
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "启用通行密钥增强",
+                                summary = if (!prefs.globalEnabled) {
+                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
+                                } else {
+                                    "关闭后将完全停用此应用的全部 Hook"
+                                },
+                                checked = prefs.passkeyMasterEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeyMasterEnabled = it))
+                                }
+                            )
+                        }
+                    }
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item {
                             HyperCeilerCard(
@@ -1224,13 +1374,14 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "作用域功能开关（移植自 HyperPasskey · GPL-3.0）") }
+                    item { SmallTitle(text = "作用域功能开关") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
                             SwitchPreference(
                                 title = "系统框架（system）",
                                 summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
                                 checked = prefs.passkeySystemServer,
+                                enabled = passkeyEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(passkeySystemServer = it))
                                 }
@@ -1239,6 +1390,7 @@ private fun HostAppDetailScreen(
                                 title = "系统设置（com.android.settings）",
                                 summary = "恢复通行密钥/自动填充设置项，并修复 Android 17 第三方管理器开关失灵",
                                 checked = prefs.passkeySettings,
+                                enabled = passkeyEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(passkeySettings = it))
                                 }
@@ -1247,6 +1399,7 @@ private fun HostAppDetailScreen(
                                 title = "手机管家（com.miui.securitycenter）",
                                 summary = "拦截开机或后台静默重置自动填充与凭据管理服务",
                                 checked = prefs.passkeySecurityCenter,
+                                enabled = passkeyEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(passkeySecurityCenter = it))
                                 }
@@ -1255,56 +1408,11 @@ private fun HostAppDetailScreen(
                                 title = "扫一扫（com.xiaomi.scanner）",
                                 summary = "阻止小米扫一扫劫持 FIDO / Passkey 二维码",
                                 checked = prefs.passkeyScanner,
+                                enabled = passkeyEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(passkeyScanner = it))
                                 }
                             )
-                        }
-                    }
-                    item { SmallTitle(text = "作用域生效与安全重启") }
-                    item {
-                        val isDarkDetail = MiuixTheme.colorScheme.background.luminance() < 0.5f
-                        val detailBadgeBg = if (isDarkDetail) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-                        val detailBadgeFg = if (isDarkDetail) Color.White.copy(alpha = 0.78f) else Color(0xFF47505E)
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            Column {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "系统框架（system）",
-                                            style = MiuixTheme.textStyles.headline2,
-                                            color = MiuixTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "禁止单应用强停，变更后请使用主页冷重启",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
-                                    StatusBadge(
-                                        text = "需冷重启",
-                                        containerColor = detailBadgeBg,
-                                        contentColor = detailBadgeFg
-                                    )
-                                }
-                                listOf(
-                                    Triple(HyperOsEnvironment.PKG_SETTINGS, "系统设置", env?.settingsVersion.orEmpty()),
-                                    Triple(HyperOsEnvironment.PKG_SECURITY_CENTER, "手机管家", env?.securityCenterVersion.orEmpty()),
-                                    Triple(HyperOsEnvironment.PKG_XIAOMI_SCANNER, "扫一扫", env?.scannerVersion.orEmpty())
-                                ).forEach { (pkg, label, ver) ->
-                                    ArrowPreference(
-                                        title = "重启$label",
-                                        summary = if (ver.isNotBlank()) "$pkg · $ver" else pkg,
-                                        onClick = { restartTarget = listOf(pkg) to label }
-                                    )
-                                }
-                            }
                         }
                     }
                     item { SmallTitle(text = "说明") }
@@ -1322,6 +1430,23 @@ private fun HostAppDetailScreen(
                     }
                 }
                 else -> {
+                    val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "启用时钟增强",
+                                summary = if (!prefs.globalEnabled) {
+                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
+                                } else {
+                                    "关闭后将完全停用此应用的全部 Hook"
+                                },
+                                checked = prefs.deskClockMasterEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(deskClockMasterEnabled = it))
+                                }
+                            )
+                        }
+                    }
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -1329,6 +1454,7 @@ private fun HostAppDetailScreen(
                                 title = "注入「课表闹钟与上课倒计时」总控",
                                 summary = "在小米时钟设置页注入防呆入口，随时查看或关闭早课/午休闹钟与实时上课倒计时",
                                 checked = prefs.deskClockInjectAlarmControl,
+                                enabled = clockEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(deskClockInjectAlarmControl = it))
                                 }
@@ -1349,18 +1475,6 @@ private fun HostAppDetailScreen(
                         }
                     }
                 }
-            }
-
-            item {
-                Text(
-                    text = "已适配 $verifiedVersion · 已安装 $installedVersion",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 4.dp)
-                )
             }
         }
 
@@ -1876,20 +1990,23 @@ private fun DraggableFloatingNavBar(
 private fun StatusBadge(
     text: String,
     containerColor: Color,
-    contentColor: Color
+    contentColor: Color,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .clip(CircleShape)
             .background(containerColor)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = contentColor
+            color = contentColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
     }
 }

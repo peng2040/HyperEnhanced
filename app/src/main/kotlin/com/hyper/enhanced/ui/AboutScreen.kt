@@ -79,8 +79,8 @@ private val INTEGRATED_MODULES = listOf(
         url = "https://github.com/Howard20181/HyperPasskey"
     ),
     AboutCreditItem(
-        title = "HyperCeiler (BgEffect & About)",
-        summary = "ReChronoRain | AGPL-3.0",
+        title = "HyperCeiler",
+        summary = "ReChronoRain | BgEffect & About · AGPL-3.0",
         url = "https://github.com/ReChronoRain/HyperCeiler"
     )
 )

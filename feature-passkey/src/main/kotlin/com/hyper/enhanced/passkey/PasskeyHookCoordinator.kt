@@ -65,28 +65,42 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         val cfg = readConfig(PasskeyConstants.SYSTEM_CONFIG_PATH)
         if (!cfg.enableSystemServer) {
             module.log(Log.INFO, PasskeyConstants.TAG, "system_server passkey hook disabled by config")
+            writeStatus(PasskeyConstants.SYSTEM_STATUS_PATH, ok = true)
             return
         }
-        hookSystemServer(param.classLoader)
+        val (hookedCount, lastErr) = hookSystemServer(param.classLoader)
+        writeStatus(
+            path = PasskeyConstants.SYSTEM_STATUS_PATH,
+            ok = hookedCount > 0,
+            error = if (hookedCount == 0) lastErr ?: "No system_server passkey hooks installed" else null
+        )
     }
 
-    private fun hookSystemServer(classLoader: ClassLoader) {
+    private fun hookSystemServer(classLoader: ClassLoader): Pair<Int, String?> {
+        var hooked = 0
+        var lastErr: String? = null
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 try {
                     hookIntentFactory(classLoader)
+                    hooked++
                 } catch (e: Exception) {
+                    lastErr = e.message ?: e.javaClass.simpleName
                     module.log(Log.ERROR, PasskeyConstants.TAG, "hook IntentFactory failed", e)
                 }
             }
             try {
                 hookRequestSession(classLoader)
+                hooked++
             } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook RequestSession failed", e)
             }
         } catch (tr: Throwable) {
+            lastErr = tr.message ?: tr.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "Error hooking system service", tr)
         }
+        return hooked to lastErr
     }
 
     fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -106,94 +120,152 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
 
         when (packageName) {
             PasskeyConstants.PKG_SETTINGS -> {
+                val statusPath = PasskeyConstants.statusPathForPackage(packageName)
                 if (!cfg.enableSettings) {
                     module.log(Log.INFO, PasskeyConstants.TAG, "Settings passkey hook disabled by config")
+                    writeStatus(statusPath, ok = true)
                     return
                 }
-                if (!ensureDexKitLoaded()) return
+                if (!ensureDexKitLoaded()) {
+                    writeStatus(statusPath, ok = false, error = "Failed to load libdexkit.so")
+                    return
+                }
                 val appTag = resolveAppTag(packageName)
                 val cacheFile = dexKitCacheFile(dataDir)
-                DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
-                DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                    hookSettings(classLoader, bridge)
+                val result = runCatching {
+                    DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
+                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                        hookSettings(classLoader, bridge)
+                    }
+                }
+                result.onSuccess { (hooked, lastErr) ->
+                    writeStatus(
+                        path = statusPath,
+                        ok = hooked > 0,
+                        error = if (hooked == 0) lastErr ?: "No settings passkey hooks installed" else null
+                    )
+                }.onFailure { tr ->
+                    module.log(Log.ERROR, PasskeyConstants.TAG, "hookSettings failed", tr)
+                    writeStatus(statusPath, ok = false, error = tr.message ?: tr.javaClass.simpleName)
                 }
             }
 
             PasskeyConstants.PKG_SECURITY_CENTER -> {
+                val statusPath = if (dataDir.isNotBlank()) {
+                    "$dataDir/files/hyper_enhanced_hook_status.json"
+                } else {
+                    PasskeyConstants.SECURITY_CENTER_DE_STATUS_PATH
+                }
                 if (!cfg.enableSecurityCenter) {
                     module.log(Log.INFO, PasskeyConstants.TAG, "SecurityCenter passkey hook disabled by config")
+                    writeStatus(statusPath, ok = true)
                     return
                 }
-                if (!ensureDexKitLoaded()) return
+                if (!ensureDexKitLoaded()) {
+                    writeStatus(statusPath, ok = false, error = "Failed to load libdexkit.so")
+                    return
+                }
                 val appTag = resolveAppTag(packageName)
                 val cacheFile = dexKitCacheFile(dataDir)
-                DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
-                DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                    hookSecurityCenter(classLoader, bridge)
+                val result = runCatching {
+                    DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
+                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                        hookSecurityCenter(classLoader, bridge)
+                    }
+                }
+                result.onSuccess { (hooked, lastErr) ->
+                    writeStatus(
+                        path = statusPath,
+                        ok = hooked > 0,
+                        error = if (hooked == 0) lastErr ?: "No securitycenter passkey hooks installed" else null
+                    )
+                }.onFailure { tr ->
+                    module.log(Log.ERROR, PasskeyConstants.TAG, "hookSecurityCenter failed", tr)
+                    writeStatus(statusPath, ok = false, error = tr.message ?: tr.javaClass.simpleName)
                 }
             }
 
             PasskeyConstants.PKG_XIAOMI_SCANNER -> {
+                val statusPath = PasskeyConstants.statusPathForPackage(packageName)
                 if (!cfg.enableScanner) {
                     module.log(Log.INFO, PasskeyConstants.TAG, "Scanner passkey hook disabled by config")
+                    writeStatus(statusPath, ok = true)
                     return
                 }
                 try {
-                    hookMiFiDoBean(classLoader)
+                    val ok = hookMiFiDoBean(classLoader)
+                    writeStatus(statusPath, ok = ok, error = if (!ok) "MiFiDoBean.getAppPackageName missing" else null)
                 } catch (e: ClassNotFoundException) {
                     module.log(Log.ERROR, PasskeyConstants.TAG, "hook MiFiDoBean failed", e)
+                    writeStatus(statusPath, ok = false, error = e.message ?: e.javaClass.simpleName)
                 }
             }
         }
     }
 
-    private fun hookSettings(classLoader: ClassLoader, bridge: DexKitCacheBridge.RecyclableBridge) {
+    private fun hookSettings(classLoader: ClassLoader, bridge: DexKitCacheBridge.RecyclableBridge): Pair<Int, String?> {
+        var hooked = 0
+        var lastErr: String? = null
         var fIsInternationalBuild: Field? = null
         try {
             val buildClass = classLoader.loadClass("miui.os.Build")
             fIsInternationalBuild = buildClass.getDeclaredField("IS_INTERNATIONAL_BUILD")
         } catch (e: Exception) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "find IS_INTERNATIONAL_BUILD failed", e)
         }
         val intlHooker = IsInternationalBuildHooker(fIsInternationalBuild, unsafe)
         try {
             hookDefaultCombinedPicker(classLoader, intlHooker)
+            hooked++
         } catch (e: Exception) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultCombinedPicker failed", e)
         }
         try {
             hookDefaultCombinedPreferenceController(classLoader, intlHooker)
+            hooked++
         } catch (e: Exception) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultCombinedPreferenceController failed", e)
         }
         try {
             hookOnCombiPreferenceClickListener(classLoader, bridge, intlHooker)
+            hooked++
         } catch (e: Exception) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook OnCombiPreferenceClickListener failed", e)
         }
         if (Build.VERSION.SDK_INT >= 37) {
             try {
                 hookCredentialManagerPreferenceController(classLoader, bridge)
+                hooked++
             } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook CredentialManagerPreferenceController failed", e)
             }
         }
         if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             try {
                 hookDefaultAppPreferenceController(classLoader, intlHooker)
+                hooked++
             } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultAppPreferenceController failed", e)
             }
         }
+        return hooked to lastErr
     }
 
-    private fun hookMiFiDoBean(classLoader: ClassLoader) {
+    private fun hookMiFiDoBean(classLoader: ClassLoader): Boolean {
         val beanClass = classLoader.loadClass("com.xiaomi.scanner.module.code.utils.bean.MiFiDoBean")
-        try {
+        return try {
             val method = beanClass.getDeclaredMethod("getAppPackageName")
             hookE(method).intercept { "" }
+            true
         } catch (e: NoSuchMethodException) {
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook MiFiDoBean failed", e)
+            false
         }
     }
 
@@ -495,7 +567,12 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         }
     }
 
-    private fun hookSecurityCenter(classLoader: ClassLoader, bridge: DexKitCacheBridge.RecyclableBridge) {
+    private fun hookSecurityCenter(
+        classLoader: ClassLoader,
+        bridge: DexKitCacheBridge.RecyclableBridge
+    ): Pair<Int, String?> {
+        var hooked = 0
+        var lastErr: String? = null
         val classDataList = ArrayList<ClassData>()
         bridge.withBridge { rawBridge ->
             rawBridge.getClassData("Lcom/miui/securitycenter/Application;")?.let { classDataList.add(it) }
@@ -533,9 +610,12 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                     )
             )
             hookE(mConfigAutofill.getMethodInstance(classLoader)).intercept { null }
+            hooked++
         } catch (e: NoSuchMethodException) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.WARN, PasskeyConstants.TAG, "hook configForAutofillService", e)
         } catch (e: NoResultException) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.WARN, PasskeyConstants.TAG, "dexkit search err (autofill)", e)
         }
 
@@ -571,10 +651,28 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                     )
             )
             hookE(mSetDefaultCred.getMethodInstance(classLoader)).intercept { null }
+            hooked++
         } catch (e: NoSuchMethodException) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook setDefaultConfigForAutofillAndCredentialManager", e)
         } catch (e: NoResultException) {
+            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "dexkit search err (credential)", e)
+        }
+        return hooked to lastErr
+    }
+
+    private fun writeStatus(path: String, ok: Boolean, error: String? = null) {
+        runCatching {
+            val file = File(path)
+            file.parentFile?.mkdirs()
+            val payload = if (error.isNullOrBlank()) {
+                """{"ok":$ok,"ts":${System.currentTimeMillis()}}"""
+            } else {
+                val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
+                """{"ok":$ok,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
+            }
+            file.writeText(payload, Charsets.UTF_8)
         }
     }
 

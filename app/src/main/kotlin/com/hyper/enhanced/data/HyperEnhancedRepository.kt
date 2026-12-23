@@ -41,6 +41,11 @@ enum class AppThemeMode {
 }
 
 data class ModulePreferences(
+    val globalEnabled: Boolean = true,
+    val calendarMasterEnabled: Boolean = true,
+    val xiaoAiMasterEnabled: Boolean = true,
+    val deskClockMasterEnabled: Boolean = true,
+    val passkeyMasterEnabled: Boolean = true,
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
     val enableModuleReminder: Boolean = true,
@@ -83,6 +88,11 @@ class HyperEnhancedRepository(private val context: Context) {
         val themeMode = runCatching { AppThemeMode.valueOf(themeModeName.orEmpty()) }
             .getOrDefault(AppThemeMode.SYSTEM)
         return ModulePreferences(
+            globalEnabled = prefs.getBoolean("global_enabled", true),
+            calendarMasterEnabled = prefs.getBoolean("cal_master_enabled", true),
+            xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
+            deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
+            passkeyMasterEnabled = prefs.getBoolean("passkey_master_enabled", true),
             importToCalendar = prefs.getBoolean("import_calendar", true),
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
             enableModuleReminder = prefs.getBoolean("enable_reminder", true),
@@ -108,6 +118,11 @@ class HyperEnhancedRepository(private val context: Context) {
 
     fun savePreferences(updated: ModulePreferences) {
         prefs.edit()
+            .putBoolean("global_enabled", updated.globalEnabled)
+            .putBoolean("cal_master_enabled", updated.calendarMasterEnabled)
+            .putBoolean("xiaoai_master_enabled", updated.xiaoAiMasterEnabled)
+            .putBoolean("deskclock_master_enabled", updated.deskClockMasterEnabled)
+            .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
             .putBoolean("import_calendar", updated.importToCalendar)
             .putBoolean("import_xiaoai", updated.importToXiaoAi)
             .putBoolean("enable_reminder", updated.enableModuleReminder)
@@ -145,7 +160,12 @@ class HyperEnhancedRepository(private val context: Context) {
     }
 
     fun hasHookConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
-        return old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
+        return old.globalEnabled != new.globalEnabled ||
+            old.calendarMasterEnabled != new.calendarMasterEnabled ||
+            old.xiaoAiMasterEnabled != new.xiaoAiMasterEnabled ||
+            old.deskClockMasterEnabled != new.deskClockMasterEnabled ||
+            old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
+            old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
             old.calendarInjectPresets != new.calendarInjectPresets ||
             old.calendarInjectExport != new.calendarInjectExport ||
             old.xiaoAiReviveAcademicImport != new.xiaoAiReviveAcademicImport ||
@@ -159,17 +179,26 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
         if (!RootShell.isRootGranted()) return@withLock false
+        val calOk = updated.globalEnabled && updated.calendarMasterEnabled
+        val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
+        val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
+        val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
         val json = JSONObject()
-            .put("calendarInjectIcsImport", updated.calendarInjectIcsImport)
-            .put("calendarInjectPresets", updated.calendarInjectPresets)
-            .put("calendarInjectExport", updated.calendarInjectExport)
-            .put("xiaoAiReviveAcademicImport", updated.xiaoAiReviveAcademicImport)
-            .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
-            .put("deskClockInjectAlarmControl", updated.deskClockInjectAlarmControl)
-            .put(PasskeyConstants.KEY_SYSTEM_SERVER, updated.passkeySystemServer)
-            .put(PasskeyConstants.KEY_SETTINGS, updated.passkeySettings)
-            .put(PasskeyConstants.KEY_SECURITY_CENTER, updated.passkeySecurityCenter)
-            .put(PasskeyConstants.KEY_SCANNER, updated.passkeyScanner)
+            .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
+            .put("calendarMasterEnabled", updated.calendarMasterEnabled)
+            .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
+            .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
+            .put(PasskeyConstants.KEY_PASSKEY_MASTER, updated.passkeyMasterEnabled)
+            .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
+            .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
+            .put("calendarInjectExport", calOk && updated.calendarInjectExport)
+            .put("xiaoAiReviveAcademicImport", xiaoAiOk && updated.xiaoAiReviveAcademicImport)
+            .put("xiaoAiTakeoverCourseReminder", xiaoAiOk && updated.xiaoAiTakeoverCourseReminder)
+            .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
+            .put(PasskeyConstants.KEY_SYSTEM_SERVER, passkeyOk && updated.passkeySystemServer)
+            .put(PasskeyConstants.KEY_SETTINGS, passkeyOk && updated.passkeySettings)
+            .put(PasskeyConstants.KEY_SECURITY_CENTER, passkeyOk && updated.passkeySecurityCenter)
+            .put(PasskeyConstants.KEY_SCANNER, passkeyOk && updated.passkeyScanner)
             .toString()
         val pm = context.packageManager
         val installedTargets = listOf(
@@ -268,8 +297,11 @@ class HyperEnhancedRepository(private val context: Context) {
         return DeskClockAlarmSyncer.disableAllManagedAlarms(context)
     }
 
-    suspend fun probeEnvironment(lsposedActive: Boolean): EnvironmentStatus {
-        return HyperOsEnvironment.probe(context, lsposedActive)
+    suspend fun probeEnvironment(
+        lsposedActive: Boolean,
+        lsposedScopes: Set<String> = emptySet()
+    ): EnvironmentStatus {
+        return HyperOsEnvironment.probe(context, lsposedActive, lsposedScopes)
     }
 
     suspend fun grantAllPermissionsViaRoot(): Boolean {

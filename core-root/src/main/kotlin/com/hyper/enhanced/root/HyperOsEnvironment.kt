@@ -20,7 +20,9 @@ data class EnvironmentStatus(
     val securityCenterVersion: String = "",
     val scannerVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
-    val standaloneHyperPasskeyVersion: String = ""
+    val standaloneHyperPasskeyVersion: String = "",
+    val lsposedScopes: Set<String> = emptySet(),
+    val scopeHookHealth: Map<String, Boolean> = emptyMap()
 )
 
 object HyperOsEnvironment {
@@ -35,7 +37,11 @@ object HyperOsEnvironment {
     const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
 
-    suspend fun probe(context: Context, lsposedActive: Boolean): EnvironmentStatus {
+    suspend fun probe(
+        context: Context,
+        lsposedActive: Boolean,
+        lsposedScopes: Set<String> = emptySet()
+    ): EnvironmentStatus {
         val rootGranted = RootShell.isRootGranted()
         val hyperOs = readSystemProp("ro.mi.os.version.name")
             ?: if (rootGranted) {
@@ -44,6 +50,7 @@ object HyperOsEnvironment {
                 null
             }
             ?: "HyperOS"
+        val hookHealth = if (rootGranted) readScopeHookHealth() else emptyMap()
         val pm = context.packageManager
         val xiaoAiVer = getVersionLabel(pm, PKG_XIAOAI)
         val calVer = getVersionLabel(pm, PKG_CALENDAR)
@@ -68,8 +75,46 @@ object HyperOsEnvironment {
             securityCenterVersion = securityVer,
             scannerVersion = scannerVer,
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
-            standaloneHyperPasskeyVersion = standalonePasskeyVer
+            standaloneHyperPasskeyVersion = standalonePasskeyVer,
+            lsposedScopes = lsposedScopes,
+            scopeHookHealth = hookHealth
         )
+    }
+
+    private suspend fun readScopeHookHealth(): Map<String, Boolean> {
+        val script = listOf(
+            "read_status() {",
+            "  key=\"\$1\"",
+            "  p=\"\$2\"",
+            "  if [ -r \"\$p\" ]; then",
+            "    printf '%s=%s\\n' \"\$key\" \"\$(cat \"\$p\" 2>/dev/null | tr -d '\\r\\n')\"",
+            "  fi",
+            "}",
+            "read_status \"system\" \"/data/system/hyper_enhanced/hook_status.json\"",
+            "read_status \"com.android.calendar\" \"/data/data/com.android.calendar/files/hyper_enhanced_hook_status.json\"",
+            "read_status \"com.miui.voiceassist\" \"/data/data/com.miui.voiceassist/files/hyper_enhanced_hook_status.json\"",
+            "read_status \"com.android.deskclock\" \"/data/data/com.android.deskclock/files/hyper_enhanced_hook_status.json\"",
+            "read_status \"com.android.settings\" \"/data/data/com.android.settings/files/hyper_enhanced_hook_status.json\"",
+            "if [ -r \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\" ]; then",
+            "  read_status \"com.miui.securitycenter\" \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
+            "else",
+            "  read_status \"com.miui.securitycenter\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
+            "fi",
+            "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\""
+        ).joinToString("\n")
+        val res = RootShell.exec(script)
+        if (!res.isSuccess && res.stdout.isEmpty()) return emptyMap()
+        val okRegex = Regex(""""ok"\s*:\s*(true|false)""")
+        val out = LinkedHashMap<String, Boolean>()
+        for (line in res.stdout) {
+            val eqIdx = line.indexOf('=')
+            if (eqIdx <= 0) continue
+            val key = line.substring(0, eqIdx).trim()
+            val payload = line.substring(eqIdx + 1).trim()
+            val m = okRegex.find(payload) ?: continue
+            out[key] = m.groupValues[1].toBooleanStrict()
+        }
+        return out
     }
 
     private fun readSystemProp(key: String): String? {

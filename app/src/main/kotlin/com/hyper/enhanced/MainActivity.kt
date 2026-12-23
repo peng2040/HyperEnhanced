@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val lsposedActive by HyperEnhancedApp.lsposedActive.collectAsStateWithLifecycle()
             val lsposedFramework by HyperEnhancedApp.lsposedFramework.collectAsStateWithLifecycle()
+            val lsposedScopes by HyperEnhancedApp.lsposedScopes.collectAsStateWithLifecycle()
 
             var env by remember { mutableStateOf<EnvironmentStatus?>(null) }
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
@@ -88,8 +89,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(lsposedActive) {
-                env = repo.probeEnvironment(lsposedActive)
+            LaunchedEffect(lsposedActive, lsposedScopes) {
+                env = repo.probeEnvironment(lsposedActive, HyperEnhancedApp.refreshLsposedScopes())
                 repo.syncHookConfigToHosts(latestPrefs)
             }
 
@@ -101,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 onDismissFeedback = { feedback = null },
                 onRefreshEnv = {
                     scope.launch {
-                        val probed = repo.probeEnvironment(lsposedActive)
+                        val probed = repo.probeEnvironment(lsposedActive, HyperEnhancedApp.refreshLsposedScopes())
                         env = probed
                         val synced = repo.syncHookConfigToHosts(latestPrefs)
                         val summary = when {
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             requestMissingStandardPermissions()
                         }
-                        env = repo.probeEnvironment(lsposedActive)
+                        env = repo.probeEnvironment(lsposedActive, HyperEnhancedApp.refreshLsposedScopes())
                     }
                 },
                 onUpdatePrefs = { updated ->

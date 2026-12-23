@@ -17,9 +17,14 @@ object PasskeyConstants {
     const val PKG_UPSTREAM_STANDALONE = "io.github.howard20181.hyperpasskey"
 
     const val SYSTEM_CONFIG_PATH = "/data/system/hyper_enhanced/hook_config.json"
+    const val SYSTEM_STATUS_PATH = "/data/system/hyper_enhanced/hook_status.json"
     const val SECURITY_CENTER_DE_CONFIG_PATH =
         "/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_config.json"
+    const val SECURITY_CENTER_DE_STATUS_PATH =
+        "/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json"
 
+    const val KEY_GLOBAL_ENABLED = "globalEnabled"
+    const val KEY_PASSKEY_MASTER = "passkeyMasterEnabled"
     const val KEY_SYSTEM_SERVER = "passkeySystemServer"
     const val KEY_SETTINGS = "passkeySettings"
     const val KEY_SECURITY_CENTER = "passkeySecurityCenter"
@@ -27,6 +32,9 @@ object PasskeyConstants {
 
     fun configPathForPackage(packageName: String): String =
         "/data/data/$packageName/files/hyper_enhanced_hook_config.json"
+
+    fun statusPathForPackage(packageName: String): String =
+        "/data/data/$packageName/files/hyper_enhanced_hook_status.json"
 }
 
 data class PasskeyHookConfig(
@@ -46,11 +54,14 @@ data class PasskeyHookConfig(
             for (match in BOOL_FIELD_REGEX.findAll(trimmed)) {
                 values[match.groupValues[1]] = match.groupValues[2].toBooleanStrict()
             }
+            val globalOk = values[PasskeyConstants.KEY_GLOBAL_ENABLED] ?: true
+            val masterOk = values[PasskeyConstants.KEY_PASSKEY_MASTER] ?: true
+            val groupOk = globalOk && masterOk
             return PasskeyHookConfig(
-                enableSystemServer = values[PasskeyConstants.KEY_SYSTEM_SERVER] ?: true,
-                enableSettings = values[PasskeyConstants.KEY_SETTINGS] ?: true,
-                enableSecurityCenter = values[PasskeyConstants.KEY_SECURITY_CENTER] ?: true,
-                enableScanner = values[PasskeyConstants.KEY_SCANNER] ?: true
+                enableSystemServer = groupOk && (values[PasskeyConstants.KEY_SYSTEM_SERVER] ?: true),
+                enableSettings = groupOk && (values[PasskeyConstants.KEY_SETTINGS] ?: true),
+                enableSecurityCenter = groupOk && (values[PasskeyConstants.KEY_SECURITY_CENTER] ?: true),
+                enableScanner = groupOk && (values[PasskeyConstants.KEY_SCANNER] ?: true)
             )
         }
     }
