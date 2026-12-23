@@ -13,12 +13,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,10 +46,16 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,9 +121,22 @@ private val OPEN_SOURCE_REFERENCES = listOf(
         url = "https://developer.android.com/jetpack/compose"
     ),
     AboutCreditItem(
+        title = "Cormorant Garamond",
+        summary = "Catharsis Fonts | SIL OFL-1.1",
+        url = "https://github.com/CatharsisFonts/Cormorant"
+    ),
+    AboutCreditItem(
         title = "iCloud 中国节假日日历源",
         summary = "Apple Inc. | Public ICS Feed",
         url = "https://calendars.icloud.com/holidays/cn_zh.ics"
+    )
+)
+
+private val EnhancedItalicFont = FontFamily(
+    Font(
+        resId = R.font.cormorant_garamond_italic,
+        weight = FontWeight.SemiBold,
+        style = FontStyle.Italic
     )
 )
 
@@ -142,22 +161,24 @@ fun AboutScreen(
 
     var showLicenseDialog by remember { mutableStateOf(false) }
 
+    // HyperCeiler metallic neutral title gradient (no loud blue-purple-pink clash)
     val titleGradient = remember(isDark) {
         if (isDark) {
-            listOf(Color(0xFF7FA8FF), Color(0xFF9C8CFF), Color(0xFFD596F2))
+            listOf(Color(0xFFF2F4F8), Color(0xFFB8C0CE))
         } else {
-            listOf(Color(0xFF2858C8), Color(0xFF5D46C8), Color(0xFFA044B8))
+            listOf(Color(0xFF2B2F36), Color(0xFF5A606B))
         }
     }
-    val heroSubtitleColor = if (isDark) Color(0xFFB7C0DA) else Color(0xFF475470)
+    // Matches HyperCeiler app_version_text_color (#99FFFFFF / #99000000)
+    val heroSubtitleColor = if (isDark) Color(0x99FFFFFF) else Color(0x99000000)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(baseBg)
     ) {
-        // Dynamic 55% aurora hero matching HyperOS "My Device" & SuperLyric proportions
-        val heroAreaHeight = (maxHeight * 0.55f).coerceIn(420.dp, 560.dp)
+        // Golden proportion matching HyperCeiler app_logo_area_height (389dp)
+        val heroAreaHeight = (maxHeight * 0.44f).coerceIn(360.dp, 420.dp)
         val actionBarPaddingPx = with(density) { heroAreaHeight.toPx() }.coerceAtLeast(1f)
         val logoPaddingPx = actionBarPaddingPx * 0.48f
         val logoFadeRangePx = with(density) { 84.dp.toPx() }.coerceAtLeast(1f)
@@ -225,12 +246,30 @@ fun AboutScreen(
                     }
                     Spacer(modifier = Modifier.height(18.dp))
                     Text(
-                        text = "HyperEnhanced",
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = 31.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.3).sp
+                                )
+                            ) {
+                                append("Hyper")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontFamily = EnhancedItalicFont,
+                                    fontSize = 35.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontStyle = FontStyle.Italic,
+                                    letterSpacing = 0.2.sp
+                                )
+                            ) {
+                                append("Enhanced")
+                            }
+                        },
                         style = TextStyle(
-                            brush = Brush.linearGradient(colors = titleGradient),
-                            fontSize = 33.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.2.sp
+                            brush = Brush.verticalGradient(colors = titleGradient)
                         )
                     )
                 }
@@ -305,7 +344,10 @@ fun AboutScreen(
                 color = sectionLabelColor,
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)
             )
-            AboutGlassContainer(isDark = isDark) {
+            HyperCeilerCard(
+                style = HyperCardSurfaceStyle.Frosted,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            ) {
                 AboutPreferenceRow(
                     isDark = isDark,
                     title = "开源协议",
@@ -405,6 +447,7 @@ fun AboutScreen(
                     text = "• HyperPasskey（:feature-passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
                         "• HyperCeiler（BgEffect 动态着色器、关于页结构与滚动联动曲线）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
+                        "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
                         "• MIUIX、libxposed、libsu、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -422,39 +465,15 @@ fun AboutScreen(
 }
 
 @Composable
-private fun AboutGlassContainer(
-    isDark: Boolean,
-    content: @Composable () -> Unit
-) {
-    // Matches HyperOS "My Device" / HyperCeiler translucent card material (#24FFFFFF dark / frosted white light)
-    val shape = RoundedCornerShape(18.dp)
-    val fill = if (isDark) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
-    val borderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.28f))
-        }
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(fill, shape)
-            .border(width = 0.6.dp, brush = borderBrush, shape = shape)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun AboutGlassCard(
     isDark: Boolean,
     items: List<AboutCreditItem>,
     onClick: (AboutCreditItem) -> Unit
 ) {
-    AboutGlassContainer(isDark = isDark) {
+    HyperCeilerCard(
+        style = HyperCardSurfaceStyle.Frosted,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items.forEach { item ->
                 AboutPreferenceRow(

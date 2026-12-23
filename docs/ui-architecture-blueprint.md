@@ -6,10 +6,10 @@
 
 ## 1. 顶部 Health / 激活状态区（LSPosed 风格）
 
-- 始终保留 **「Hero 大圆勾水印激活卡」**：
-  - 使用柔和莫奈主色容器 `MiuixTheme.colorScheme.primaryContainer`（未授权/未激活时切换为柔和 `surfaceContainerHigh`），圆角 `22.dp`。
-  - 左侧展示状态大标题（`已激活` / `工作中` / `基础模式`）、紧凑胶囊徽章（`KSU`、`LSPosed`、`API 102`）及关键摘要。
-  - 右侧叠加超大号半透明线条圆勾水印（`LineArtIcons.CheckCircle`），随状态平滑缩放与透明度过渡。
+- 始终保留 **「Hero 大圆勾水印激活卡」**（致敬 LSPosed 鼻祖配色）：
+  - **已激活**：深色 `#1B3824` 深墨绿底 + `#346B45 → #142B1B` 细描边 + 鲜明翠绿大圆勾 `#30C45A`；浅色 `#E6F4EA` 淡青绿底 + `#28A745` 圆勾。
+  - **部分激活**：克制深琥珀 / 淡暖金过渡态；**未激活**：退回纯中性 `HyperCeilerCard`。
+  - 圆角 `20.dp`，左侧展示状态大标题（`已激活` / `部分激活` / `未激活`）、`ROOT` 与 `LSPosed` 关键状态行。
 
 ---
 
@@ -46,8 +46,8 @@
 
 ## 4. 全局视觉与交互基线（始终保持）
 
-1. **主题配色**：MIUIX `ColorSchemeMode.MonetSystem` 莫奈动态取色，随系统壁纸自动协调深浅色。
-2. **底部导航**：`FloatingNavigationBar` 悬浮胶囊底栏，圆润选中胶囊 + 极简线条图标 + 短文字标签（可按需展示角标）。
+1. **主题配色**：MIUIX `ColorSchemeMode.System` 原生中性深浅色（禁用莫奈动态染色），仅以经典澎湃蓝（`primary`）作为克制功能强调色，全应用卡片统一采用 `HyperCeilerCard`（参考 HyperCeiler `#1FFFFFFF` 深色玻璃 / `#99FFFFFF` 极光磨砂白 / `#FFFFFFFF` 净白卡片与 `16.dp` 圆角高光描边）。
+2. **底部导航**：基于 `miuix-blur-android`（`layerBackdrop` + `drawBackdrop(textureBlurEffect)`）的实时硬件毛玻璃悬浮胶囊底栏，搭配银白高光描边、磨砂滑块指示胶囊与经典澎湃蓝选中高亮。
 3. **图标风格**：App 启动图标与内页通用操作图标统一采用等宽圆头**线条画（Line-Art）**矢量风格；列表里的目标系统 App 使用本机真实应用图标。
 4. **触感与动效**：统一通过 `HyperMotion` / `HyperHaptics` 提供 5 种语义触感振动（`tap` / `tick` / `confirm` / `reject` / `toggle`）与可中断物理弹簧动画。
 5. **全面屏防黑底大额头**：严格遵循全局规范 `android-edge-to-edge.md`——日夜双套公开 `NoActionBar` 主题、`windowLayoutInDisplayCutoutMode=always`、`AndroidManifest.xml` 显式绑定主题、每个 `ComponentActivity` 显式透明 `SystemBarStyle` 并关闭对比度保护遮罩。
