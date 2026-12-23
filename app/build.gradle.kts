@@ -16,6 +16,19 @@ android {
         versionName = "0.1.0"
     }
 
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // Sign with debug key when no custom release keystore is provided so APK is directly installable
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
     }
@@ -84,8 +97,19 @@ val copyDebugApkToApks = tasks.register<Copy>("copyDebugApkToApks") {
     rename { "HyperEnhanced-debug.apk" }
 }
 
+val copyReleaseApkToApks = tasks.register<Copy>("copyReleaseApkToApks") {
+    from(layout.buildDirectory.dir("outputs/apk/release")) {
+        include("*.apk")
+    }
+    into(apksOutputDir)
+    rename { "HyperEnhanced-release.apk" }
+}
+
 tasks.configureEach {
     if (name == "assembleDebug") {
         finalizedBy(copyDebugApkToApks)
+    }
+    if (name == "assembleRelease") {
+        finalizedBy(copyReleaseApkToApks)
     }
 }
