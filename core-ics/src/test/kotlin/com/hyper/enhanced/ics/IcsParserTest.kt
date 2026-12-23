@@ -153,13 +153,15 @@ class IcsParserTest {
 
         val schedule = CourseScheduleMapper.parseToSchedule(ics)
         val slots = schedule.sectionSlots
-        assertEquals(14, slots.size)
+        assertEquals(15, slots.size)
         assertEquals("08:00" to "08:40", slots[0].startTime to slots[0].endTime)
         assertEquals("08:45" to "09:25", slots[1].startTime to slots[1].endTime)
         assertEquals("14:30" to "15:10", slots[7].startTime to slots[7].endTime)
         assertEquals("15:15" to "15:55", slots[8].startTime to slots[8].endTime)
+        assertEquals("17:55" to "18:35", slots[11].startTime to slots[11].endTime)
         assertEquals("19:30" to "20:10", slots[12].startTime to slots[12].endTime)
         assertEquals("20:15" to "20:55", slots[13].startTime to slots[13].endTime)
+        assertEquals("21:00" to "21:40", slots[14].startTime to slots[14].endTime)
 
         fun toMin(hhmm: String): Int {
             val (h, m) = hhmm.split(":").map { it.toInt() }

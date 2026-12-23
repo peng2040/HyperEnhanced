@@ -180,57 +180,142 @@ class HyperEnhancedHookEntry : XposedModule() {
             return
         }
         val tableName = dataObj.optString("name", "导入课程表").ifBlank { "导入课程表" }
+        val targetExistingTable = root.optBoolean("targetExistingTable", false)
         val coursesArray = dataObj.optJSONArray("courses") ?: JSONArray()
         val settingObj = dataObj.optJSONObject("setting") ?: JSONObject()
 
-        // Step 0: Query existing tables to discover current active ctId for table_switch
+        // Step 0: Query existing tables to discover active ctId and check if target table already exists
         val step0 = executeGetRequest(
             urlString = "$prefix/tables?sourceName=$SOURCE_NAME",
             authHeader = authHeader,
             cookieHeader = cookieHeader,
             origin = "$scheme://$host"
         )
-        report.appendLine("step0 GET /tables code=${step0.first} body=${step0.second.take(300)}")
+        report.appendLine("step0 GET /tables code=${step0.first} body=${step0.second.take(400)}")
         val existingNames = mutableSetOf<String>()
+        val existingByName = mutableMapOf<String, Long>()
         val oldCurrentCtId = runCatching {
             val tablesArr = JSONObject(step0.second).optJSONArray("data") ?: return@runCatching null
             var activeId: Long? = null
             for (i in 0 until tablesArr.length()) {
                 val tbl = tablesArr.optJSONObject(i) ?: continue
-                tbl.optString("name").takeIf { it.isNotBlank() }?.let { existingNames += it }
-                if (activeId == null && tbl.optInt("current", 0) == 1) {
-                    activeId = tbl.optLong("id", -1L).takeIf { it > 0L }
+                val tName = tbl.optString("name")
+                val tId = tbl.optLong("id", -1L)
+                if (tName.isNotBlank()) {
+                    existingNames += tName
+                    if (tId > 0L) existingByName[tName] = tId
+                }
+                if (activeId == null && tbl.optInt("current", 0) == 1 && tId > 0L) {
+                    activeId = tId
                 }
             }
             activeId
         }.getOrNull()
-        val uniqueTableName = generateUniqueTableName(tableName, existingNames)
-        report.appendLine("oldCurrentCtId=$oldCurrentCtId uniqueTableName=$uniqueTableName existingCount=${existingNames.size}")
 
-        // Step 1: Create a new independent table (unique name avoids code=116 repeat request)
-        val createBody = JSONObject()
-            .put("name", uniqueTableName)
-            .put("current", 0)
-            .put("sourceName", SOURCE_NAME)
-        val step1 = executeJsonRequest(
-            urlString = "$prefix/table",
-            method = "POST",
-            bodyJson = createBody.toString(),
-            authHeader = authHeader,
-            cookieHeader = cookieHeader,
-            origin = "$scheme://$host"
-        )
-        report.appendLine("step1 POST /table code=${step1.first} body=${step1.second.take(300)}")
-        val step1Json = runCatching { JSONObject(step1.second) }.getOrNull()
-        val newCtId = step1Json?.optLong("data", -1L) ?: -1L
-        val step1Ok = step1.first == 200 && step1Json?.optInt("code", -1) == 0 && newCtId > 0L
+        var targetCtId: Long = -1L
+        var resolvedTableName = tableName
+        val matchedExistingId = existingByName[tableName]
 
-        if (!step1Ok) {
-            writeResultLog(report.toString())
-            return
+        // Reuse matching existing table if explicitly requested OR if it currently has 0 courses
+        if (matchedExistingId != null && matchedExistingId > 0L) {
+            val probeExisting = executeGetRequest(
+                urlString = "$prefix/table?ctId=$matchedExistingId&sourceName=$SOURCE_NAME",
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            val existingCourses = runCatching {
+                JSONObject(probeExisting.second).optJSONObject("data")?.optJSONArray("courses")
+            }.getOrNull()
+            val existingCourseCount = existingCourses?.length() ?: 0
+            report.appendLine("matchedExisting ctId=$matchedExistingId existingCourses=$existingCourseCount targetExisting=$targetExistingTable")
+            if (targetExistingTable || existingCourseCount == 0) {
+                targetCtId = matchedExistingId
+                if (existingCourseCount > 0 && existingCourses != null) {
+                    var deleted = 0
+                    for (i in 0 until existingCourses.length()) {
+                        val cid = existingCourses.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() } ?: continue
+                        val delBody = JSONObject()
+                            .put("ctId", targetCtId)
+                            .put("id", cid)
+                            .put("sourceName", SOURCE_NAME)
+                        val delRes = executeJsonRequest(
+                            urlString = "$prefix/courseInfo",
+                            method = "DELETE",
+                            bodyJson = delBody.toString(),
+                            authHeader = authHeader,
+                            cookieHeader = cookieHeader,
+                            origin = "$scheme://$host"
+                        )
+                        if (delRes.first == 200) deleted++
+                    }
+                    report.appendLine("cleared stale courses in existing table: deleted=$deleted/$existingCourseCount")
+                }
+            }
         }
 
-        // Step 2: Batch upload courses into the newly created table
+        if (targetCtId <= 0L) {
+            resolvedTableName = generateUniqueTableName(tableName, existingNames)
+            report.appendLine("oldCurrentCtId=$oldCurrentCtId uniqueTableName=$resolvedTableName existingCount=${existingNames.size}")
+
+            // Step 1: Create a new independent table (unique name avoids code=116 repeat request)
+            val createBody = JSONObject()
+                .put("name", resolvedTableName)
+                .put("current", 0)
+                .put("sourceName", SOURCE_NAME)
+            val step1 = executeJsonRequest(
+                urlString = "$prefix/table",
+                method = "POST",
+                bodyJson = createBody.toString(),
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            report.appendLine("step1 POST /table code=${step1.first} body=${step1.second.take(300)}")
+            val step1Json = runCatching { JSONObject(step1.second) }.getOrNull()
+            val newCtId = step1Json?.optLong("data", -1L) ?: -1L
+            val step1Ok = step1.first == 200 && step1Json?.optInt("code", -1) == 0 && newCtId > 0L
+
+            if (!step1Ok) {
+                writeResultLog(report.toString())
+                return
+            }
+            targetCtId = newCtId
+        }
+
+        // Step 2: Switch to target table FIRST (matches official umi.js import order before courseInfos/PUT table!)
+        if (oldCurrentCtId != null && oldCurrentCtId > 0L && oldCurrentCtId != targetCtId) {
+            val switchBody = JSONObject()
+                .put("toCtId", targetCtId)
+                .put("fromCtId", oldCurrentCtId)
+                .put("sourceName", SOURCE_NAME)
+            val step2Switch = executeJsonRequest(
+                urlString = "$prefix/table_switch",
+                method = "POST",
+                bodyJson = switchBody.toString(),
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            report.appendLine("step2 POST /table_switch code=${step2Switch.first} body=${step2Switch.second.take(300)}")
+        } else if (oldCurrentCtId == null) {
+            val currentBody = JSONObject()
+                .put("ctId", targetCtId)
+                .put("sourceName", SOURCE_NAME)
+            val step2Current = executeJsonRequest(
+                urlString = "$prefix/table_current",
+                method = "POST",
+                bodyJson = currentBody.toString(),
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            report.appendLine("step2 POST /table_current code=${step2Current.first} body=${step2Current.second.take(300)}")
+        } else {
+            report.appendLine("step2 table already active ctId=$targetCtId")
+        }
+
+        // Step 3: Batch upload courses into the active target table
         val uploadCourses = JSONArray()
         for (i in 0 until coursesArray.length()) {
             val c = coursesArray.optJSONObject(i) ?: continue
@@ -245,10 +330,10 @@ class HyperEnhancedHookEntry : XposedModule() {
             uploadCourses.put(item)
         }
         val batchBody = JSONObject()
-            .put("ctId", newCtId)
+            .put("ctId", targetCtId)
             .put("courses", uploadCourses)
             .put("sourceName", SOURCE_NAME)
-        val step2 = executeJsonRequest(
+        val step3Courses = executeJsonRequest(
             urlString = "$prefix/courseInfos",
             method = "POST",
             bodyJson = batchBody.toString(),
@@ -256,31 +341,32 @@ class HyperEnhancedHookEntry : XposedModule() {
             cookieHeader = cookieHeader,
             origin = "$scheme://$host"
         )
-        report.appendLine("step2 POST /courseInfos code=${step2.first} count=${uploadCourses.length()} body=${step2.second.take(300)}")
-        val step2Json = runCatching { JSONObject(step2.second) }.getOrNull()
-        val step2Ok = step2.first == 200 && step2Json?.optInt("code", -1) == 0
+        report.appendLine("step3 POST /courseInfos code=${step3Courses.first} count=${uploadCourses.length()} body=${step3Courses.second.take(300)}")
+        val step3Json = runCatching { JSONObject(step3Courses.second) }.getOrNull()
+        val step3Ok = step3Courses.first == 200 && step3Json?.optInt("code", -1) == 0
 
-        if (!step2Ok) {
+        if (!step3Ok) {
             writeResultLog(report.toString())
             return
         }
 
-        // Step 2b: Query newly created table setting id (required by PUT /table)
-        val step2b = executeGetRequest(
-            urlString = "$prefix/table?ctId=$newCtId&sourceName=$SOURCE_NAME",
+        // Step 4a: Query target table setting id (required by PUT /table)
+        val step4a = executeGetRequest(
+            urlString = "$prefix/table?ctId=$targetCtId&sourceName=$SOURCE_NAME",
             authHeader = authHeader,
             cookieHeader = cookieHeader,
             origin = "$scheme://$host"
         )
         val settingId = runCatching {
-            val d = JSONObject(step2b.second).optJSONObject("data")
+            val d = JSONObject(step4a.second).optJSONObject("data")
             val s = d?.optJSONObject("setting")
             s?.optLong("id", 1L)?.takeIf { it > 0L } ?: 1L
         }.getOrDefault(1L)
-        report.appendLine("step2b GET /table settingId=$settingId code=${step2b.first}")
+        report.appendLine("step4a GET /table settingId=$settingId code=${step4a.first}")
 
-        // Step 3: Update semester start, total weeks, and section times using exact nested setting schema
+        // Step 4b: Update semester start, total weeks, segment counts (morning/afternoon+noon/night), and section times
         val startSemesterStr = settingObj.optString("startSemester")
+        val startSemesterNum = startSemesterStr.toLongOrNull() ?: 0L
         val hasWeekend = (0 until coursesArray.length()).any { idx ->
             (coursesArray.optJSONObject(idx)?.optInt("day", 1) ?: 1) > 5
         }
@@ -316,7 +402,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
         report.appendLine("segments=$morningNum/$afternoonNum/$nightNum totalSections=$totalSections isWeekend=${if (hasWeekend) 1 else 0}")
         val extendJson = JSONObject()
-            .put("startSemester", startSemesterStr)
+            .put("startSemester", startSemesterNum)
             .put("degree", "本科/专科")
             .put("showNotInWeek", true)
             .put("bgSetting", JSONObject().put("name", "default").put("opacity", 1))
@@ -335,11 +421,11 @@ class HyperEnhancedHookEntry : XposedModule() {
             .put("school", "{}")
             .put("sections", sectionsArr.toString())
         val updateBody = JSONObject()
-            .put("ctId", newCtId)
-            .put("name", uniqueTableName)
+            .put("ctId", targetCtId)
+            .put("name", resolvedTableName)
             .put("setting", nestedSetting)
             .put("sourceName", SOURCE_NAME)
-        val step3 = executeJsonRequest(
+        val step4b = executeJsonRequest(
             urlString = "$prefix/table",
             method = "PUT",
             bodyJson = updateBody.toString(),
@@ -347,36 +433,27 @@ class HyperEnhancedHookEntry : XposedModule() {
             cookieHeader = cookieHeader,
             origin = "$scheme://$host"
         )
-        report.appendLine("step3 PUT /table code=${step3.first} body=${step3.second.take(300)}")
+        report.appendLine("step4b PUT /table code=${step4b.first} body=${step4b.second.take(300)}")
 
-        // Step 4: Set the newly created table as current active table
-        if (oldCurrentCtId != null && oldCurrentCtId > 0L) {
-            val switchBody = JSONObject()
-                .put("toCtId", newCtId)
-                .put("fromCtId", oldCurrentCtId)
-                .put("sourceName", SOURCE_NAME)
-            val step4Switch = executeJsonRequest(
-                urlString = "$prefix/table_switch",
-                method = "POST",
-                bodyJson = switchBody.toString(),
-                authHeader = authHeader,
-                cookieHeader = cookieHeader,
-                origin = "$scheme://$host"
+        // Step 5: Readback verification from cloud server
+        val step5Verify = executeGetRequest(
+            urlString = "$prefix/table?ctId=$targetCtId&sourceName=$SOURCE_NAME",
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        runCatching {
+            val vData = JSONObject(step5Verify.second).optJSONObject("data")
+            val vCourses = vData?.optJSONArray("courses")?.length() ?: -1
+            val vSetting = vData?.optJSONObject("setting")
+            report.appendLine(
+                "step5 VERIFY GET /table code=${step5Verify.first} name=${vData?.optString("name")} " +
+                    "courses=$vCourses seg=${vSetting?.optInt("morningNum")}/${vSetting?.optInt("afternoonNum")}/${vSetting?.optInt("nightNum")} " +
+                    "totalWeek=${vSetting?.optInt("totalWeek")} startSemester=${vSetting?.optString("startSemester")}"
             )
-            report.appendLine("step4 POST /table_switch code=${step4Switch.first} body=${step4Switch.second.take(300)}")
-        } else {
-            val currentBody = JSONObject()
-                .put("ctId", newCtId)
-                .put("sourceName", SOURCE_NAME)
-            val step4Current = executeJsonRequest(
-                urlString = "$prefix/table_current",
-                method = "POST",
-                bodyJson = currentBody.toString(),
-                authHeader = authHeader,
-                cookieHeader = cookieHeader,
-                origin = "$scheme://$host"
-            )
-            report.appendLine("step4 POST /table_current code=${step4Current.first} body=${step4Current.second.take(300)}")
+            report.appendLine("step5 sectionTimes=${vSetting?.optString("sectionTimes")}")
+        }.onFailure {
+            report.appendLine("step5 VERIFY parse error: ${it.message}")
         }
 
         // Cleanup pending & local fallback so both fullscreen page and widget read real cloud data
@@ -384,9 +461,9 @@ class HyperEnhancedHookEntry : XposedModule() {
         runCatching { File(XIAOAI_INJECTED_COURSE_PATH).delete() }
         cachedBean = null
         cachedFileMtime = -1L
-        report.appendLine("SUCCESS: cloud table created ctId=$newCtId, local pending/fallback cleaned")
+        report.appendLine("SUCCESS: cloud table ready ctId=$targetCtId name=$resolvedTableName")
         writeResultLog(report.toString())
-        logInfo("Cloud multi-table import completed! ctId=$newCtId name=$tableName")
+        logInfo("Cloud multi-table import completed! ctId=$targetCtId name=$resolvedTableName")
     }
 
     private fun executeGetRequest(

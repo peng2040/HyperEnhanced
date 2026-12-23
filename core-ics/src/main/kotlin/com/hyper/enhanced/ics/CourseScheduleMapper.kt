@@ -147,6 +147,8 @@ object CourseScheduleMapper {
         if (maxSec <= 0) return fallbackSlots
 
         val byIndex = mutableMapOf<Int, Pair<Int, Int>>()
+        val periodSamples = mutableListOf<Int>()
+        val breakSamples = mutableListOf<Int>()
         val orderedCourses = courses.sortedWith(
             compareBy<ParsedCourse> { it.endSection - it.startSection }.thenBy { it.startSection }
         )
@@ -158,6 +160,7 @@ object CourseScheduleMapper {
 
             if (count == 1) {
                 byIndex.putIfAbsent(c.startSection, startMin to endMin)
+                periodSamples += (endMin - startMin)
             } else {
                 val total = endMin - startMin
                 val gapTotal5 = 5 * (count - 1)
@@ -170,6 +173,8 @@ object CourseScheduleMapper {
                     else ->
                         5 to ((total - gapTotal5) / count).coerceAtLeast(15)
                 }
+                periodSamples += periodMin
+                breakSamples += breakMin
                 for (offset in 0 until count) {
                     val s = startMin + offset * (periodMin + breakMin)
                     val e = if (offset == count - 1) endMin else (s + periodMin).coerceAtMost(endMin - 1)
@@ -179,6 +184,21 @@ object CourseScheduleMapper {
                 }
             }
         }
+
+        val dominantPeriodMin = periodSamples
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+            ?.coerceIn(25, 60)
+            ?: 40
+        val dominantBreakMin = breakSamples
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+            ?.coerceIn(5, 15)
+            ?: 5
 
         // Fill missing section gaps strictly monotonically between nearest known bounds
         var idx = 1
@@ -197,42 +217,65 @@ object CourseScheduleMapper {
 
             when {
                 prevEnd != null && nextStart != null && nextStart > prevEnd -> {
-                    val span = nextStart - prevEnd
-                    val step = span / (gapCount + 1)
-                    val dur = (step - 5).coerceIn(20, 45).coerceAtMost((span / gapCount - 1).coerceAtLeast(1))
-                    for (k in 0 until gapCount) {
-                        val s = prevEnd + ((span - gapCount * dur) / (gapCount + 1)) * (k + 1) + k * dur
-                        val e = (s + dur).coerceAtMost(nextStart - 1)
-                        byIndex[gapStart + k] = s to e.coerceAtLeast(s + 1)
+                    val needed = gapCount * dominantPeriodMin + gapCount * dominantBreakMin
+                    if (prevEnd + needed < nextStart) {
+                        var cursor = prevEnd + dominantBreakMin
+                        for (k in 0 until gapCount) {
+                            val s = cursor
+                            val e = s + dominantPeriodMin
+                            byIndex[gapStart + k] = s to e
+                            cursor = e + dominantBreakMin
+                        }
+                    } else {
+                        val span = nextStart - prevEnd
+                        val step = span / (gapCount + 1)
+                        val dur = (step - 5).coerceIn(20, 45).coerceAtMost((span / gapCount - 1).coerceAtLeast(1))
+                        for (k in 0 until gapCount) {
+                            val s = prevEnd + ((span - gapCount * dur) / (gapCount + 1)) * (k + 1) + k * dur
+                            val e = (s + dur).coerceAtMost(nextStart - 1)
+                            byIndex[gapStart + k] = s to e.coerceAtLeast(s + 1)
+                        }
                     }
                 }
                 prevEnd != null -> {
-                    var cursor = prevEnd + 10
+                    var cursor = prevEnd + dominantBreakMin
                     for (k in 0 until gapCount) {
-                        byIndex[gapStart + k] = cursor to (cursor + 40)
-                        cursor += 45
+                        byIndex[gapStart + k] = cursor to (cursor + dominantPeriodMin)
+                        cursor += dominantPeriodMin + dominantBreakMin
                     }
                 }
                 nextStart != null -> {
-                    var cursor = nextStart - 10
+                    var cursor = nextStart - dominantBreakMin
                     for (k in gapCount - 1 downTo 0) {
                         val e = cursor
-                        val s = (e - 40).coerceAtLeast(0)
+                        val s = (e - dominantPeriodMin).coerceAtLeast(0)
                         byIndex[gapStart + k] = s to e.coerceAtLeast(s + 1)
-                        cursor = s - 5
+                        cursor = s - dominantBreakMin
                     }
                 }
                 else -> {
-                    val baseMin = 8 * 60 + (gapStart - 1) * 50
+                    val baseMin = 8 * 60 + (gapStart - 1) * (dominantPeriodMin + dominantBreakMin)
                     for (k in 0 until gapCount) {
-                        val s = baseMin + k * 45
-                        byIndex[gapStart + k] = s to (s + 40)
+                        val s = baseMin + k * (dominantPeriodMin + dominantBreakMin)
+                        byIndex[gapStart + k] = s to (s + dominantPeriodMin)
                     }
                 }
             }
         }
 
-        return (1..maxSec).map { secIdx ->
+        // Standard university timetables with evening classes (19:00+) typically have 3 evening slots (total 15)
+        var finalMaxSec = maxSec
+        val eveningCount = (1..finalMaxSec).count { sec -> (byIndex[sec]?.first ?: 0) >= 19 * 60 }
+        if (eveningCount == 2 && finalMaxSec < 15) {
+            val lastEnd = byIndex[finalMaxSec]?.second
+            if (lastEnd != null && lastEnd + dominantBreakMin + dominantPeriodMin <= 22 * 60 + 30) {
+                finalMaxSec += 1
+                val s = lastEnd + dominantBreakMin
+                byIndex[finalMaxSec] = s to (s + dominantPeriodMin)
+            }
+        }
+
+        return (1..finalMaxSec).map { secIdx ->
             val pair = byIndex[secIdx] ?: ((8 * 60 + (secIdx - 1) * 50) to (8 * 60 + (secIdx - 1) * 50 + 40))
             SectionSlot(index = secIdx, startTime = formatHhMm(pair.first), endTime = formatHhMm(pair.second))
         }
