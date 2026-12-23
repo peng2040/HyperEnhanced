@@ -295,7 +295,7 @@ object OnlineIcsFetcher {
                         instanceFollowRedirects = false
                         connectTimeout = 10_000
                         readTimeout = 15_000
-                        setRequestProperty("User-Agent", "HyperEnhanced/1.0.0-rc1 (Android)")
+                        setRequestProperty("User-Agent", "HyperEnhanced/1.0.0-rc2 (Android)")
                         setRequestProperty("Accept", "text/calendar, text/plain, */*")
                     }
                     val code = conn.responseCode

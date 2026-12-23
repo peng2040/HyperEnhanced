@@ -1014,7 +1014,7 @@ private fun AboutTab(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.0.0-rc1" }
+        }.getOrNull().orEmpty().ifBlank { "1.0.0-rc2" }
     }
     LazyColumn(
         modifier = Modifier
