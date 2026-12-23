@@ -144,31 +144,97 @@ object CourseScheduleMapper {
         fallbackSlots: List<SectionSlot>
     ): List<SectionSlot> {
         val maxSec = courses.maxOfOrNull { it.endSection } ?: return fallbackSlots
-        if (maxSec <= fallbackSlots.size) return fallbackSlots
-        val byIndex = mutableMapOf<Int, Pair<String, String>>()
-        for (c in courses) {
+        if (maxSec <= 0) return fallbackSlots
+
+        val byIndex = mutableMapOf<Int, Pair<Int, Int>>()
+        val orderedCourses = courses.sortedWith(
+            compareBy<ParsedCourse> { it.endSection - it.startSection }.thenBy { it.startSection }
+        )
+        for (c in orderedCourses) {
             val count = (c.endSection - c.startSection + 1).coerceAtLeast(1)
+            val startMin = parseHhMm(c.startTime) ?: continue
+            val endMin = parseHhMm(c.endTime) ?: continue
+            if (endMin <= startMin) continue
+
             if (count == 1) {
-                byIndex.putIfAbsent(c.startSection, c.startTime to c.endTime)
+                byIndex.putIfAbsent(c.startSection, startMin to endMin)
             } else {
-                val startMin = parseHhMm(c.startTime)
-                val endMin = parseHhMm(c.endTime)
-                if (startMin != null && endMin != null && endMin > startMin) {
-                    val step = (endMin - startMin) / count
-                    for (offset in 0 until count) {
-                        val s = startMin + offset * step
-                        val e = if (offset == count - 1) endMin else (s + step - 5).coerceAtLeast(s + 1)
-                        byIndex.putIfAbsent(c.startSection + offset, formatHhMm(s) to formatHhMm(e))
+                val total = endMin - startMin
+                val gapTotal5 = 5 * (count - 1)
+                val gapTotal10 = 10 * (count - 1)
+                val (breakMin, periodMin) = when {
+                    total > gapTotal5 && (total - gapTotal5) % count == 0 ->
+                        5 to (total - gapTotal5) / count
+                    total > gapTotal10 && (total - gapTotal10) % count == 0 ->
+                        10 to (total - gapTotal10) / count
+                    else ->
+                        5 to ((total - gapTotal5) / count).coerceAtLeast(15)
+                }
+                for (offset in 0 until count) {
+                    val s = startMin + offset * (periodMin + breakMin)
+                    val e = if (offset == count - 1) endMin else (s + periodMin).coerceAtMost(endMin - 1)
+                    if (e > s) {
+                        byIndex.putIfAbsent(c.startSection + offset, s to e)
                     }
                 }
             }
         }
-        return (1..maxSec).map { idx ->
-            val pair = byIndex[idx] ?: run {
-                val baseMin = 8 * 60 + (idx - 1) * 50
-                formatHhMm(baseMin) to formatHhMm(baseMin + 45)
+
+        // Fill missing section gaps strictly monotonically between nearest known bounds
+        var idx = 1
+        while (idx <= maxSec) {
+            if (idx in byIndex) {
+                idx++
+                continue
             }
-            SectionSlot(index = idx, startTime = pair.first, endTime = pair.second)
+            val gapStart = idx
+            while (idx <= maxSec && idx !in byIndex) idx++
+            val gapEnd = idx - 1
+            val gapCount = gapEnd - gapStart + 1
+
+            val prevEnd = byIndex[gapStart - 1]?.second
+            val nextStart = byIndex[gapEnd + 1]?.first
+
+            when {
+                prevEnd != null && nextStart != null && nextStart > prevEnd -> {
+                    val span = nextStart - prevEnd
+                    val step = span / (gapCount + 1)
+                    val dur = (step - 5).coerceIn(20, 45).coerceAtMost((span / gapCount - 1).coerceAtLeast(1))
+                    for (k in 0 until gapCount) {
+                        val s = prevEnd + ((span - gapCount * dur) / (gapCount + 1)) * (k + 1) + k * dur
+                        val e = (s + dur).coerceAtMost(nextStart - 1)
+                        byIndex[gapStart + k] = s to e.coerceAtLeast(s + 1)
+                    }
+                }
+                prevEnd != null -> {
+                    var cursor = prevEnd + 10
+                    for (k in 0 until gapCount) {
+                        byIndex[gapStart + k] = cursor to (cursor + 40)
+                        cursor += 45
+                    }
+                }
+                nextStart != null -> {
+                    var cursor = nextStart - 10
+                    for (k in gapCount - 1 downTo 0) {
+                        val e = cursor
+                        val s = (e - 40).coerceAtLeast(0)
+                        byIndex[gapStart + k] = s to e.coerceAtLeast(s + 1)
+                        cursor = s - 5
+                    }
+                }
+                else -> {
+                    val baseMin = 8 * 60 + (gapStart - 1) * 50
+                    for (k in 0 until gapCount) {
+                        val s = baseMin + k * 45
+                        byIndex[gapStart + k] = s to (s + 40)
+                    }
+                }
+            }
+        }
+
+        return (1..maxSec).map { secIdx ->
+            val pair = byIndex[secIdx] ?: ((8 * 60 + (secIdx - 1) * 50) to (8 * 60 + (secIdx - 1) * 50 + 40))
+            SectionSlot(index = secIdx, startTime = formatHhMm(pair.first), endTime = formatHhMm(pair.second))
         }
     }
 

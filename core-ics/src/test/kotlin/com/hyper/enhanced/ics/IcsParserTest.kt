@@ -113,4 +113,66 @@ class IcsParserTest {
         assertEquals(listOf(30, 5), schedule.rawEvents.first().alarmMinutesList)
         assertTrue(schedule.sectionSlots.size >= 9)
     }
+
+    @Test
+    fun splitsFortyMinuteSectionsAndFillsGapMonotonically() {
+        val ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            X-WR-CALNAME:时间测试
+            BEGIN:VEVENT
+            UID:s1
+            SUMMARY:早课
+            DTSTART;TZID=Asia/Shanghai:20260921T080000
+            DTEND;TZID=Asia/Shanghai:20260921T092500
+            DESCRIPTION:节次: 1-2\n周次: 4-18
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:s2
+            SUMMARY:午课
+            DTSTART;TZID=Asia/Shanghai:20260921T143000
+            DTEND;TZID=Asia/Shanghai:20260921T155500
+            DESCRIPTION:节次: 8-9\n周次: 4-18
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:s3
+            SUMMARY:下午课
+            DTSTART;TZID=Asia/Shanghai:20260921T162500
+            DTEND;TZID=Asia/Shanghai:20260921T175000
+            DESCRIPTION:节次: 10-11\n周次: 4-18
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:s4
+            SUMMARY:晚课
+            DTSTART;TZID=Asia/Shanghai:20260921T193000
+            DTEND;TZID=Asia/Shanghai:20260921T205500
+            DESCRIPTION:节次: 13-14\n周次: 4-18
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val schedule = CourseScheduleMapper.parseToSchedule(ics)
+        val slots = schedule.sectionSlots
+        assertEquals(14, slots.size)
+        assertEquals("08:00" to "08:40", slots[0].startTime to slots[0].endTime)
+        assertEquals("08:45" to "09:25", slots[1].startTime to slots[1].endTime)
+        assertEquals("14:30" to "15:10", slots[7].startTime to slots[7].endTime)
+        assertEquals("15:15" to "15:55", slots[8].startTime to slots[8].endTime)
+        assertEquals("19:30" to "20:10", slots[12].startTime to slots[12].endTime)
+        assertEquals("20:15" to "20:55", slots[13].startTime to slots[13].endTime)
+
+        fun toMin(hhmm: String): Int {
+            val (h, m) = hhmm.split(":").map { it.toInt() }
+            return h * 60 + m
+        }
+        for (i in slots.indices) {
+            assertTrue("Section ${i + 1} invalid", toMin(slots[i].startTime) < toMin(slots[i].endTime))
+            if (i > 0) {
+                assertTrue(
+                    "Section ${i + 1} overlaps section $i: ${slots[i - 1]} vs ${slots[i]}",
+                    toMin(slots[i - 1].endTime) < toMin(slots[i].startTime)
+                )
+            }
+        }
+    }
 }

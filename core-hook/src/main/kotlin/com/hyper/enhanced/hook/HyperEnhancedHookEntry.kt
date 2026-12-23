@@ -191,19 +191,25 @@ class HyperEnhancedHookEntry : XposedModule() {
             origin = "$scheme://$host"
         )
         report.appendLine("step0 GET /tables code=${step0.first} body=${step0.second.take(300)}")
+        val existingNames = mutableSetOf<String>()
         val oldCurrentCtId = runCatching {
             val tablesArr = JSONObject(step0.second).optJSONArray("data") ?: return@runCatching null
-            (0 until tablesArr.length())
-                .mapNotNull { tablesArr.optJSONObject(it) }
-                .firstOrNull { it.optInt("current", 0) == 1 }
-                ?.optLong("id", -1L)
-                ?.takeIf { it > 0L }
+            var activeId: Long? = null
+            for (i in 0 until tablesArr.length()) {
+                val tbl = tablesArr.optJSONObject(i) ?: continue
+                tbl.optString("name").takeIf { it.isNotBlank() }?.let { existingNames += it }
+                if (activeId == null && tbl.optInt("current", 0) == 1) {
+                    activeId = tbl.optLong("id", -1L).takeIf { it > 0L }
+                }
+            }
+            activeId
         }.getOrNull()
-        report.appendLine("oldCurrentCtId=$oldCurrentCtId")
+        val uniqueTableName = generateUniqueTableName(tableName, existingNames)
+        report.appendLine("oldCurrentCtId=$oldCurrentCtId uniqueTableName=$uniqueTableName existingCount=${existingNames.size}")
 
-        // Step 1: Create a new independent table
+        // Step 1: Create a new independent table (unique name avoids code=116 repeat request)
         val createBody = JSONObject()
-            .put("name", tableName)
+            .put("name", uniqueTableName)
             .put("current", 0)
             .put("sourceName", SOURCE_NAME)
         val step1 = executeJsonRequest(
@@ -292,9 +298,23 @@ class HyperEnhancedHookEntry : XposedModule() {
             }
         }
         val totalSections = sectionsArr.length()
-        val morningNum = 5
-        val afternoonNum = 5
-        val nightNum = maxOf(5, totalSections - morningNum - afternoonNum)
+        val (morningNum, afternoonNum, nightNum) = if (totalSections == 0) {
+            Triple(5, 5, 5)
+        } else {
+            var m = 0
+            var a = 0
+            var n = 0
+            for (i in 0 until totalSections) {
+                val sMin = parseHhMmToMinutes(sectionsArr.optJSONObject(i)?.optString("s").orEmpty())
+                when {
+                    sMin < 12 * 60 + 30 -> m++
+                    sMin < 19 * 60 -> a++
+                    else -> n++
+                }
+            }
+            Triple(m, a, n)
+        }
+        report.appendLine("segments=$morningNum/$afternoonNum/$nightNum totalSections=$totalSections isWeekend=${if (hasWeekend) 1 else 0}")
         val extendJson = JSONObject()
             .put("startSemester", startSemesterStr)
             .put("degree", "本科/专科")
@@ -316,7 +336,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             .put("sections", sectionsArr.toString())
         val updateBody = JSONObject()
             .put("ctId", newCtId)
-            .put("name", tableName)
+            .put("name", uniqueTableName)
             .put("setting", nestedSetting)
             .put("sourceName", SOURCE_NAME)
         val step3 = executeJsonRequest(
@@ -439,6 +459,25 @@ class HyperEnhancedHookEntry : XposedModule() {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun generateUniqueTableName(baseName: String, existingNames: Set<String>): String {
+        if (baseName !in existingNames) return baseName
+        var suffix = 2
+        while (suffix < 100) {
+            val candidate = "$baseName ($suffix)"
+            if (candidate !in existingNames) return candidate
+            suffix++
+        }
+        return "$baseName (${System.currentTimeMillis() % 10000})"
+    }
+
+    private fun parseHhMmToMinutes(hhmm: String): Int {
+        val parts = hhmm.split(":")
+        if (parts.size != 2) return 0
+        val h = parts[0].toIntOrNull() ?: 0
+        val m = parts[1].toIntOrNull() ?: 0
+        return h * 60 + m
     }
 
     private fun writeResultLog(content: String) {
