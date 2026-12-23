@@ -198,40 +198,28 @@ fun ImportPreviewScreen(
                             title = "写入小米日历",
                             summary = "同步事件与原生课前提醒到系统日历（保留原有个人日程）",
                             checked = toCalendar,
-                            onCheckedChange = {
-                                haptics.toggle(it)
-                                toCalendar = it
-                            }
+                            onCheckedChange = { toCalendar = it }
                         )
                         HorizontalDivider()
                         SwitchPreference(
                             title = "写入超级小爱 · 小爱课程表",
                             summary = "通过 KernelSU + LSPosed 注入课程数据并刷新小爱课表组件",
                             checked = toXiaoAi,
-                            onCheckedChange = {
-                                haptics.toggle(it)
-                                toXiaoAi = it
-                            }
+                            onCheckedChange = { toXiaoAi = it }
                         )
                         HorizontalDivider()
                         SwitchPreference(
                             title = "开启模块课前双保险提醒",
                             summary = "通过 AlarmManager 精准定时弹出高优先级上课提醒通知",
                             checked = enableReminder,
-                            onCheckedChange = {
-                                haptics.toggle(it)
-                                enableReminder = it
-                            }
+                            onCheckedChange = { enableReminder = it }
                         )
                         HorizontalDivider()
                         SwitchPreference(
                             title = "覆盖/增量更新已有课表",
                             summary = if (replaceMode) "替换本模块上次导入的旧课表记录" else "仅追加，不清理历史导入记录",
                             checked = replaceMode,
-                            onCheckedChange = {
-                                haptics.toggle(it)
-                                replaceMode = it
-                            }
+                            onCheckedChange = { replaceMode = it }
                         )
                     }
                 }

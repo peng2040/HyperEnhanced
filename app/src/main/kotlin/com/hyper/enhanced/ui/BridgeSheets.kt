@@ -207,19 +207,13 @@ fun IcsImportBottomSheet(
                     title = "导入到小米日历",
                     summary = "写入独立子日历，随时可在日历设置里一键整组删除",
                     checked = toCalendar,
-                    onCheckedChange = {
-                        haptics.toggle(it)
-                        toCalendar = it
-                    }
+                    onCheckedChange = { toCalendar = it }
                 )
                 SwitchPreference(
                     title = "导入到小爱课程表",
                     summary = "云端建表并自动切换，按 5 / 7 / 3 同步 15 节作息",
                     checked = toXiaoAi,
-                    onCheckedChange = {
-                        haptics.toggle(it)
-                        toXiaoAi = it
-                    }
+                    onCheckedChange = { toXiaoAi = it }
                 )
             }
         }
@@ -272,10 +266,7 @@ fun IcsImportBottomSheet(
                     title = "若存在同名课表则覆写",
                     summary = "关闭后将自动追加序号创建新课表",
                     checked = overwriteExistingXiaoAi,
-                    onCheckedChange = {
-                        haptics.toggle(it)
-                        overwriteExistingXiaoAi = it
-                    }
+                    onCheckedChange = { overwriteExistingXiaoAi = it }
                 )
             }
         }
@@ -285,10 +276,7 @@ fun IcsImportBottomSheet(
                 title = "同步更新课表起床闹钟",
                 summary = "导入后自动按新课表刷新小米时钟早课与午休起床闹钟",
                 checked = enableReminder,
-                onCheckedChange = {
-                    haptics.toggle(it)
-                    enableReminder = it
-                }
+                onCheckedChange = { enableReminder = it }
             )
         }
 
@@ -747,10 +735,7 @@ fun ClassAlarmControlBottomSheet(
                 title = "开启早课起床闹钟",
                 summary = "上午有课时按第一节课自动设闹钟，上午无课自动关闭",
                 checked = config.morningEnabled,
-                onCheckedChange = {
-                    haptics.toggle(it)
-                    onConfigChange(config.copy(morningEnabled = it))
-                }
+                onCheckedChange = { onConfigChange(config.copy(morningEnabled = it)) }
             )
             if (config.morningEnabled) {
                 LeadMinutesStepperRow(
@@ -773,10 +758,7 @@ fun ClassAlarmControlBottomSheet(
                 title = "开启午休起床闹钟",
                 summary = "仅当 12:05–14:20 无课（有午休）且 14:30 有课时开启，中午有课或无午课自动关闭",
                 checked = config.noonEnabled,
-                onCheckedChange = {
-                    haptics.toggle(it)
-                    onConfigChange(config.copy(noonEnabled = it))
-                }
+                onCheckedChange = { onConfigChange(config.copy(noonEnabled = it)) }
             )
             if (config.noonEnabled) {
                 LeadMinutesStepperRow(
@@ -799,10 +781,7 @@ fun ClassAlarmControlBottomSheet(
                 title = "开启全课程实时倒计时",
                 summary = "覆盖全天每节课，采用系统原生实时倒计时胶囊/通知，开课后与无课日自动关闭",
                 checked = config.countdownEnabled,
-                onCheckedChange = {
-                    haptics.toggle(it)
-                    onConfigChange(config.copy(countdownEnabled = it))
-                }
+                onCheckedChange = { onConfigChange(config.copy(countdownEnabled = it)) }
             )
             if (config.countdownEnabled) {
                 LeadMinutesStepperRow(

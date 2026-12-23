@@ -5,7 +5,10 @@ import android.graphics.Canvas
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,42 +16,52 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -56,11 +69,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.fastRoundToInt
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
@@ -69,9 +90,10 @@ import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -82,20 +104,17 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import kotlin.math.abs
 
 data class FeedbackBannerMessage(
     val text: String,
     val isError: Boolean = false,
     val id: Long = System.nanoTime()
-)
-
-private data class PendingRestartTarget(
-    val packageName: String,
-    val displayName: String
 )
 
 private data class HostAppEntry(
@@ -122,27 +141,22 @@ fun HyperEnhancedRoot(
 ) {
     val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
     val haptics = rememberHyperHaptics()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val coroutineScope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var pendingRestart by remember { mutableStateOf<PendingRestartTarget?>(null) }
 
-    // Android predictive back / gesture navigation adaptation
-    BackHandler(enabled = pendingRestart != null) {
-        haptics.tap()
-        pendingRestart = null
-    }
-    BackHandler(enabled = pendingRestart == null && activeHostPackage != null) {
-        haptics.tap()
+    // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
+    BackHandler(enabled = activeHostPackage != null) {
         activeHostPackage = null
     }
-    BackHandler(enabled = pendingRestart == null && activeHostPackage == null && selectedTab == 0 && searchQuery.isNotEmpty()) {
-        haptics.tick()
+    BackHandler(enabled = activeHostPackage == null && pagerState.currentPage == 0 && searchQuery.isNotEmpty()) {
         searchQuery = ""
     }
-    BackHandler(enabled = pendingRestart == null && activeHostPackage == null && selectedTab != 0) {
-        haptics.tick()
-        selectedTab = 0
+    BackHandler(enabled = activeHostPackage == null && pagerState.currentPage != 0) {
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(0)
+        }
     }
 
     val navItems = remember {
@@ -184,164 +198,138 @@ fun HyperEnhancedRoot(
                         packageName = hostPkg,
                         env = env,
                         prefs = prefs,
-                        onBack = {
-                            haptics.tap()
-                            activeHostPackage = null
-                        },
-                        onUpdatePrefs = { updated ->
-                            haptics.toggle(true)
-                            onUpdatePrefs(updated)
-                        },
-                        onRequestRestartApp = { pkg, name ->
-                            haptics.tap()
-                            pendingRestart = PendingRestartTarget(pkg, name)
+                        onBack = { activeHostPackage = null },
+                        onUpdatePrefs = onUpdatePrefs,
+                        onConfirmRestartApp = { pkg, name ->
+                            haptics.confirm()
+                            onRestartHostApp(pkg, name)
                         }
                     )
                 } else {
-                val scrollBehavior = MiuixScrollBehavior()
-                val pageTitle = when (selectedTab) {
-                    0 -> "HyperEnhanced"
-                    1 -> "设置"
-                    else -> "关于"
-                }
+                    val scrollBehavior = MiuixScrollBehavior()
+                    val pageTitle = when (pagerState.currentPage) {
+                        0 -> "HyperEnhanced"
+                        1 -> "设置"
+                        else -> "关于"
+                    }
 
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = pageTitle,
-                            scrollBehavior = scrollBehavior,
-                            actions = {
-                                when (selectedTab) {
-                                    0 -> IconButton(
-                                        onClick = {
-                                            haptics.tap()
-                                            onRefreshEnv()
+                    Scaffold(
+                        topBar = {
+                            TopAppBar(
+                                title = pageTitle,
+                                scrollBehavior = scrollBehavior,
+                                actions = {
+                                    when (pagerState.currentPage) {
+                                        0 -> IconButton(
+                                            onClick = {
+                                                haptics.tap()
+                                                onRefreshEnv()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = LineArtIcons.Refresh,
+                                                contentDescription = "刷新环境状态",
+                                                tint = MiuixTheme.colorScheme.onBackground,
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = LineArtIcons.Refresh,
-                                            contentDescription = "刷新环境状态",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    1 -> IconButton(
-                                        onClick = {
-                                            haptics.tap()
-                                            onGrantPermissionsRoot()
+                                        1 -> IconButton(
+                                            onClick = {
+                                                haptics.tap()
+                                                onGrantPermissionsRoot()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = LineArtIcons.KeyPermission,
+                                                contentDescription = "补齐权限",
+                                                tint = MiuixTheme.colorScheme.onBackground,
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = LineArtIcons.KeyPermission,
-                                            contentDescription = "补齐权限",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    else -> IconButton(
-                                        onClick = {
-                                            haptics.tap()
-                                            onRefreshEnv()
+                                        else -> IconButton(
+                                            onClick = {
+                                                haptics.tap()
+                                                onRefreshEnv()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = LineArtIcons.Refresh,
+                                                contentDescription = "重新检测环境",
+                                                tint = MiuixTheme.colorScheme.onBackground,
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = LineArtIcons.Refresh,
-                                            contentDescription = "重新检测环境",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(22.dp)
-                                        )
                                     }
                                 }
-                            }
-                        )
-                    },
-                    bottomBar = {
-                        FloatingNavigationBar(
-                            color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                            cornerRadius = 32.dp,
-                            shadowElevation = 6.dp,
-                            showDivider = true,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
-                        ) {
-                            navItems.forEachIndexed { index, item ->
-                                val badgeCount = if (index == 0 && enabledFeatureCount > 0) enabledFeatureCount else 0
-                                FloatingCapsuleNavItem(
-                                    selected = selectedTab == index,
-                                    icon = item.icon,
-                                    label = item.label,
-                                    badgeCount = badgeCount,
-                                    onClick = {
-                                        if (selectedTab != index) {
-                                            haptics.tick()
-                                            selectedTab = index
+                            )
+                        },
+                        bottomBar = {
+                            DraggableFloatingNavBar(
+                                items = navItems,
+                                selectedIndex = pagerState.currentPage,
+                                pagerScrollPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                                isPagerScrolling = pagerState.isScrollInProgress,
+                                homeBadgeCount = enabledFeatureCount,
+                                onSelect = { targetIndex ->
+                                    if (targetIndex != pagerState.currentPage) {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(targetIndex)
                                         }
                                     }
+                                }
+                            )
+                        }
+                    ) { paddingValues ->
+                        val contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = paddingValues.calculateTopPadding() + 8.dp,
+                            bottom = paddingValues.calculateBottomPadding() + 92.dp
+                        )
+
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            beyondViewportPageCount = 1
+                        ) { tab ->
+                            when (tab) {
+                                0 -> HomeAppsTab(
+                                    env = env,
+                                    lsposedFramework = lsposedFramework,
+                                    prefs = prefs,
+                                    searchQuery = searchQuery,
+                                    onSearchQueryChange = { searchQuery = it },
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = scrollBehavior,
+                                    onRefreshEnv = {
+                                        haptics.tap()
+                                        onRefreshEnv()
+                                    },
+                                    onOpenHostApp = { pkg ->
+                                        activeHostPackage = pkg
+                                    }
+                                )
+                                1 -> SettingsTab(
+                                    prefs = prefs,
+                                    env = env,
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = scrollBehavior,
+                                    onUpdatePrefs = onUpdatePrefs,
+                                    onGrantPermissionsRoot = {
+                                        haptics.tap()
+                                        onGrantPermissionsRoot()
+                                    }
+                                )
+                                else -> AboutTab(
+                                    env = env,
+                                    lsposedFramework = lsposedFramework,
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = scrollBehavior
                                 )
                             }
                         }
                     }
-                ) { paddingValues ->
-                    val contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = paddingValues.calculateTopPadding() + 8.dp,
-                        bottom = paddingValues.calculateBottomPadding() + 92.dp
-                    )
-
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = {
-                            val forward = targetState > initialState
-                            val dir = if (forward) 1 else -1
-                            (slideInHorizontally(HyperMotion.SpatialSpring) { dir * (it / 7) } + fadeIn(tween(200)))
-                                .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -dir * (it / 9) } + fadeOut(tween(150)))
-                        },
-                        label = "tabTransition"
-                    ) { tab ->
-                        when (tab) {
-                            0 -> HomeAppsTab(
-                                env = env,
-                                lsposedFramework = lsposedFramework,
-                                prefs = prefs,
-                                searchQuery = searchQuery,
-                                onSearchQueryChange = { searchQuery = it },
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior,
-                                onRefreshEnv = {
-                                    haptics.tap()
-                                    onRefreshEnv()
-                                },
-                                onOpenHostApp = { pkg ->
-                                    haptics.tap()
-                                    activeHostPackage = pkg
-                                }
-                            )
-                            1 -> SettingsTab(
-                                prefs = prefs,
-                                env = env,
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior,
-                                onUpdatePrefs = { updated ->
-                                    if (updated.dedupMode != prefs.dedupMode) {
-                                        haptics.toggle(updated.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE)
-                                    }
-                                    onUpdatePrefs(updated)
-                                },
-                                onGrantPermissionsRoot = {
-                                    haptics.tap()
-                                    onGrantPermissionsRoot()
-                                }
-                            )
-                            else -> AboutTab(
-                                env = env,
-                                lsposedFramework = lsposedFramework,
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior
-                            )
-                        }
-                    }
                 }
-            }
             }
 
             // Always-visible MIUIX floating feedback pill (never dropped by background Toast limits)
@@ -389,82 +377,6 @@ fun HyperEnhancedRoot(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                }
-            }
-
-            // Secondary confirmation dialog for restarting a host scope
-            val restartTarget = pendingRestart
-            AnimatedVisibility(
-                visible = restartTarget != null,
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(140)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (restartTarget != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    haptics.tap()
-                                    pendingRestart = null
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {}
-                                ),
-                            insideMargin = PaddingValues(20.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    text = "确认重启「${restartTarget.displayName}」？",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "将通过 KernelSU 强制停止 ${restartTarget.displayName}（${restartTarget.packageName}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    TextButton(
-                                        text = "取消",
-                                        onClick = {
-                                            haptics.tap()
-                                            pendingRestart = null
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        text = "确认重启",
-                                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                                        onClick = {
-                                            val target = restartTarget
-                                            pendingRestart = null
-                                            haptics.confirm()
-                                            onRestartHostApp(target.packageName, target.displayName)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -802,9 +714,10 @@ private fun HostAppDetailScreen(
     prefs: ModulePreferences,
     onBack: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onRequestRestartApp: (String, String) -> Unit
+    onConfirmRestartApp: (String, String) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    var showRestartDialog by remember { mutableStateOf(false) }
     val (title, verifiedVersion, installedVersion) = when (packageName) {
         HyperOsEnvironment.PKG_CALENDAR -> Triple(
             "日历",
@@ -839,7 +752,7 @@ private fun HostAppDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { onRequestRestartApp(packageName, title) }) {
+                    IconButton(onClick = { showRestartDialog = true }) {
                         Icon(
                             imageVector = LineArtIcons.Refresh,
                             contentDescription = "重启$title",
@@ -859,7 +772,7 @@ private fun HostAppDetailScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = paddingValues.calculateTopPadding() + 8.dp,
-                bottom = paddingValues.calculateBottomPadding() + 32.dp
+                bottom = paddingValues.calculateBottomPadding() + 28.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -974,61 +887,44 @@ private fun HostAppDetailScreen(
                 }
             }
 
-            item { SmallTitle(text = "目标应用") }
-
-            // Bottom target app restart card
             item {
-                val iconBitmap = rememberAppIconBitmap(packageName)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .springPressClickable(scaleDown = 0.98f) {
-                                onRequestRestartApp(packageName, title)
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        if (iconBitmap != null) {
-                            Image(
-                                bitmap = iconBitmap,
-                                contentDescription = title,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "重启$title",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "已验证版本：$verifiedVersion",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                            Text(
-                                text = "已安装版本：$installedVersion",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        Icon(
-                            imageVector = LineArtIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "已适配 $verifiedVersion · 已安装 $installedVersion",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 4.dp)
+                )
+            }
+        }
+
+        // Native MIUIX bottom-anchored confirmation dialog for one-hand thumb reach
+        OverlayDialog(
+            show = showRestartDialog,
+            title = "确认重启「$title」？",
+            summary = "将通过 KernelSU 强制停止 $title（$packageName）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
+            onDismissRequest = { showRestartDialog = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showRestartDialog = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认重启",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showRestartDialog = false
+                        onConfirmRestartApp(packageName, title)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -1197,86 +1093,286 @@ private fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
 }
 
 @Composable
-private fun FloatingCapsuleNavItem(
-    selected: Boolean,
-    icon: ImageVector,
-    label: String,
-    badgeCount: Int = 0,
-    onClick: () -> Unit
+private fun DraggableFloatingNavBar(
+    items: List<NavigationItem>,
+    selectedIndex: Int,
+    pagerScrollPosition: Float,
+    isPagerScrolling: Boolean,
+    homeBadgeCount: Int,
+    onSelect: (Int) -> Unit
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) MiuixTheme.colorScheme.secondaryContainer else Color.Transparent,
-        animationSpec = tween(220),
-        label = "navItemBg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MiuixTheme.colorScheme.onSecondaryContainer
+    if (items.isEmpty()) return
+    val haptics = rememberHyperHaptics()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val horizontalInsetPx = with(density) { 6.dp.toPx() }
+    val onSelectState by rememberUpdatedState(onSelect)
+
+    val barWidthPx = remember { mutableIntStateOf(0) }
+    val dragging = remember { mutableStateOf(false) }
+    val previewIndex = remember { mutableIntStateOf(-1) }
+    val left = remember { Animatable(0f) }
+    val right = remember { Animatable(0f) }
+    var settleGen by remember { mutableIntStateOf(0) }
+
+    fun animateIndicator(
+        newLeft: Float,
+        newRight: Float,
+        leftSpring: SpringSpec<Float> = if (newLeft <= left.value) HyperMotion.NavIndicatorLead else HyperMotion.NavIndicatorTrail,
+        rightSpring: SpringSpec<Float> = if (newLeft > left.value) HyperMotion.NavIndicatorLead else HyperMotion.NavIndicatorTrail
+    ) {
+        if (left.targetValue == newLeft && right.targetValue == newRight) return
+        scope.launch { left.animateTo(newLeft, leftSpring) }
+        scope.launch { right.animateTo(newRight, rightSpring) }
+    }
+
+    // Sync continuously with HorizontalPager swipe when user is swiping page content
+    LaunchedEffect(pagerScrollPosition, isPagerScrolling, barWidthPx.intValue) {
+        if (dragging.value) return@LaunchedEffect
+        val w = barWidthPx.intValue.toFloat()
+        if (w <= horizontalInsetPx * 2f) return@LaunchedEffect
+        val slotW = (w - horizontalInsetPx * 2f) / items.size
+        if (isPagerScrolling) {
+            val pos = pagerScrollPosition.coerceIn(0f, items.lastIndex.toFloat())
+            val l = horizontalInsetPx + pos * slotW
+            val r = l + slotW
+            left.snapTo(l)
+            right.snapTo(r)
+        }
+    }
+
+    // Settle capsule cleanly on selection change or drag release
+    LaunchedEffect(selectedIndex, settleGen, items.size) {
+        snapshotFlow { barWidthPx.intValue }.collectLatest { currentW ->
+            if (dragging.value || isPagerScrolling) return@collectLatest
+            val w = currentW.toFloat()
+            if (w <= horizontalInsetPx * 2f) return@collectLatest
+            val slotW = (w - horizontalInsetPx * 2f) / items.size
+            val targetL = horizontalInsetPx + selectedIndex * slotW
+            val targetR = targetL + slotW
+            if (right.value <= left.value) {
+                left.snapTo(targetL)
+                right.snapTo(targetR)
+            } else {
+                animateIndicator(targetL, targetR)
+            }
+        }
+    }
+
+    val indicatorColor by animateColorAsState(
+        targetValue = if (dragging.value) {
+            MiuixTheme.colorScheme.secondaryContainer
         } else {
-            MiuixTheme.colorScheme.onSurfaceVariantSummary
+            MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f)
         },
-        animationSpec = tween(200),
-        label = "navItemFg"
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 0.96f,
-        animationSpec = HyperMotion.SnappySpring,
-        label = "navIconScale"
+        animationSpec = tween(150),
+        label = "navIndicatorColor"
     )
 
     Box(
         modifier = Modifier
-            .springPressClickable(scaleDown = 0.94f, onClick = onClick)
-            .clip(RoundedCornerShape(24.dp))
-            .background(bgColor)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Box(contentAlignment = Alignment.TopEnd) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = contentColor,
-                    modifier = Modifier
-                        .size(21.dp)
-                        .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        }
+        Box(
+            modifier = Modifier
+                .widthIn(min = 248.dp, max = 336.dp)
+                .fillMaxWidth(0.78f)
+                .height(60.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(30.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.14f),
+                    spotColor = Color.Black.copy(alpha = 0.14f)
                 )
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = badgeCount > 0,
-                    enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
-                    exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
-                ) {
-                    Box(
+                .clip(RoundedCornerShape(30.dp))
+                .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+                .onSizeChanged { barWidthPx.intValue = it.width }
+                .pointerInput(items.size, horizontalInsetPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val w = size.width.toFloat()
+                        if (w <= horizontalInsetPx * 2f) return@awaitEachGesture
+                        val slotW = (w - horizontalInsetPx * 2f) / items.size
+                        fun indexAt(x: Float): Int = ((x - horizontalInsetPx) / slotW)
+                            .toInt()
+                            .coerceIn(0, items.lastIndex)
+
+                        val downX = down.position.x
+                        var curIdx = indexAt(downX)
+                        previewIndex.intValue = curIdx
+                        dragging.value = true
+                        val initL = horizontalInsetPx + curIdx * slotW
+                        animateIndicator(initL, initL + slotW)
+                        var grabOffset = Float.NaN
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                if (!change.pressed) {
+                                    if (change.changedToUp()) {
+                                        val finalIdx = indexAt(change.position.x)
+                                        if (finalIdx != selectedIndex) {
+                                            haptics.tick()
+                                        }
+                                        onSelectState(finalIdx)
+                                        change.consume()
+                                    }
+                                    break
+                                }
+                                val curX = change.position.x
+                                if (grabOffset.isNaN()) {
+                                    if (abs(curX - downX) < viewConfiguration.touchSlop) {
+                                        val hoverIdx = indexAt(curX)
+                                        if (hoverIdx != curIdx) {
+                                            curIdx = hoverIdx
+                                            previewIndex.intValue = hoverIdx
+                                            haptics.tick()
+                                        }
+                                        continue
+                                    }
+                                    grabOffset = downX - initL
+                                }
+                                val minL = horizontalInsetPx
+                                val maxL = (w - horizontalInsetPx - slotW).coerceAtLeast(minL)
+                                val targetL = (curX - grabOffset).coerceIn(minL, maxL)
+                                val delta = change.position.x - change.previousPosition.x
+                                val stretch = (delta * 0.28f).coerceIn(-12f, 12f)
+                                val stretchedL = (targetL + minOf(0f, stretch)).coerceAtLeast(minL)
+                                val stretchedR = (targetL + slotW + maxOf(0f, stretch)).coerceAtMost(w - horizontalInsetPx)
+                                animateIndicator(
+                                    newLeft = stretchedL,
+                                    newRight = stretchedR,
+                                    leftSpring = HyperMotion.NavDragFollow,
+                                    rightSpring = HyperMotion.NavDragFollow
+                                )
+                                val nextIdx = indexAt(curX)
+                                if (nextIdx != curIdx) {
+                                    curIdx = nextIdx
+                                    previewIndex.intValue = nextIdx
+                                    haptics.tick()
+                                }
+                                change.consume()
+                            }
+                        } finally {
+                            previewIndex.intValue = -1
+                            dragging.value = false
+                            settleGen++
+                        }
+                    }
+                }
+        ) {
+            // Continuous sliding capsule indicator
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 5.dp)
+                    .layout { measurable, constraints ->
+                        val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
+                        val l = if (right.value <= left.value) {
+                            horizontalInsetPx + selectedIndex * fallbackSlotW
+                        } else {
+                            left.value
+                        }
+                        val r = if (right.value <= left.value) {
+                            l + fallbackSlotW
+                        } else {
+                            right.value
+                        }
+                        val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
+                        val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = width, maxWidth = width)
+                        )
+                        layout(constraints.maxWidth, placeable.height) {
+                            placeable.placeRelative(IntOffset(start, 0))
+                        }
+                    }
+                    .clip(RoundedCornerShape(25.dp))
+                    .background(indicatorColor)
+            )
+
+            // Foreground icon + label slots
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
+                items.forEachIndexed { idx, item ->
+                    val highlighted = idx == activeHighlight
+                    val contentColor by animateColorAsState(
+                        targetValue = if (highlighted) {
+                            MiuixTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        animationSpec = tween(150),
+                        label = "navItemFg"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (highlighted) 1.06f else 0.96f,
+                        animationSpec = HyperMotion.PressUp,
+                        label = "navIconScale"
+                    )
+                    val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+
+                    Column(
                         modifier = Modifier
-                            .offset(x = 9.dp, y = (-5).dp)
-                            .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.primary)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = badgeCount > 0,
+                                enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
+                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 9.dp, y = (-5).dp)
+                                        .clip(CircleShape)
+                                        .background(MiuixTheme.colorScheme.primary)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onPrimary
+                            text = item.label,
+                            style = MiuixTheme.textStyles.footnote2,
+                            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                            color = contentColor,
+                            maxLines = 1
                         )
                     }
                 }
             }
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote2,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = contentColor,
-                maxLines = 1
-            )
         }
     }
 }

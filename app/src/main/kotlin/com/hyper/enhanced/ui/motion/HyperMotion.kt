@@ -1,8 +1,7 @@
 package com.hyper.enhanced.ui.motion
 
-import android.view.HapticFeedbackConstants
-import android.view.View
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
@@ -14,79 +13,108 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.PI
 
 object HyperMotion {
-    /** Smooth interruptible spring for spatial movement and layout transitions. */
-    val SpatialSpring = spring<IntOffset>(
-        dampingRatio = 0.84f,
-        stiffness = 380f
+
+    /** Converts MIUIX/Folme (damping, response) parameters to a Compose SpringSpec. */
+    fun <T> folmeSpringSpec(
+        damping: Float,
+        response: Float,
+        visibilityThreshold: T? = null
+    ): SpringSpec<T> {
+        val omega = (2.0 * PI / response.coerceAtLeast(0.05f)).toFloat()
+        return spring(
+            dampingRatio = damping,
+            stiffness = omega * omega,
+            visibilityThreshold = visibilityThreshold
+        )
+    }
+
+    /** Smooth interruptible spring for spatial movement and page transitions. */
+    val SpatialSpring = folmeSpringSpec<IntOffset>(
+        damping = 0.92f,
+        response = 0.34f
     )
 
     /** Smooth interruptible spring for vertical expand/shrink transitions. */
-    val SizeSpring = spring<IntSize>(
-        dampingRatio = 0.84f,
-        stiffness = 380f
+    val SizeSpring = folmeSpringSpec<IntSize>(
+        damping = 0.92f,
+        response = 0.34f
     )
 
-    /** Snappy damped spring for press feedback and icon scale transitions. */
-    val SnappySpring = spring<Float>(
-        dampingRatio = 0.72f,
-        stiffness = 520f
-    )
+    /** Non-bouncy HyperOS press-down / press-up springs matching MIUIX GlassMotion. */
+    val PressDown = folmeSpringSpec<Float>(damping = 0.99f, response = 0.15f)
+    val PressUp = folmeSpringSpec<Float>(damping = 0.99f, response = 0.30f)
 
-    /** Gentle spring for opacity, color, and subtle micro-interactions. */
+    /** Leading and trailing springs for the continuous floating nav capsule indicator. */
+    val NavIndicatorLead = folmeSpringSpec<Float>(damping = 0.72f, response = 0.38f)
+    val NavIndicatorTrail = folmeSpringSpec<Float>(damping = 0.78f, response = 0.48f)
+    val NavDragFollow = folmeSpringSpec<Float>(damping = 1.0f, response = 0.14f)
+
+    /** Snappy spring for subtle badge pop and status transitions. */
+    val SnappySpring = folmeSpringSpec<Float>(damping = 0.85f, response = 0.28f)
+
+    /** Gentle spring for opacity and micro-interactions. */
     val EffectSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 400f
     )
 }
 
-class HyperHaptics(private val view: View) {
+/**
+ * Restrained haptic wrapper aligned with Compose/MIUIX LocalHapticFeedback.
+ * Note: MIUIX SwitchPreference / Switch already performs native ToggleOn/ToggleOff haptics;
+ * callers must NOT trigger additional haptics inside SwitchPreference callbacks.
+ */
+class HyperHaptics(private val haptic: HapticFeedback) {
 
-    fun tap() {
-        perform(HapticFeedbackConstants.CONTEXT_CLICK)
-    }
-
+    /** Subtle mechanical tick for dragging across nav tabs or stepping numeric values. */
     fun tick() {
-        perform(HapticFeedbackConstants.CLOCK_TICK)
-    }
-
-    fun confirm() {
-        perform(HapticFeedbackConstants.CONFIRM)
-    }
-
-    fun reject() {
-        perform(HapticFeedbackConstants.REJECT)
-    }
-
-    fun toggle(checked: Boolean) {
-        perform(
-            if (checked) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF
-        )
-    }
-
-    private fun perform(constant: Int) {
         runCatching {
-            view.performHapticFeedback(constant)
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        }
+    }
+
+    /** Crisp light click for intentional action triggers. */
+    fun tap() {
+        runCatching {
+            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        }
+    }
+
+    /** Semantic confirm for primary commit actions (import / sync / confirmed restart). */
+    fun confirm() {
+        runCatching {
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
+
+    /** Semantic reject for destructive clear / disable-all actions. */
+    fun reject() {
+        runCatching {
+            haptic.performHapticFeedback(HapticFeedbackType.Reject)
         }
     }
 }
 
 @Composable
 fun rememberHyperHaptics(): HyperHaptics {
-    val view = LocalView.current
-    return remember(view) { HyperHaptics(view) }
+    val haptic = LocalHapticFeedback.current
+    return remember(haptic) { HyperHaptics(haptic) }
 }
 
 /**
- * Clickable modifier with interruptible spring press-scale feedback and optional semantic haptics.
+ * Clickable modifier with natural non-bouncy HyperOS press-scale feedback.
  */
 fun Modifier.springPressClickable(
     enabled: Boolean = true,
-    scaleDown: Float = 0.96f,
+    scaleDown: Float = 0.975f,
     onHaptic: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -94,7 +122,7 @@ fun Modifier.springPressClickable(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) scaleDown else 1f,
-        animationSpec = HyperMotion.SnappySpring,
+        animationSpec = if (isPressed) HyperMotion.PressDown else HyperMotion.PressUp,
         label = "springPressScale"
     )
     this

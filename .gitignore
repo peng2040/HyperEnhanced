@@ -10,3 +10,5 @@ captures/
 APKS/
 .DS_Store
 Thumbs.db
+**/bin/
+gradle/gradle-daemon-jvm.properties
