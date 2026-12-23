@@ -13,12 +13,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,10 +57,8 @@ import com.hyper.enhanced.R
 import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -125,7 +123,7 @@ private val OPEN_SOURCE_REFERENCES = listOf(
 
 @Composable
 fun AboutScreen(
-    isActiveTab: Boolean,
+    isActiveTabProvider: () -> Boolean,
     bottomNavPadding: Dp,
     onRefreshEnv: () -> Unit
 ) {
@@ -164,9 +162,9 @@ fun AboutScreen(
         val logoPaddingPx = actionBarPaddingPx * 0.48f
         val logoFadeRangePx = with(density) { 84.dp.toPx() }.coerceAtLeast(1f)
 
-        val shouldAnimateAurora by remember(isActiveTab, actionBarPaddingPx) {
+        val shouldAnimateAurora by remember(isActiveTabProvider, actionBarPaddingPx) {
             derivedStateOf {
-                isActiveTab && scrollState.value < actionBarPaddingPx * 0.98f
+                isActiveTabProvider() && scrollState.value < actionBarPaddingPx * 0.98f
             }
         }
 
@@ -255,6 +253,8 @@ fun AboutScreen(
             }
         }
 
+        val sectionLabelColor = if (isDark) Color.White.copy(alpha = 0.68f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+
         // Layer 2: Continuous pixel-accurate scrolling cards gliding cleanly over the fixed Hero
         Column(
             modifier = Modifier
@@ -266,8 +266,15 @@ fun AboutScreen(
         ) {
             Spacer(modifier = Modifier.height(heroAreaHeight))
 
-            SmallTitle(text = "整合模块")
-            AboutCreditCard(
+            Text(
+                text = "整合模块",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = sectionLabelColor,
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+            )
+            AboutGlassCard(
+                isDark = isDark,
                 items = INTEGRATED_MODULES,
                 onClick = { item ->
                     haptics.tap()
@@ -275,8 +282,15 @@ fun AboutScreen(
                 }
             )
 
-            SmallTitle(text = "引用")
-            AboutCreditCard(
+            Text(
+                text = "引用",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = sectionLabelColor,
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+            )
+            AboutGlassCard(
+                isDark = isDark,
                 items = OPEN_SOURCE_REFERENCES,
                 onClick = { item ->
                     haptics.tap()
@@ -284,12 +298,16 @@ fun AboutScreen(
                 }
             )
 
-            SmallTitle(text = "其他")
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-            ) {
+            Text(
+                text = "其他",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = sectionLabelColor,
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+            )
+            AboutGlassContainer(isDark = isDark) {
                 AboutPreferenceRow(
+                    isDark = isDark,
                     title = "开源协议",
                     summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
                     onClick = {
@@ -302,7 +320,7 @@ fun AboutScreen(
             Text(
                 text = "感谢所有开源项目的维护者与贡献者",
                 style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                color = if (isDark) Color.White.copy(alpha = 0.50f) else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -404,17 +422,43 @@ fun AboutScreen(
 }
 
 @Composable
-private fun AboutCreditCard(
+private fun AboutGlassContainer(
+    isDark: Boolean,
+    content: @Composable () -> Unit
+) {
+    // Matches HyperOS "My Device" / HyperCeiler translucent card material (#24FFFFFF dark / frosted white light)
+    val shape = RoundedCornerShape(18.dp)
+    val fill = if (isDark) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
+    val borderBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.28f))
+        }
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(fill, shape)
+            .border(width = 0.6.dp, brush = borderBrush, shape = shape)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AboutGlassCard(
+    isDark: Boolean,
     items: List<AboutCreditItem>,
     onClick: (AboutCreditItem) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-    ) {
+    AboutGlassContainer(isDark = isDark) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items.forEach { item ->
                 AboutPreferenceRow(
+                    isDark = isDark,
                     title = item.title,
                     summary = item.summary,
                     onClick = { onClick(item) }
@@ -426,10 +470,14 @@ private fun AboutCreditCard(
 
 @Composable
 private fun AboutPreferenceRow(
+    isDark: Boolean,
     title: String,
     summary: String,
     onClick: () -> Unit
 ) {
+    val titleColor = if (isDark) Color.White.copy(alpha = 0.94f) else MiuixTheme.colorScheme.onSurface
+    val summaryColor = if (isDark) Color.White.copy(alpha = 0.64f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val chevronColor = if (isDark) Color.White.copy(alpha = 0.45f) else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -446,14 +494,14 @@ private fun AboutPreferenceRow(
             Text(
                 text = title,
                 style = MiuixTheme.textStyles.headline2,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = summary,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = summaryColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -461,7 +509,7 @@ private fun AboutPreferenceRow(
         Icon(
             imageVector = LineArtIcons.ChevronRight,
             contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
+            tint = chevronColor,
             modifier = Modifier.size(18.dp)
         )
     }

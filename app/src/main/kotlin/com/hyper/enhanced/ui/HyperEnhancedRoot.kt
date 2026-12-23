@@ -42,12 +42,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,14 +153,16 @@ fun HyperEnhancedRoot(
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
+
     // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
     BackHandler(enabled = activeHostPackage != null) {
         activeHostPackage = null
     }
-    BackHandler(enabled = activeHostPackage == null && pagerState.currentPage == 0 && searchQuery.isNotEmpty()) {
+    BackHandler(enabled = activeHostPackage == null && isOnHomeTab && searchQuery.isNotEmpty()) {
         searchQuery = ""
     }
-    BackHandler(enabled = activeHostPackage == null && pagerState.currentPage != 0) {
+    BackHandler(enabled = activeHostPackage == null && !isOnHomeTab) {
         coroutineScope.launch {
             pagerState.animateScrollToPage(0)
         }
@@ -219,9 +223,7 @@ fun HyperEnhancedRoot(
                         bottomBar = {
                             DraggableFloatingNavBar(
                                 items = navItems,
-                                selectedIndex = pagerState.currentPage,
-                                pagerScrollPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
-                                isPagerScrolling = pagerState.isScrollInProgress,
+                                pagerState = pagerState,
                                 homeBadgeCount = enabledFeatureCount,
                                 onSelect = { targetIndex ->
                                     if (targetIndex != pagerState.currentPage) {
@@ -234,10 +236,13 @@ fun HyperEnhancedRoot(
                         }
                     ) { outerPadding ->
                         val bottomNavPadding = outerPadding.calculateBottomPadding() + 92.dp
+                        val isAboutActiveProvider = remember(pagerState) {
+                            { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                        }
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize(),
-                            beyondViewportPageCount = 1
+                            beyondViewportPageCount = 2
                         ) { tab ->
                             when (tab) {
                                 0 -> HomeAppsTab(
@@ -266,7 +271,7 @@ fun HyperEnhancedRoot(
                                     }
                                 )
                                 else -> AboutScreen(
-                                    isActiveTab = pagerState.currentPage == 2 && !pagerState.isScrollInProgress,
+                                    isActiveTabProvider = isAboutActiveProvider,
                                     bottomNavPadding = bottomNavPadding,
                                     onRefreshEnv = {
                                         haptics.tap()
@@ -1185,9 +1190,7 @@ private fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
 @Composable
 private fun DraggableFloatingNavBar(
     items: List<NavigationItem>,
-    selectedIndex: Int,
-    pagerScrollPosition: Float,
-    isPagerScrolling: Boolean,
+    pagerState: PagerState,
     homeBadgeCount: Int,
     onSelect: (Int) -> Unit
 ) {
@@ -1198,6 +1201,7 @@ private fun DraggableFloatingNavBar(
     val layoutDirection = LocalLayoutDirection.current
     val horizontalInsetPx = with(density) { 6.dp.toPx() }
     val onSelectState by rememberUpdatedState(onSelect)
+    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
 
     val barWidthPx = remember { mutableIntStateOf(0) }
@@ -1219,32 +1223,33 @@ private fun DraggableFloatingNavBar(
         scope.launch { right.animateTo(newRight, rightSpring) }
     }
 
-    // Clear programmatic target once pager finishes navigating there
-    LaunchedEffect(selectedIndex, isPagerScrolling, programmaticTarget) {
-        val target = programmaticTarget
-        if (target != null && !isPagerScrolling && selectedIndex == target) {
-            programmaticTarget = null
-        }
-    }
-
-    // Sync continuously with HorizontalPager swipe only for user-driven page drags
-    LaunchedEffect(pagerScrollPosition, isPagerScrolling, barWidthPx.intValue, programmaticTarget) {
-        if (dragging.value || programmaticTarget != null) return@LaunchedEffect
-        val w = barWidthPx.intValue.toFloat()
-        if (w <= horizontalInsetPx * 2f) return@LaunchedEffect
-        val slotW = (w - horizontalInsetPx * 2f) / items.size
-        if (isPagerScrolling) {
-            val pos = pagerScrollPosition.coerceIn(0f, items.lastIndex.toFloat())
+    // Single collector tracks HorizontalPager progress smoothly with zero recomposition per frame
+    LaunchedEffect(pagerState, items.size) {
+        snapshotFlow {
+            Triple(
+                pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                pagerState.isScrollInProgress,
+                barWidthPx.intValue
+            )
+        }.collect { (posRaw, pagerBusy, widthInt) ->
+            val target = programmaticTarget
+            if (target != null && !pagerBusy && pagerState.currentPage == target) {
+                programmaticTarget = null
+            }
+            if (dragging.value || programmaticTarget != null || !pagerBusy) return@collect
+            val w = widthInt.toFloat()
+            if (w <= horizontalInsetPx * 2f) return@collect
+            val slotW = (w - horizontalInsetPx * 2f) / items.size
+            val pos = posRaw.coerceIn(0f, items.lastIndex.toFloat())
             val l = horizontalInsetPx + pos * slotW
-            val r = l + slotW
             left.snapTo(l)
-            right.snapTo(r)
+            right.snapTo(l + slotW)
         }
     }
 
     // Settle capsule cleanly whenever drag or pager scrolling ends
-    LaunchedEffect(selectedIndex, settleGen, items.size) {
-        snapshotFlow { Triple(barWidthPx.intValue, dragging.value, isPagerScrolling) }
+    LaunchedEffect(selectedIndex, settleGen, items.size, pagerState) {
+        snapshotFlow { Triple(barWidthPx.intValue, dragging.value, pagerState.isScrollInProgress) }
             .collectLatest { (currentW, isDrag, pagerBusy) ->
                 if (isDrag) return@collectLatest
                 if (pagerBusy && programmaticTarget == null) return@collectLatest
