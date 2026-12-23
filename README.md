@@ -59,6 +59,7 @@ HyperEnhanced/
 
 ## 相关文档
 
+- [新增功能开发规范](docs/feature-development-spec.md)
 - [二期路线图：社区模块整合计划](docs/roadmap-phase2-consolidation.md)
 - [未来 UI 架构蓝图](docs/ui-architecture-blueprint.md)
 - [第一期设计文档](docs/superpowers/specs/2026-12-23-hyper-enhanced-phase1-design.md)
