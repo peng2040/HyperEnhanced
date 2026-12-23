@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">HyperEnhanced</string>
+    <string name="xposed_description">HyperOS 4 系统增强模块：支持 .ics 双向导入小米日历与小爱课程表，提供课前双保险提醒</string>
+</resources>
