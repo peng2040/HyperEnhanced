@@ -19,9 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -37,6 +40,7 @@ import com.hyper.enhanced.ui.ClassAlarmControlBottomSheet
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -44,6 +48,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 class IcsImportActivity : ComponentActivity() {
+
+    private var activeBridgeMode by mutableStateOf(MODE_CHOOSER)
+    private var activeIncomingUri by mutableStateOf<Uri?>(null)
+    private var intentNonce by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,36 +62,53 @@ class IcsImportActivity : ComponentActivity() {
         window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
 
-        val incomingUri = extractIncomingUri(intent)
-        val bridgeMode = intent?.getStringExtra(EXTRA_BRIDGE_MODE) ?: MODE_CHOOSER
+        if (!applyIncomingIntent(intent)) {
+            finish()
+            return
+        }
         val repo = HyperEnhancedRepository(applicationContext)
 
         setContent {
             val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
             val scope = rememberCoroutineScope()
-            val prefs = remember { repo.loadPreferences() }
+            var prefs by remember(intentNonce) { mutableStateOf(repo.loadPreferences()) }
 
-            var selectedUri by remember { mutableStateOf(incomingUri) }
-            var schedule by remember { mutableStateOf<CourseScheduleModel?>(null) }
-            var parseError by remember { mutableStateOf<String?>(null) }
-            var importing by remember { mutableStateOf(false) }
-            var report by remember { mutableStateOf<CombinedImportReport?>(null) }
+            val bridgeMode = activeBridgeMode
+            var selectedUriString by rememberSaveable(intentNonce) {
+                mutableStateOf(activeIncomingUri?.toString())
+            }
+            var parseRequestId by rememberSaveable(intentNonce) { mutableIntStateOf(0) }
+            var schedule by remember(intentNonce) { mutableStateOf<CourseScheduleModel?>(null) }
+            var parseError by remember(intentNonce) { mutableStateOf<String?>(null) }
+            var importing by remember(intentNonce) { mutableStateOf(false) }
+            var report by remember(intentNonce) { mutableStateOf<CombinedImportReport?>(null) }
 
-            var collections by remember { mutableStateOf<List<CalendarCollectionInfo>>(emptyList()) }
-            var readableCalendars by remember { mutableStateOf<List<CalendarAccountInfo>>(emptyList()) }
-            var smartAlarmConfig by remember { mutableStateOf(repo.loadSmartAlarmConfig()) }
-            var smartAlarmPreview by remember { mutableStateOf<SmartAlarmSyncResult?>(null) }
-            var busyKey by remember { mutableStateOf<String?>(null) }
-            var sheetStatus by remember { mutableStateOf<String?>(null) }
-            var pendingExportTarget by remember { mutableStateOf<CalendarAccountInfo?>(null) }
+            var collections by remember(intentNonce) { mutableStateOf<List<CalendarCollectionInfo>>(emptyList()) }
+            var readableCalendars by remember(intentNonce) { mutableStateOf<List<CalendarAccountInfo>>(emptyList()) }
+            var smartAlarmConfig by remember(intentNonce) { mutableStateOf(repo.loadSmartAlarmConfig()) }
+            var smartAlarmPreview by remember(intentNonce) { mutableStateOf<SmartAlarmSyncResult?>(null) }
+            var busyKey by remember(intentNonce) { mutableStateOf<String?>(null) }
+            var sheetStatus by remember(intentNonce) { mutableStateOf<String?>(null) }
+            var pendingExportCalId by rememberSaveable { mutableLongStateOf(-1L) }
+            var pendingExportCalName by rememberSaveable { mutableStateOf("") }
             var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+            val isBusy = importing || busyKey != null
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) {
+            ) { results ->
                 val action = pendingActionAfterPermission
                 pendingActionAfterPermission = null
-                action?.invoke()
+                if (results.isNotEmpty() && results.values.all { it }) {
+                    action?.invoke()
+                } else {
+                    sheetStatus = "已拒绝所需系统权限，操作未执行"
+                    Toast.makeText(
+                        this@IcsImportActivity,
+                        "需要授予日历或通知权限才能继续",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
 
             fun ensurePermissionsThen(
@@ -104,6 +129,7 @@ class IcsImportActivity : ComponentActivity() {
                     onReady()
                     return
                 }
+                if (pendingActionAfterPermission != null) return
                 scope.launch {
                     val rootOk = repo.grantAllPermissionsViaRoot()
                     if (rootOk) {
@@ -119,9 +145,11 @@ class IcsImportActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
-                    selectedUri = uri
+                    schedule = null
                     parseError = null
                     report = null
+                    selectedUriString = uri.toString()
+                    parseRequestId++
                 } else if (schedule == null) {
                     finish()
                 }
@@ -130,29 +158,38 @@ class IcsImportActivity : ComponentActivity() {
             val createExportDoc = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("text/calendar")
             ) { outputUri ->
-                val target = pendingExportTarget
-                pendingExportTarget = null
-                if (outputUri != null && target != null) {
+                val targetId = pendingExportCalId
+                val targetName = pendingExportCalName
+                pendingExportCalId = -1L
+                pendingExportCalName = ""
+                if (outputUri != null && targetId > 0L) {
                     busyKey = "export"
                     scope.launch {
-                        repo.exportCalendarToUri(target.id, target.displayName, outputUri)
-                            .onSuccess { count ->
-                                sheetStatus = "已导出「${target.displayName}」（共 $count 条日程）"
-                                Toast.makeText(this@IcsImportActivity, "导出成功（$count 条日程）", Toast.LENGTH_SHORT).show()
+                        try {
+                            val result = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                repo.exportCalendarToUri(targetId, targetName, outputUri)
                             }
-                            .onFailure { err ->
-                                sheetStatus = "导出失败：${err.message}"
-                            }
-                        busyKey = null
+                            result
+                                .onSuccess { count ->
+                                    sheetStatus = "已导出「$targetName」（共 $count 条日程）"
+                                    Toast.makeText(this@IcsImportActivity, "导出成功（$count 条日程）", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { err ->
+                                    sheetStatus = "导出失败：${err.message}"
+                                }
+                        } finally {
+                            busyKey = null
+                        }
                     }
                 }
             }
 
             // Trigger initial native SAF picker or data load per bridge mode
-            LaunchedEffect(bridgeMode) {
+            LaunchedEffect(bridgeMode, intentNonce) {
+                prefs = repo.loadPreferences()
                 when (bridgeMode) {
                     MODE_CALENDAR_IMPORT, MODE_XIAOAI_IMPORT -> {
-                        if (selectedUri == null) {
+                        if (selectedUriString == null) {
                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                         }
                     }
@@ -168,21 +205,34 @@ class IcsImportActivity : ComponentActivity() {
                     }
                     MODE_CLASS_ALARM_CONTROL -> {
                         smartAlarmConfig = repo.loadSmartAlarmConfig()
-                        smartAlarmPreview = repo.previewSmartAlarms(smartAlarmConfig)
                     }
                     else -> {
-                        if (selectedUri == null) {
+                        if (selectedUriString == null) {
                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                         }
                     }
                 }
             }
 
-            LaunchedEffect(selectedUri) {
-                val uri = selectedUri ?: return@LaunchedEffect
+            // Automatically cancel stale preview requests when user adjusts switches/steppers rapidly
+            LaunchedEffect(bridgeMode, intentNonce, smartAlarmConfig) {
+                if (bridgeMode == MODE_CLASS_ALARM_CONTROL) {
+                    smartAlarmPreview = repo.previewSmartAlarms(smartAlarmConfig)
+                }
+            }
+
+            LaunchedEffect(selectedUriString, parseRequestId, intentNonce) {
+                val uriStr = selectedUriString ?: return@LaunchedEffect
+                val uri = Uri.parse(uriStr)
                 repo.parseUri(uri)
-                    .onSuccess { schedule = it }
-                    .onFailure { parseError = it.message ?: "无法解析 .ics 文件" }
+                    .onSuccess {
+                        schedule = it
+                        parseError = null
+                    }
+                    .onFailure {
+                        schedule = null
+                        parseError = it.message ?: "无法解析 .ics 文件"
+                    }
             }
 
             MiuixTheme(controller = themeController) {
@@ -193,50 +243,70 @@ class IcsImportActivity : ComponentActivity() {
                             busyKey = busyKey,
                             statusMessage = sheetStatus,
                             onImportPreset = { spec ->
+                                if (isBusy) return@CalendarPresetsBottomSheet
                                 ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    if (isBusy) return@ensurePermissionsThen
                                     busyKey = spec.key
                                     scope.launch {
-                                        val (res, note) = repo.importBuiltInPreset(spec)
-                                        collections = repo.listManagedCollections()
-                                        sheetStatus = if (res.success) {
-                                            "$note（共写入 ${res.insertedCount} 条日程）"
-                                        } else {
-                                            res.errorMessage ?: "预设导入失败"
+                                        try {
+                                            val (res, note) = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                repo.importBuiltInPreset(spec)
+                                            }
+                                            collections = repo.listManagedCollections()
+                                            sheetStatus = if (res.success) {
+                                                "$note（共写入 ${res.insertedCount} 条日程）"
+                                            } else {
+                                                res.errorMessage ?: "预设导入失败"
+                                            }
+                                        } finally {
+                                            busyKey = null
                                         }
-                                        busyKey = null
                                     }
                                 }
                             },
                             onImportOnlineUrl = { url, customName, colorInt ->
+                                if (isBusy) return@CalendarPresetsBottomSheet
                                 ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    if (isBusy) return@ensurePermissionsThen
                                     busyKey = "online_sub"
                                     scope.launch {
-                                        repo.importOnlineSubscription(url, customName, colorInt)
-                                            .onSuccess { res ->
-                                                collections = repo.listManagedCollections()
-                                                sheetStatus = if (res.success) {
-                                                    "已订阅「${res.calendarDisplayName}」（${res.insertedCount} 条日程）"
-                                                } else res.errorMessage
+                                        try {
+                                            val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                repo.importOnlineSubscription(url, customName, colorInt)
                                             }
-                                            .onFailure { err ->
+                                            res.onSuccess { imp ->
+                                                collections = repo.listManagedCollections()
+                                                sheetStatus = if (imp.success) {
+                                                    "已订阅「${imp.calendarDisplayName}」（${imp.insertedCount} 条日程）"
+                                                } else imp.errorMessage
+                                            }.onFailure { err ->
                                                 sheetStatus = "拉取失败：${err.message}"
                                             }
-                                        busyKey = null
+                                        } finally {
+                                            busyKey = null
+                                        }
                                     }
                                 }
                             },
                             onDeleteCollection = { col ->
+                                if (isBusy) return@CalendarPresetsBottomSheet
                                 ensurePermissionsThen(needCalendar = true, needNotifications = false) {
+                                    if (isBusy) return@ensurePermissionsThen
                                     busyKey = "del_${col.calendarId}"
                                     scope.launch {
-                                        val ok = repo.deleteManagedCollection(col.calendarId)
-                                        collections = repo.listManagedCollections()
-                                        sheetStatus = if (ok) "已彻底删除合订集「${col.displayName}」" else "删除失败"
-                                        busyKey = null
+                                        try {
+                                            val ok = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                repo.deleteManagedCollection(col.calendarId)
+                                            }
+                                            collections = repo.listManagedCollections()
+                                            sheetStatus = if (ok) "已彻底删除合订集「${col.displayName}」" else "删除失败"
+                                        } finally {
+                                            busyKey = null
+                                        }
                                     }
                                 }
                             },
-                            onDismiss = { finish() }
+                            onDismiss = { if (!isBusy) finish() }
                         )
                     }
 
@@ -246,11 +316,13 @@ class IcsImportActivity : ComponentActivity() {
                             exporting = busyKey == "export",
                             statusMessage = sheetStatus,
                             onSelectCalendar = { cal ->
-                                pendingExportTarget = cal
+                                if (isBusy) return@CalendarExportBottomSheet
+                                pendingExportCalId = cal.id
+                                pendingExportCalName = cal.displayName
                                 val safeName = cal.displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "calendar" }
                                 createExportDoc.launch("$safeName.ics")
                             },
-                            onDismiss = { finish() }
+                            onDismiss = { if (!isBusy) finish() }
                         )
                     }
 
@@ -262,46 +334,60 @@ class IcsImportActivity : ComponentActivity() {
                             statusMessage = sheetStatus,
                             onConfigChange = { updated ->
                                 smartAlarmConfig = updated
-                                repo.saveSmartAlarmConfig(updated)
                                 scope.launch {
-                                    smartAlarmPreview = repo.previewSmartAlarms(updated)
+                                    withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                        repo.saveSmartAlarmConfig(updated)
+                                    }
                                 }
                             },
                             onSyncNow = {
+                                if (isBusy) return@ClassAlarmControlBottomSheet
                                 ensurePermissionsThen(
                                     needCalendar = false,
                                     needNotifications = smartAlarmConfig.countdownEnabled
                                 ) {
+                                    if (isBusy) return@ensurePermissionsThen
                                     busyKey = "smart_alarm"
                                     scope.launch {
-                                        repo.saveSmartAlarmConfig(smartAlarmConfig)
-                                        val res = repo.syncSmartAlarms(forceManual = true)
-                                        smartAlarmConfig = res.config
-                                        smartAlarmPreview = res
-                                        sheetStatus = if (res.success) {
-                                            "已生效：${res.summaryMessage}"
-                                        } else {
-                                            res.errorMessage ?: "同步失败"
+                                        try {
+                                            val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                repo.saveSmartAlarmConfig(smartAlarmConfig)
+                                                repo.syncSmartAlarms(forceManual = true)
+                                            }
+                                            smartAlarmConfig = res.config
+                                            smartAlarmPreview = res
+                                            sheetStatus = if (res.success) {
+                                                "已生效：${res.summaryMessage}"
+                                            } else {
+                                                res.errorMessage ?: "同步失败"
+                                            }
+                                        } finally {
+                                            busyKey = null
                                         }
-                                        busyKey = null
                                     }
                                 }
                             },
                             onDisableAll = {
+                                if (isBusy) return@ClassAlarmControlBottomSheet
                                 busyKey = "smart_alarm"
                                 scope.launch {
-                                    val res = repo.disableAllSmartAlarms()
-                                    smartAlarmConfig = res.config
-                                    smartAlarmPreview = res
-                                    sheetStatus = if (res.success) {
-                                        "已关闭全部课表闹钟与实时上课倒计时"
-                                    } else {
-                                        res.errorMessage ?: "关闭失败"
+                                    try {
+                                        val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                            repo.disableAllSmartAlarms()
+                                        }
+                                        smartAlarmConfig = res.config
+                                        smartAlarmPreview = res
+                                        sheetStatus = if (res.success) {
+                                            "已关闭全部课表闹钟与实时上课倒计时"
+                                        } else {
+                                            res.errorMessage ?: "关闭失败"
+                                        }
+                                    } finally {
+                                        busyKey = null
                                     }
-                                    busyKey = null
                                 }
                             },
-                            onDismiss = { finish() }
+                            onDismiss = { if (!isBusy) finish() }
                         )
                     }
 
@@ -315,39 +401,55 @@ class IcsImportActivity : ComponentActivity() {
                                     initialPrefs = prefs,
                                     importing = importing,
                                     report = report,
-                                    onDismiss = { finish() },
+                                    onDismiss = { if (!isBusy) finish() },
                                     onRepickFile = {
-                                        openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                                        if (!isBusy) {
+                                            openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
+                                        }
                                     },
                                     onConfirm = { customName, toCal, toXiaoAi, enableRem, colorInt, targetExistingXiaoAi ->
+                                        if (isBusy) return@IcsImportBottomSheet
                                         ensurePermissionsThen(
                                             needCalendar = toCal,
                                             needNotifications = enableRem
                                         ) {
+                                            if (isBusy) return@ensurePermissionsThen
                                             importing = true
                                             scope.launch {
-                                                val renamed = parsed.copy(name = customName)
-                                                val res = repo.executeImport(
-                                                    schedule = renamed,
-                                                    toCalendar = toCal,
-                                                    toXiaoAi = toXiaoAi,
-                                                    enableReminder = enableRem,
-                                                    leadMinutes = prefs.leadMinutes,
-                                                    dedupMode = prefs.dedupMode,
-                                                    collectionColor = colorInt,
-                                                    targetExistingXiaoAiTable = targetExistingXiaoAi
-                                                )
-                                                report = res
-                                                importing = false
-                                                if (bridgeMode == MODE_XIAOAI_IMPORT && res.xiaoAiResult?.success == true) {
-                                                    Toast.makeText(
-                                                        this@IcsImportActivity,
-                                                        "已写入「$customName」，正在返回小爱课程表自动同步",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                    finish()
-                                                } else {
-                                                    Toast.makeText(this@IcsImportActivity, "导入已完成", Toast.LENGTH_SHORT).show()
+                                                try {
+                                                    val renamed = parsed.copy(name = customName)
+                                                    val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                        repo.executeImport(
+                                                            schedule = renamed,
+                                                            toCalendar = toCal,
+                                                            toXiaoAi = toXiaoAi,
+                                                            enableReminder = enableRem,
+                                                            leadMinutes = prefs.leadMinutes,
+                                                            dedupMode = prefs.dedupMode,
+                                                            collectionColor = colorInt,
+                                                            targetExistingXiaoAiTable = targetExistingXiaoAi
+                                                        )
+                                                    }
+                                                    report = res
+                                                    val calOk = res.calendarResult?.success
+                                                    val xaOk = res.xiaoAiResult?.success
+                                                    val results = listOfNotNull(calOk, xaOk)
+                                                    if (bridgeMode == MODE_XIAOAI_IMPORT && xaOk == true) {
+                                                        Toast.makeText(
+                                                            this@IcsImportActivity,
+                                                            "已写入「$customName」，正在返回小爱课程表自动同步",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                        finish()
+                                                    } else if (results.isNotEmpty() && results.all { it }) {
+                                                        Toast.makeText(this@IcsImportActivity, "导入已完成", Toast.LENGTH_SHORT).show()
+                                                    } else if (results.any { it }) {
+                                                        Toast.makeText(this@IcsImportActivity, "部分导入失败，请查看详情", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        Toast.makeText(this@IcsImportActivity, "导入失败，请查看原因后重试", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                } finally {
+                                                    importing = false
                                                 }
                                             }
                                         }
@@ -370,7 +472,7 @@ class IcsImportActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            selectedUri != null -> {
+                            selectedUriString != null -> {
                                 NativePickerSheetFrame(
                                     title = "正在解析 .ics 文件...",
                                     onDismiss = { finish() }
@@ -388,6 +490,35 @@ class IcsImportActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIncomingIntent(intent)
+    }
+
+    private fun applyIncomingIntent(intent: Intent?): Boolean {
+        val action = intent?.action
+        val isExternalFileIntent = action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND
+        if (isExternalFileIntent) {
+            activeBridgeMode = MODE_CHOOSER
+            activeIncomingUri = extractIncomingUri(intent)
+            intentNonce++
+            return true
+        }
+        val requestedMode = intent?.getStringExtra(EXTRA_BRIDGE_MODE) ?: MODE_CHOOSER
+        if (requestedMode != MODE_CHOOSER) {
+            val caller = callingPackage ?: referrer?.host
+            if (caller != null && caller !in TRUSTED_BRIDGE_CALLERS) {
+                Toast.makeText(this, "已拒绝未知来源的桥接请求", Toast.LENGTH_SHORT).show()
+                return false
+            }
+        }
+        activeBridgeMode = requestedMode
+        activeIncomingUri = extractIncomingUri(intent)
+        intentNonce++
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -414,5 +545,14 @@ class IcsImportActivity : ComponentActivity() {
         const val MODE_CALENDAR_EXPORT = "calendar_export"
         const val MODE_XIAOAI_IMPORT = "xiaoai_import"
         const val MODE_CLASS_ALARM_CONTROL = "class_alarm_control"
+
+        private val TRUSTED_BRIDGE_CALLERS = setOf(
+            "com.android.calendar",
+            "com.miui.voiceassist",
+            "com.android.deskclock",
+            "com.hyper.enhanced",
+            "com.android.systemui",
+            "android"
+        )
     }
 }

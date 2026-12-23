@@ -160,15 +160,4 @@ object RootShell {
         }
         return exec("am force-stop ${shellQuote(packageName)}")
     }
-
-    suspend fun restartPackage(packageName: String): RootCommandResult {
-        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
-            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
-        }
-        val qPkg = shellQuote(packageName)
-        return exec(
-            "am force-stop $qPkg",
-            "monkey -p $qPkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
-        )
-    }
 }

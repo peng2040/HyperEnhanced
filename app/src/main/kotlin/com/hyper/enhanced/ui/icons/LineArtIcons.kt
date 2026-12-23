@@ -53,37 +53,6 @@ object LineArtIcons {
         }.build()
     }
 
-    val ScheduleBell: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "LineArtScheduleBell",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                stroke = strokeBrush,
-                strokeLineWidth = 1.75f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(6.5f, 10f)
-                curveTo(6.5f, 6.96f, 8.96f, 4.5f, 12f, 4.5f)
-                curveTo(15.04f, 4.5f, 17.5f, 6.96f, 17.5f, 10f)
-                verticalLineTo(14.2f)
-                lineTo(19f, 16.5f)
-                horizontalLineTo(5f)
-                lineTo(6.5f, 14.2f)
-                close()
-                moveTo(10f, 19f)
-                curveTo(10.5f, 20.1f, 11.2f, 20.6f, 12f, 20.6f)
-                curveTo(12.8f, 20.6f, 13.5f, 20.1f, 14f, 19f)
-                moveTo(12f, 2.5f)
-                verticalLineTo(4.2f)
-            }
-        }.build()
-    }
-
     val SettingsSliders: ImageVector by lazy {
         ImageVector.Builder(
             name = "LineArtSettingsSliders",
@@ -435,35 +404,6 @@ object LineArtIcons {
                 horizontalLineTo(17f)
                 curveTo(18.38f, 20f, 19.5f, 18.88f, 19.5f, 17.5f)
                 verticalLineTo(15.5f)
-            }
-        }.build()
-    }
-
-    val LayersPreset: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "LineArtLayersPreset",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                stroke = strokeBrush,
-                strokeLineWidth = 1.75f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(12f, 4f)
-                lineTo(20f, 8.2f)
-                lineTo(12f, 12.4f)
-                lineTo(4f, 8.2f)
-                close()
-                moveTo(4f, 12.2f)
-                lineTo(12f, 16.4f)
-                lineTo(20f, 12.2f)
-                moveTo(4f, 16.2f)
-                lineTo(12f, 20.4f)
-                lineTo(20f, 16.2f)
             }
         }.build()
     }

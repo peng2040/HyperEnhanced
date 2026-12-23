@@ -17,7 +17,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
 
 object HyperMotion {
@@ -38,12 +37,6 @@ object HyperMotion {
 
     /** Smooth interruptible spring for spatial movement and page transitions. */
     val SpatialSpring = folmeSpringSpec<IntOffset>(
-        damping = 0.92f,
-        response = 0.34f
-    )
-
-    /** Smooth interruptible spring for vertical expand/shrink transitions. */
-    val SizeSpring = folmeSpringSpec<IntSize>(
         damping = 0.92f,
         response = 0.34f
     )

@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,10 +76,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastRoundToInt
@@ -90,8 +93,10 @@ import com.hyper.enhanced.ui.icons.LineArtIcons
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -206,7 +211,11 @@ fun HyperEnhancedRoot(
                         }
                     )
                 } else {
-                    val scrollBehavior = MiuixScrollBehavior()
+                    val sb0 = MiuixScrollBehavior()
+                    val sb1 = MiuixScrollBehavior()
+                    val sb2 = MiuixScrollBehavior()
+                    val scrollBehaviors = remember(sb0, sb1, sb2) { listOf(sb0, sb1, sb2) }
+                    val activeScrollBehavior = scrollBehaviors[pagerState.currentPage]
                     val pageTitle = when (pagerState.currentPage) {
                         0 -> "HyperEnhanced"
                         1 -> "设置"
@@ -217,7 +226,7 @@ fun HyperEnhancedRoot(
                         topBar = {
                             TopAppBar(
                                 title = pageTitle,
-                                scrollBehavior = scrollBehavior,
+                                scrollBehavior = activeScrollBehavior,
                                 actions = {
                                     when (pagerState.currentPage) {
                                         0 -> IconButton(
@@ -300,7 +309,7 @@ fun HyperEnhancedRoot(
                                     searchQuery = searchQuery,
                                     onSearchQueryChange = { searchQuery = it },
                                     contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehavior,
+                                    scrollBehavior = scrollBehaviors[0],
                                     onRefreshEnv = {
                                         haptics.tap()
                                         onRefreshEnv()
@@ -313,7 +322,7 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     env = env,
                                     contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehavior,
+                                    scrollBehavior = scrollBehaviors[1],
                                     onUpdatePrefs = onUpdatePrefs,
                                     onGrantPermissionsRoot = {
                                         haptics.tap()
@@ -324,7 +333,7 @@ fun HyperEnhancedRoot(
                                     env = env,
                                     lsposedFramework = lsposedFramework,
                                     contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehavior
+                                    scrollBehavior = scrollBehaviors[2]
                                 )
                             }
                         }
@@ -545,7 +554,7 @@ private fun HomeAppsTab(
                     Text(
                         text = when {
                             fullyActive -> lsposedFramework.ifBlank { "LSPosed 与 KernelSU 已就绪" }
-                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选日历与超级小爱作用域"
+                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选日历、超级小爱与时钟作用域"
                             else -> "已注册系统 .ics 打开方式，点击 .ics 文件即可弹出导入窗口"
                         },
                         style = MiuixTheme.textStyles.body2,
@@ -1041,7 +1050,7 @@ private fun AboutTab(
                         title = "LSPosed 框架",
                         subtitle = when {
                             env?.lsposedActive == true -> lsposedFramework.ifBlank { "已激活 (API 102)" }
-                            env != null -> "未激活（请在 LSPosed 勾选日历与超级小爱作用域）"
+                            env != null -> "未激活（请在 LSPosed 勾选日历、超级小爱与时钟作用域）"
                             else -> "检测中..."
                         }
                     )
@@ -1078,18 +1087,21 @@ private fun AboutTab(
 @Composable
 private fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
     val context = LocalContext.current
-    return remember(packageName) {
-        runCatching {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            val width = drawable.intrinsicWidth.coerceIn(64, 192)
-            val height = drawable.intrinsicHeight.coerceIn(64, 192)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            drawable.setBounds(0, 0, canvas.width, canvas.height)
-            drawable.draw(canvas)
-            bitmap.asImageBitmap()
-        }.getOrNull()
+    val density = LocalDensity.current
+    val targetPx = with(density) { 42.dp.roundToPx().coerceIn(96, 256) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = packageName, key2 = targetPx) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val drawable = context.packageManager.getApplicationIcon(packageName)
+                val bitmap = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, targetPx, targetPx)
+                drawable.draw(canvas)
+                bitmap.asImageBitmap()
+            }.getOrNull()
+        }
     }
+    return bitmap
 }
 
 @Composable
@@ -1105,8 +1117,10 @@ private fun DraggableFloatingNavBar(
     val haptics = rememberHyperHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val horizontalInsetPx = with(density) { 6.dp.toPx() }
     val onSelectState by rememberUpdatedState(onSelect)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
 
     val barWidthPx = remember { mutableIntStateOf(0) }
     val dragging = remember { mutableStateOf(false) }
@@ -1114,6 +1128,7 @@ private fun DraggableFloatingNavBar(
     val left = remember { Animatable(0f) }
     val right = remember { Animatable(0f) }
     var settleGen by remember { mutableIntStateOf(0) }
+    var programmaticTarget by remember { mutableStateOf<Int?>(null) }
 
     fun animateIndicator(
         newLeft: Float,
@@ -1126,9 +1141,17 @@ private fun DraggableFloatingNavBar(
         scope.launch { right.animateTo(newRight, rightSpring) }
     }
 
-    // Sync continuously with HorizontalPager swipe when user is swiping page content
-    LaunchedEffect(pagerScrollPosition, isPagerScrolling, barWidthPx.intValue) {
-        if (dragging.value) return@LaunchedEffect
+    // Clear programmatic target once pager finishes navigating there
+    LaunchedEffect(selectedIndex, isPagerScrolling, programmaticTarget) {
+        val target = programmaticTarget
+        if (target != null && !isPagerScrolling && selectedIndex == target) {
+            programmaticTarget = null
+        }
+    }
+
+    // Sync continuously with HorizontalPager swipe only for user-driven page drags
+    LaunchedEffect(pagerScrollPosition, isPagerScrolling, barWidthPx.intValue, programmaticTarget) {
+        if (dragging.value || programmaticTarget != null) return@LaunchedEffect
         val w = barWidthPx.intValue.toFloat()
         if (w <= horizontalInsetPx * 2f) return@LaunchedEffect
         val slotW = (w - horizontalInsetPx * 2f) / items.size
@@ -1141,22 +1164,25 @@ private fun DraggableFloatingNavBar(
         }
     }
 
-    // Settle capsule cleanly on selection change or drag release
+    // Settle capsule cleanly whenever drag or pager scrolling ends
     LaunchedEffect(selectedIndex, settleGen, items.size) {
-        snapshotFlow { barWidthPx.intValue }.collectLatest { currentW ->
-            if (dragging.value || isPagerScrolling) return@collectLatest
-            val w = currentW.toFloat()
-            if (w <= horizontalInsetPx * 2f) return@collectLatest
-            val slotW = (w - horizontalInsetPx * 2f) / items.size
-            val targetL = horizontalInsetPx + selectedIndex * slotW
-            val targetR = targetL + slotW
-            if (right.value <= left.value) {
-                left.snapTo(targetL)
-                right.snapTo(targetR)
-            } else {
-                animateIndicator(targetL, targetR)
+        snapshotFlow { Triple(barWidthPx.intValue, dragging.value, isPagerScrolling) }
+            .collectLatest { (currentW, isDrag, pagerBusy) ->
+                if (isDrag) return@collectLatest
+                if (pagerBusy && programmaticTarget == null) return@collectLatest
+                val w = currentW.toFloat()
+                if (w <= horizontalInsetPx * 2f) return@collectLatest
+                val slotW = (w - horizontalInsetPx * 2f) / items.size
+                val targetIndex = programmaticTarget ?: selectedIndex
+                val targetL = horizontalInsetPx + targetIndex * slotW
+                val targetR = targetL + slotW
+                if (right.value <= left.value) {
+                    left.snapTo(targetL)
+                    right.snapTo(targetR)
+                } else {
+                    animateIndicator(targetL, targetR)
+                }
             }
-        }
     }
 
     val indicatorColor by animateColorAsState(
@@ -1190,20 +1216,23 @@ private fun DraggableFloatingNavBar(
                 .clip(RoundedCornerShape(30.dp))
                 .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
                 .onSizeChanged { barWidthPx.intValue = it.width }
-                .pointerInput(items.size, horizontalInsetPx) {
+                .pointerInput(items.size, horizontalInsetPx, layoutDirection) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val w = size.width.toFloat()
                         if (w <= horizontalInsetPx * 2f) return@awaitEachGesture
                         val slotW = (w - horizontalInsetPx * 2f) / items.size
-                        fun indexAt(x: Float): Int = ((x - horizontalInsetPx) / slotW)
+                        val isRtl = layoutDirection == LayoutDirection.Rtl
+                        fun logicalX(x: Float): Float = if (isRtl) w - x else x
+                        fun indexAt(lx: Float): Int = ((lx - horizontalInsetPx) / slotW)
                             .toInt()
                             .coerceIn(0, items.lastIndex)
 
-                        val downX = down.position.x
+                        val downX = logicalX(down.position.x)
                         var curIdx = indexAt(downX)
                         previewIndex.intValue = curIdx
                         dragging.value = true
+                        programmaticTarget = null
                         val initL = horizontalInsetPx + curIdx * slotW
                         animateIndicator(initL, initL + slotW)
                         var grabOffset = Float.NaN
@@ -1214,16 +1243,17 @@ private fun DraggableFloatingNavBar(
                                 if (change.isConsumed) break
                                 if (!change.pressed) {
                                     if (change.changedToUp()) {
-                                        val finalIdx = indexAt(change.position.x)
-                                        if (finalIdx != selectedIndex) {
+                                        val finalIdx = indexAt(logicalX(change.position.x))
+                                        if (finalIdx != currentSelectedIndex) {
                                             haptics.tick()
+                                            programmaticTarget = finalIdx
                                         }
                                         onSelectState(finalIdx)
                                         change.consume()
                                     }
                                     break
                                 }
-                                val curX = change.position.x
+                                val curX = logicalX(change.position.x)
                                 if (grabOffset.isNaN()) {
                                     if (abs(curX - downX) < viewConfiguration.touchSlop) {
                                         val hoverIdx = indexAt(curX)
@@ -1239,7 +1269,8 @@ private fun DraggableFloatingNavBar(
                                 val minL = horizontalInsetPx
                                 val maxL = (w - horizontalInsetPx - slotW).coerceAtLeast(minL)
                                 val targetL = (curX - grabOffset).coerceIn(minL, maxL)
-                                val delta = change.position.x - change.previousPosition.x
+                                val rawDelta = change.position.x - change.previousPosition.x
+                                val delta = if (isRtl) -rawDelta else rawDelta
                                 val stretch = (delta * 0.28f).coerceIn(-12f, 12f)
                                 val stretchedL = (targetL + minOf(0f, stretch)).coerceAtLeast(minL)
                                 val stretchedR = (targetL + slotW + maxOf(0f, stretch)).coerceAtMost(w - horizontalInsetPx)

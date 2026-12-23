@@ -16,14 +16,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperEnhancedRoot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -44,6 +47,7 @@ class MainActivity : ComponentActivity() {
 
             var env by remember { mutableStateOf<EnvironmentStatus?>(null) }
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
+            val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
 
             fun showFeedback(message: String, isError: Boolean = false) {
@@ -86,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(lsposedActive) {
                 env = repo.probeEnvironment(lsposedActive)
-                repo.syncHookConfigToHosts(prefs)
+                repo.syncHookConfigToHosts(latestPrefs)
             }
 
             HyperEnhancedRoot(
@@ -99,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         val probed = repo.probeEnvironment(lsposedActive)
                         env = probed
-                        val synced = repo.syncHookConfigToHosts(prefs)
+                        val synced = repo.syncHookConfigToHosts(latestPrefs)
                         val summary = when {
                             probed.kernelSuRootGranted && probed.lsposedActive ->
                                 if (synced) "环境已刷新 · KSU + LSPosed 已就绪，配置已同步" else "环境已刷新 · KSU + LSPosed 已就绪"
@@ -121,14 +125,21 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onUpdatePrefs = { updated ->
+                    val hookChanged = repo.hasHookConfigChanged(prefs, updated)
                     prefs = updated
                     repo.savePreferences(updated)
-                    scope.launch {
-                        val synced = repo.syncHookConfigToHosts(updated)
-                        if (synced) {
-                            showFeedback("设置已保存并同步到宿主，重启对应应用生效")
-                        } else {
-                            showFeedback("设置已保存（未获取 Root，宿主配置未同步）", isError = true)
+                    if (!hookChanged) {
+                        showFeedback("本地偏好已保存")
+                    } else {
+                        HyperEnhancedApp.appScope.launch {
+                            val synced = repo.syncHookConfigToHosts(updated)
+                            withContext(Dispatchers.Main) {
+                                if (synced) {
+                                    showFeedback("设置已保存并同步到宿主，重启对应应用生效")
+                                } else {
+                                    showFeedback("设置已保存（宿主配置未能同步，请检查 Root）", isError = true)
+                                }
+                            }
                         }
                     }
                 },

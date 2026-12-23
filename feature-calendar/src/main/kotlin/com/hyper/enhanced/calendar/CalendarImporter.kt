@@ -37,60 +37,6 @@ object CalendarImporter {
             .build()
     }
 
-    suspend fun listWritableCalendars(context: Context): List<CalendarAccountInfo> = withContext(Dispatchers.IO) {
-        if (!hasCalendarPermission(context)) {
-            RootShell.grantModulePermissions(context.packageName)
-        }
-        if (!hasCalendarPermission(context)) return@withContext emptyList()
-
-        val projection = arrayOf(
-            CalendarContract.Calendars._ID,
-            CalendarContract.Calendars.ACCOUNT_NAME,
-            CalendarContract.Calendars.ACCOUNT_TYPE,
-            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-            CalendarContract.Calendars.IS_PRIMARY,
-            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
-            CalendarContract.Calendars.CALENDAR_COLOR,
-            CalendarContract.Calendars.NAME
-        )
-        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.DELETED} = 0"
-        val args = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
-
-        val result = mutableListOf<CalendarAccountInfo>()
-        runCatching {
-            context.contentResolver.query(
-                CalendarContract.Calendars.CONTENT_URI,
-                projection,
-                selection,
-                args,
-                "${CalendarContract.Calendars.IS_PRIMARY} DESC, ${CalendarContract.Calendars._ID} ASC"
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(0)
-                    val accName = cursor.getString(1).orEmpty()
-                    val accType = cursor.getString(2).orEmpty()
-                    val displayName = cursor.getString(3).orEmpty().ifBlank { accName }
-                    val isPrimary = cursor.getInt(4) == 1
-                    val color = cursor.getInt(6)
-                    val internalName = cursor.getString(7).orEmpty()
-                    val managed = accName == COLLECTION_ACCOUNT_NAME && internalName.startsWith(COLLECTION_NAME_PREFIX)
-                    val count = countEventsInCalendar(context, id)
-                    result += CalendarAccountInfo(
-                        id = id,
-                        accountName = accName,
-                        accountType = accType,
-                        displayName = displayName,
-                        isPrimary = isPrimary,
-                        color = color,
-                        eventCount = count,
-                        isManagedCollection = managed
-                    )
-                }
-            }
-        }
-        result
-    }
-
     suspend fun listAllReadableCalendars(context: Context): List<CalendarAccountInfo> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) {
             RootShell.grantModulePermissions(context.packageName)

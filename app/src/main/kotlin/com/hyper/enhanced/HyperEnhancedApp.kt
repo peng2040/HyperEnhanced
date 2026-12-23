@@ -6,16 +6,22 @@ import com.hyper.enhanced.reminder.ReminderNotifier
 import com.hyper.enhanced.root.RootShell
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 class HyperEnhancedApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
         RootShell.init()
-        ReminderNotifier.ensureChannel(this)
-        ClassReminderScheduler.rescheduleNext(this)
+        appScope.launch {
+            ReminderNotifier.ensureChannel(this@HyperEnhancedApp)
+            ClassReminderScheduler.rescheduleNext(this@HyperEnhancedApp)
+        }
 
         runCatching {
             XposedServiceHelper.registerListener(object : XposedServiceHelper.OnServiceListener {
@@ -26,12 +32,15 @@ class HyperEnhancedApp : Application() {
 
                 override fun onServiceDied(service: XposedService) {
                     _lsposedActive.value = false
+                    _lsposedFramework.value = ""
                 }
             })
         }
     }
 
     companion object {
+        val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         private val _lsposedActive = MutableStateFlow(false)
         val lsposedActive: StateFlow<Boolean> = _lsposedActive
 

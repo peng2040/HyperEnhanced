@@ -77,21 +77,28 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun NativePickerSheetFrame(
     title: String,
     subtitle: String? = null,
+    dismissible: Boolean = true,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    BackHandler(onBack = onDismiss)
+    BackHandler(enabled = dismissible, onBack = onDismiss)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
+            .then(
+                if (dismissible) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                } else {
+                    Modifier
+                }
             ),
         contentAlignment = Alignment.BottomCenter
     ) {
@@ -190,6 +197,7 @@ fun IcsImportBottomSheet(
     NativePickerSheetFrame(
         title = sheetTitle,
         subtitle = sheetSub,
+        dismissible = !importing,
         onDismiss = onDismiss
     ) {
         // Editable name field
@@ -306,28 +314,35 @@ fun IcsImportBottomSheet(
             }
         }
 
+        val anySucceeded = report != null && (
+            report.calendarResult?.success == true || report.xiaoAiResult?.success == true
+        )
+        val allFailed = report != null && !anySucceeded
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             TextButton(
-                text = if (onRepickFile != null && report == null) "重选文件" else "关闭",
+                text = if (onRepickFile != null && (report == null || allFailed)) "重选文件" else "关闭",
+                enabled = !importing,
                 onClick = {
                     haptics.tap()
-                    if (onRepickFile != null && report == null) onRepickFile() else onDismiss()
+                    if (onRepickFile != null && (report == null || allFailed)) onRepickFile() else onDismiss()
                 },
                 modifier = Modifier.weight(1f)
             )
             TextButton(
                 text = when {
                     importing -> "导入中..."
+                    allFailed -> "重试导入"
                     report != null -> "完成"
                     else -> "立即导入"
                 },
                 colors = ButtonDefaults.textButtonColorsPrimary(),
-                enabled = !importing && (report != null || toCalendar || toXiaoAi),
+                enabled = !importing && (anySucceeded || toCalendar || toXiaoAi),
                 onClick = {
-                    if (report != null) {
+                    if (anySucceeded) {
                         haptics.tap()
                         onDismiss()
                     } else {
@@ -366,6 +381,7 @@ fun CalendarPresetsBottomSheet(
     NativePickerSheetFrame(
         title = "预设与合订集管理",
         subtitle = "独立本地子日历管理：支持小米日历原生勾显，随时一键彻底删除",
+        dismissible = busyKey == null,
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {
@@ -589,6 +605,7 @@ fun CalendarExportBottomSheet(
     NativePickerSheetFrame(
         title = "导出日历为 .ics",
         subtitle = "选择要导出的日历或合订集，随后在系统文件选择器中指定保存位置",
+        dismissible = !exporting,
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {
@@ -698,6 +715,7 @@ fun ClassAlarmControlBottomSheet(
     NativePickerSheetFrame(
         title = "课表闹钟与上课倒计时",
         subtitle = subtitle,
+        dismissible = !syncing,
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {

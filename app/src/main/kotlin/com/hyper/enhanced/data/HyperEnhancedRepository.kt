@@ -2,7 +2,9 @@ package com.hyper.enhanced.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.hyper.enhanced.HyperEnhancedApp
 import com.hyper.enhanced.calendar.CalendarAccountInfo
 import com.hyper.enhanced.calendar.CalendarCollectionInfo
 import com.hyper.enhanced.calendar.CalendarIcsExporter
@@ -16,9 +18,6 @@ import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.DeskClockAlarmSyncer
-import com.hyper.enhanced.reminder.NextReminderPlan
-import com.hyper.enhanced.reminder.ReminderConfig
-import com.hyper.enhanced.reminder.ReminderNotifier
 import com.hyper.enhanced.reminder.ReminderStore
 import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.reminder.SmartClassAlarmConfig
@@ -28,6 +27,9 @@ import com.hyper.enhanced.root.RootShell
 import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -49,8 +51,7 @@ data class CombinedImportReport(
     val scheduleName: String,
     val courseCount: Int,
     val calendarResult: CalendarImportResult?,
-    val xiaoAiResult: XiaoAiImportResult?,
-    val nextReminder: NextReminderPlan?
+    val xiaoAiResult: XiaoAiImportResult?
 )
 
 class HyperEnhancedRepository(private val context: Context) {
@@ -91,12 +92,24 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
             .putBoolean("deskclock_inject_alarm_control", updated.deskClockInjectAlarmControl)
             .apply()
-        reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
-        ClassReminderScheduler.rescheduleNext(context)
+        val appCtx = context.applicationContext
+        HyperEnhancedApp.appScope.launch {
+            reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
+            ClassReminderScheduler.rescheduleNext(appCtx)
+        }
     }
 
-    suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean {
-        if (!RootShell.isRootGranted()) return false
+    fun hasHookConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
+        return old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
+            old.calendarInjectPresets != new.calendarInjectPresets ||
+            old.calendarInjectExport != new.calendarInjectExport ||
+            old.xiaoAiReviveAcademicImport != new.xiaoAiReviveAcademicImport ||
+            old.xiaoAiTakeoverCourseReminder != new.xiaoAiTakeoverCourseReminder ||
+            old.deskClockInjectAlarmControl != new.deskClockInjectAlarmControl
+    }
+
+    suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
+        if (!RootShell.isRootGranted()) return@withLock false
         val json = JSONObject()
             .put("calendarInjectIcsImport", updated.calendarInjectIcsImport)
             .put("calendarInjectPresets", updated.calendarInjectPresets)
@@ -105,22 +118,22 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("xiaoAiTakeoverCourseReminder", updated.xiaoAiTakeoverCourseReminder)
             .put("deskClockInjectAlarmControl", updated.deskClockInjectAlarmControl)
             .toString()
-        val r1 = RootShell.writeFileForPackage(
-            targetPackage = HyperOsEnvironment.PKG_CALENDAR,
-            targetPath = "/data/data/${HyperOsEnvironment.PKG_CALENDAR}/files/hyper_enhanced_hook_config.json",
-            content = json
-        )
-        val r2 = RootShell.writeFileForPackage(
-            targetPackage = HyperOsEnvironment.PKG_XIAOAI,
-            targetPath = "/data/data/${HyperOsEnvironment.PKG_XIAOAI}/files/hyper_enhanced_hook_config.json",
-            content = json
-        )
-        val r3 = RootShell.writeFileForPackage(
-            targetPackage = HyperOsEnvironment.PKG_DESKCLOCK,
-            targetPath = "/data/data/${HyperOsEnvironment.PKG_DESKCLOCK}/files/hyper_enhanced_hook_config.json",
-            content = json
-        )
-        return r1.isSuccess || r2.isSuccess || r3.isSuccess
+        val pm = context.packageManager
+        val installedTargets = listOf(
+            HyperOsEnvironment.PKG_CALENDAR,
+            HyperOsEnvironment.PKG_XIAOAI,
+            HyperOsEnvironment.PKG_DESKCLOCK
+        ).filter { pkg ->
+            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+        }
+        if (installedTargets.isEmpty()) return@withLock false
+        installedTargets.all { pkg ->
+            RootShell.writeFileForPackage(
+                targetPackage = pkg,
+                targetPath = "/data/data/$pkg/files/hyper_enhanced_hook_config.json",
+                content = json
+            ).isSuccess
+        }
     }
 
     suspend fun restartHostPackage(packageName: String): Boolean {
@@ -128,8 +141,6 @@ class HyperEnhancedRepository(private val context: Context) {
         // Force-stop host scope cleanly without hijacking foreground focus away from HyperEnhanced
         return RootShell.forceStopPackage(packageName).isSuccess
     }
-
-    fun loadReminderConfig(): ReminderConfig = reminderStore.load()
 
     fun loadSmartAlarmConfig(): SmartClassAlarmConfig = reminderStore.loadSmartAlarmConfig()
 
@@ -147,24 +158,6 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun disableAllSmartAlarms(): SmartAlarmSyncResult {
         return DeskClockAlarmSyncer.disableAllManagedAlarms(context)
-    }
-
-    fun clearReminders(): ReminderConfig {
-        val cleared = reminderStore.clearAll()
-        ClassReminderScheduler.cancelPending(context)
-        return cleared
-    }
-
-    fun sendTestReminder() {
-        val prefsNow = loadPreferences()
-        ReminderNotifier.showClassReminder(
-            context = context,
-            title = "高等数学（测试提醒）",
-            location = "教三-201",
-            teacher = "HyperEnhanced",
-            startEpochMillis = System.currentTimeMillis() + prefsNow.leadMinutes * 60_000L,
-            leadMinutes = prefsNow.leadMinutes
-        )
     }
 
     suspend fun probeEnvironment(lsposedActive: Boolean): EnvironmentStatus {
@@ -211,7 +204,7 @@ class HyperEnhancedRepository(private val context: Context) {
         dedupMode: ImportDedupMode,
         collectionColor: Int = CalendarImporter.COLLECTION_PALETTE.first().second,
         targetExistingXiaoAiTable: Boolean = false
-    ): CombinedImportReport {
+    ): CombinedImportReport = withContext(Dispatchers.IO) {
         val calResult = if (toCalendar) {
             CalendarImporter.importSchedule(
                 context = context,
@@ -241,14 +234,12 @@ class HyperEnhancedRepository(private val context: Context) {
                 runCatching { DeskClockAlarmSyncer.syncToDeskClock(context, forceManual = false) }
             }
         }
-        val nextPlan: NextReminderPlan? = null
 
-        return CombinedImportReport(
+        CombinedImportReport(
             scheduleName = schedule.name,
             courseCount = schedule.courses.size,
             calendarResult = calResult,
-            xiaoAiResult = xiaoAiResult,
-            nextReminder = nextPlan
+            xiaoAiResult = xiaoAiResult
         )
     }
 
@@ -302,13 +293,21 @@ class HyperEnhancedRepository(private val context: Context) {
         calendarName: String,
         outputUri: Uri
     ): Result<Int> = withContext(Dispatchers.IO) {
-        CalendarIcsExporter.exportCalendarToIcs(context, calendarId, calendarName).mapCatching { (ics, count) ->
+        val result = CalendarIcsExporter.exportCalendarToIcs(context, calendarId, calendarName).mapCatching { (ics, count) ->
             context.contentResolver.openOutputStream(outputUri)?.use { out ->
                 out.write(ics.toByteArray(Charsets.UTF_8))
                 out.flush()
             } ?: error("无法写入目标导出文件")
             count
         }
+        if (result.isFailure) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, outputUri) }
+        }
+        result
+    }
+
+    companion object {
+        private val hostConfigMutex = Mutex()
     }
 
     private fun resolveDisplayName(uri: Uri): String? {
