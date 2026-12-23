@@ -4,41 +4,41 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist line-art calendar frame -->
+    <!-- Refined minimalist line-art calendar centered inside safe zone (29..79) -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M31,34h46c3.87,0 7,3.13 7,7v34c0,3.87 -3.13,7 -7,7H31c-3.87,0 -7,-3.13 -7,-7V41c0,-3.87 3.13,-7 7,-7z"
-        android:strokeWidth="3.2"
-        android:strokeColor="#1B2432"
+        android:pathData="M35.5,38.5h37c3.31,0 6,2.69 6,6v27.5c0,3.31 -2.69,6 -6,6h-37c-3.31,0 -6,-2.69 -6,-6V44.5c0,-3.31 2.69,-6 6,-6z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#1F2A3A"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <!-- Top binding pins -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M39,27v11M69,27v11"
-        android:strokeWidth="3.2"
-        android:strokeColor="#1B2432"
+        android:pathData="M42.5,32.5v9M65.5,32.5v9"
+        android:strokeWidth="2.8"
+        android:strokeColor="#1F2A3A"
         android:strokeLineCap="round" />
     <!-- Header divider line -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M24,47h60"
-        android:strokeWidth="2.8"
-        android:strokeColor="#1B2432"
+        android:pathData="M29.5,49.5h49"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1F2A3A"
         android:strokeLineCap="round" />
-    <!-- Course block line-art accents -->
+    <!-- Course schedule lines -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M35,57h18M35,67h12"
-        android:strokeWidth="3.0"
-        android:strokeColor="#2563EB"
-        android:strokeLineCap="round" />
-    <!-- HyperOS AI / reminder sparkle in bottom-right -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M67,56L69.4,61.6L75,64L69.4,66.4L67,72L64.6,66.4L59,64L64.6,61.6Z"
+        android:pathData="M38.5,58h14.5M38.5,66.5h9.5"
         android:strokeWidth="2.6"
-        android:strokeColor="#2563EB"
+        android:strokeColor="#2E6BC6"
+        android:strokeLineCap="round" />
+    <!-- HyperOS AI / reminder sparkle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M65,57L67,61.5L71.5,63.5L67,65.5L65,70L63,65.5L58.5,63.5L63,61.5Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#2E6BC6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

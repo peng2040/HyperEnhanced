@@ -174,4 +174,143 @@ object LineArtIcons {
             }
         }.build()
     }
+
+    val Refresh: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtRefresh",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(20f, 12f)
+                arcTo(8f, 8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 6.2f, 17.6f)
+                moveTo(4f, 12f)
+                arcTo(8f, 8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 17.8f, 6.4f)
+                moveTo(18.5f, 3.2f)
+                lineTo(18.1f, 6.8f)
+                lineTo(14.5f, 6.4f)
+                moveTo(5.5f, 20.8f)
+                lineTo(5.9f, 17.2f)
+                lineTo(9.5f, 17.6f)
+            }
+        }.build()
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtCheckCircle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 2.8f)
+                arcTo(9.2f, 9.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.99f, 2.8f)
+                moveTo(8.2f, 12.2f)
+                lineTo(10.8f, 14.8f)
+                lineTo(16f, 9.4f)
+            }
+        }.build()
+    }
+
+    val DeviceInfo: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtDeviceInfo",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7.5f, 3.5f)
+                horizontalLineTo(16.5f)
+                curveTo(17.6f, 3.5f, 18.5f, 4.4f, 18.5f, 5.5f)
+                verticalLineTo(18.5f)
+                curveTo(18.5f, 19.6f, 17.6f, 20.5f, 16.5f, 20.5f)
+                horizontalLineTo(7.5f)
+                curveTo(6.4f, 20.5f, 5.5f, 19.6f, 5.5f, 18.5f)
+                verticalLineTo(5.5f)
+                curveTo(5.5f, 4.4f, 6.4f, 3.5f, 7.5f, 3.5f)
+                close()
+                moveTo(10.5f, 17.5f)
+                horizontalLineTo(13.5f)
+            }
+        }.build()
+    }
+
+    val KeyPermission: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtKeyPermission",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(15f, 4.5f)
+                arcTo(4.2f, 4.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.99f, 4.5f)
+                moveTo(12f, 11.6f)
+                lineTo(5f, 18.6f)
+                moveTo(6.5f, 17.1f)
+                lineTo(8.8f, 19.4f)
+                moveTo(9.2f, 14.4f)
+                lineTo(11f, 16.2f)
+            }
+        }.build()
+    }
+
+    val TrashClear: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LineArtTrashClear",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.5f, 7f)
+                horizontalLineTo(19.5f)
+                moveTo(9.5f, 4f)
+                horizontalLineTo(14.5f)
+                moveTo(7f, 7f)
+                lineTo(7.8f, 18.5f)
+                curveTo(7.9f, 19.6f, 8.8f, 20.5f, 9.9f, 20.5f)
+                horizontalLineTo(14.1f)
+                curveTo(15.2f, 20.5f, 16.1f, 19.6f, 16.2f, 18.5f)
+                lineTo(17f, 7f)
+                moveTo(10.5f, 11f)
+                verticalLineTo(16.5f)
+                moveTo(13.5f, 11f)
+                verticalLineTo(16.5f)
+            }
+        }.build()
+    }
 }

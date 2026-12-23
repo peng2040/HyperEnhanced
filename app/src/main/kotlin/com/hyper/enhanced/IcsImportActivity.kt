@@ -47,7 +47,7 @@ class IcsImportActivity : ComponentActivity() {
         val repo = HyperEnhancedRepository(applicationContext)
 
         setContent {
-            val themeController = remember { ThemeController(ColorSchemeMode.System) }
+            val themeController = remember { ThemeController(ColorSchemeMode.MonetSystem) }
             val scope = rememberCoroutineScope()
             val prefs = remember { repo.loadPreferences() }
             var schedule by remember { mutableStateOf<CourseScheduleModel?>(null) }
