@@ -12,7 +12,7 @@ composeBom = "2026.02.01"
 activityCompose = "1.13.0"
 lifecycle = "2.9.4"
 
-miuix = "0.9.5-rc05"
+miuix = "0.9.5-rc06"
 libxposedApi = "102.0.0"
 libxposedService = "102.0.0"
 libsu = "6.0.0"
@@ -43,6 +43,7 @@ miuix-icons-symbol-android = { module = "top.yukonga.miuix.kmp:miuix-icons-symbo
 miuix-blur-android = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
 miuix-squircle-android = { module = "top.yukonga.miuix.kmp:miuix-squircle-android", version.ref = "miuix" }
 miuix-nav-android = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }
+miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material", version.ref = "miuix" }
 
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposedApi" }
 libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposedService" }

@@ -125,12 +125,12 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onUpdatePrefs = { updated ->
-                    val hookChanged = repo.hasHookConfigChanged(prefs, updated)
+                    val oldPrefs = prefs
+                    val hookChanged = repo.hasHookConfigChanged(oldPrefs, updated)
+                    val nonThemeChanged = repo.hasNonThemeConfigChanged(oldPrefs, updated)
                     prefs = updated
                     repo.savePreferences(updated)
-                    if (!hookChanged) {
-                        showFeedback("本地偏好已保存")
-                    } else {
+                    if (hookChanged) {
                         HyperEnhancedApp.appScope.launch {
                             val synced = repo.syncHookConfigToHosts(updated)
                             withContext(Dispatchers.Main) {
@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    } else if (nonThemeChanged) {
+                        showFeedback("本地偏好已保存")
                     }
                 },
                 onRestartHostApp = { pkg, appName ->

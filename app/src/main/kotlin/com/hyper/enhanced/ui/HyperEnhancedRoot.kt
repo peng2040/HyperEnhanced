@@ -92,11 +92,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastRoundToInt
+import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.ui.icons.LineArtIcons
+import com.hyper.enhanced.ui.liquid.InnerShadow
+import com.hyper.enhanced.ui.liquid.InteractiveHighlight
+import com.hyper.enhanced.ui.liquid.innerShadow
+import com.hyper.enhanced.ui.liquid.lens
+import com.hyper.enhanced.ui.liquid.rememberCombinedBackdrop
+import com.hyper.enhanced.ui.liquid.vibrancy
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
@@ -117,16 +124,26 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
+import top.yukonga.miuix.kmp.material.EdgeLightSource
+import top.yukonga.miuix.kmp.material.EdgePeak
+import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.sensor.rememberDeviceTilt
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class FeedbackBannerMessage(
     val text: String,
@@ -158,23 +175,29 @@ fun HyperEnhancedRoot(
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onRestartHostApp: (String, String) -> Unit
 ) {
-    val themeController = remember { ThemeController(ColorSchemeMode.System) }
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showThemeSettings by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val activeSubRoute = when {
+        showThemeSettings -> "__theme_settings__"
+        activeHostPackage != null -> activeHostPackage
+        else -> null
+    }
     val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
 
     // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
-    BackHandler(enabled = activeHostPackage != null) {
+    BackHandler(enabled = showThemeSettings || activeHostPackage != null) {
+        showThemeSettings = false
         activeHostPackage = null
     }
-    BackHandler(enabled = activeHostPackage == null && isOnHomeTab && searchQuery.isNotEmpty()) {
+    BackHandler(enabled = activeSubRoute == null && isOnHomeTab && searchQuery.isNotEmpty()) {
         searchQuery = ""
     }
-    BackHandler(enabled = activeHostPackage == null && !isOnHomeTab) {
+    BackHandler(enabled = activeSubRoute == null && !isOnHomeTab) {
         coroutineScope.launch {
             pagerState.animateScrollToPage(0)
         }
@@ -203,10 +226,10 @@ fun HyperEnhancedRoot(
         ).count { it }
     }
 
-    MiuixTheme(controller = themeController) {
+    HyperAppTheme(prefs = prefs) {
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
-                targetState = activeHostPackage,
+                targetState = activeSubRoute,
                 transitionSpec = {
                     if (targetState != null) {
                         (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
@@ -216,94 +239,111 @@ fun HyperEnhancedRoot(
                             .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
                     }
                 },
-                label = "hostDetailTransition"
-            ) { hostPkg ->
-                if (hostPkg != null) {
-                    HostAppDetailScreen(
-                        packageName = hostPkg,
-                        env = env,
-                        prefs = prefs,
-                        onBack = { activeHostPackage = null },
-                        onUpdatePrefs = onUpdatePrefs,
-                        onConfirmRestartApp = { pkg, name ->
-                            haptics.confirm()
-                            onRestartHostApp(pkg, name)
-                        }
-                    )
-                } else {
-                    val navBackdrop = rememberLayerBackdrop()
-                    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val bottomNavPadding = navBarInset + 92.dp
-                    val isAboutActiveProvider = remember(pagerState) {
-                        { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                label = "subScreenTransition"
+            ) { route ->
+                when {
+                    route == "__theme_settings__" -> {
+                        ThemeSettingsScreen(
+                            prefs = prefs,
+                            onBack = { showThemeSettings = false },
+                            onUpdatePrefs = onUpdatePrefs
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
+                    route != null -> {
+                        HostAppDetailScreen(
+                            packageName = route,
+                            env = env,
+                            prefs = prefs,
+                            onBack = { activeHostPackage = null },
+                            onUpdatePrefs = onUpdatePrefs,
+                            onConfirmRestartApp = { pkg, name ->
+                                haptics.confirm()
+                                onRestartHostApp(pkg, name)
+                            }
+                        )
+                    }
+                    else -> {
+                        val navBackdrop = rememberLayerBackdrop()
+                        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val bottomNavPadding = navBarInset + 92.dp
+                        val isAboutActiveProvider = remember(pagerState) {
+                            { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .layerBackdrop(navBackdrop)
+                                .background(MiuixTheme.colorScheme.background)
                         ) {
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 2
-                            ) { tab ->
-                                when (tab) {
-                                    0 -> HomeAppsTab(
-                                        env = env,
-                                        lsposedFramework = lsposedFramework,
-                                        prefs = prefs,
-                                        searchQuery = searchQuery,
-                                        onSearchQueryChange = { searchQuery = it },
-                                        bottomNavPadding = bottomNavPadding,
-                                        onRefreshEnv = {
-                                            haptics.tap()
-                                            onRefreshEnv()
-                                        },
-                                        onOpenHostApp = { pkg ->
-                                            activeHostPackage = pkg
-                                        }
-                                    )
-                                    1 -> SettingsTab(
-                                        prefs = prefs,
-                                        env = env,
-                                        bottomNavPadding = bottomNavPadding,
-                                        onUpdatePrefs = onUpdatePrefs,
-                                        onGrantPermissionsRoot = {
-                                            haptics.tap()
-                                            onGrantPermissionsRoot()
-                                        }
-                                    )
-                                    else -> AboutScreen(
-                                        isActiveTabProvider = isAboutActiveProvider,
-                                        bottomNavPadding = bottomNavPadding,
-                                        onRefreshEnv = {
-                                            haptics.tap()
-                                            onRefreshEnv()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        DraggableFloatingNavBar(
-                            items = navItems,
-                            pagerState = pagerState,
-                            homeBadgeCount = enabledFeatureCount,
-                            backdrop = navBackdrop,
-                            onSelect = { targetIndex ->
-                                if (targetIndex != pagerState.currentPage) {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(targetIndex)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .layerBackdrop(navBackdrop)
+                            ) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    beyondViewportPageCount = 2
+                                ) { tab ->
+                                    when (tab) {
+                                        0 -> HomeAppsTab(
+                                            env = env,
+                                            lsposedFramework = lsposedFramework,
+                                            prefs = prefs,
+                                            searchQuery = searchQuery,
+                                            onSearchQueryChange = { searchQuery = it },
+                                            bottomNavPadding = bottomNavPadding,
+                                            onRefreshEnv = {
+                                                haptics.tap()
+                                                onRefreshEnv()
+                                            },
+                                            onOpenHostApp = { pkg ->
+                                                showThemeSettings = false
+                                                activeHostPackage = pkg
+                                            }
+                                        )
+                                        1 -> SettingsTab(
+                                            prefs = prefs,
+                                            env = env,
+                                            bottomNavPadding = bottomNavPadding,
+                                            onOpenThemeSettings = {
+                                                haptics.tap()
+                                                activeHostPackage = null
+                                                showThemeSettings = true
+                                            },
+                                            onGrantPermissionsRoot = {
+                                                haptics.tap()
+                                                onGrantPermissionsRoot()
+                                            }
+                                        )
+                                        else -> AboutScreen(
+                                            isActiveTabProvider = isAboutActiveProvider,
+                                            bottomNavPadding = bottomNavPadding,
+                                            onRefreshEnv = {
+                                                haptics.tap()
+                                                onRefreshEnv()
+                                            }
+                                        )
                                     }
                                 }
-                            },
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
+                            }
+
+                            DraggableFloatingNavBar(
+                                items = navItems,
+                                pagerState = pagerState,
+                                homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
+                                backdrop = navBackdrop,
+                                enableBlur = prefs.enableBlur,
+                                enableLiquidGlass = prefs.enableLiquidGlass,
+                                onSelect = { targetIndex ->
+                                    if (targetIndex != pagerState.currentPage) {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(targetIndex)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
                     }
                 }
             }
@@ -912,6 +952,24 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
+                    item { SmallTitle(text = "导入默认行为") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "同名合订集覆盖更新",
+                                summary = "关闭后将保留旧日程并以追加模式写入",
+                                checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
+                                onCheckedChange = { checked ->
+                                    onUpdatePrefs(
+                                        prefs.copy(
+                                            dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
+                                            else ImportDedupMode.APPEND
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
                     item { SmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
@@ -955,7 +1013,7 @@ private fun HostAppDetailScreen(
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
-                                text = "复用小爱已登录态直接调用云端多课表接口：自动创建或覆写目标课表、先切换当前表再批量上传课程，并按 5 / 7 / 3（共 15 节，含午间课程）精准同步节数与作息时间，返回小爱后自动刷新生效。",
+                                text = "复用小爱已登录态直接调用云端多课表接口：始终新建独立云端课表（存在同名时自动追加序号）、先切换当前表再批量上传课程，并按 5 / 7 / 3（共 15 节，含午间课程）精准同步节数与作息时间，返回小爱后自动刷新生效。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
@@ -1188,10 +1246,22 @@ private fun SettingsTab(
     prefs: ModulePreferences,
     env: EnvironmentStatus?,
     bottomNavPadding: androidx.compose.ui.unit.Dp,
-    onUpdatePrefs: (ModulePreferences) -> Unit,
+    onOpenThemeSettings: () -> Unit,
     onGrantPermissionsRoot: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val themeModeLabel = when (prefs.themeMode) {
+        AppThemeMode.SYSTEM -> "跟随系统"
+        AppThemeMode.LIGHT -> "浅色"
+        AppThemeMode.DARK -> "深色"
+    }
+    val blurLabel = when {
+        !prefs.enableBlur -> "关闭模糊"
+        prefs.enableLiquidGlass -> "液态玻璃"
+        else -> "毛玻璃"
+    }
+    val themeSummary = "$themeModeLabel · $blurLabel · ${prefs.uiScalePercent}%"
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1222,23 +1292,44 @@ private fun SettingsTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { SmallTitle(text = "导入默认行为") }
+            item { SmallTitle(text = "主题") }
 
             item {
-                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "同名合订集覆盖更新",
-                        summary = "关闭后将保留旧日程并以追加模式写入",
-                        checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
-                        onCheckedChange = { checked ->
-                            onUpdatePrefs(
-                                prefs.copy(
-                                    dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
-                                    else ImportDedupMode.APPEND
-                                )
+                HyperCeilerCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenThemeSettings)
+                            .padding(vertical = 10.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "主题设置",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = themeSummary,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                         }
-                    )
+                        Icon(
+                            imageVector = LineArtIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -1297,6 +1388,8 @@ private fun DraggableFloatingNavBar(
     pagerState: PagerState,
     homeBadgeCount: Int,
     backdrop: LayerBackdrop,
+    enableBlur: Boolean,
+    enableLiquidGlass: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1375,7 +1468,16 @@ private fun DraggableFloatingNavBar(
     }
 
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val navTint = if (isDark) Color(0xA6141416) else Color(0xB8F5F5F7)
+    val useLiquidGlass = enableBlur && enableLiquidGlass && isRuntimeShaderSupported()
+    val useGaussianBlur = enableBlur && !useLiquidGlass
+    val navTint = when {
+        useLiquidGlass && isDark -> Color(0x66141416)
+        useLiquidGlass -> Color(0x70F5F5F7)
+        useGaussianBlur && isDark -> Color(0xA6141416)
+        useGaussianBlur -> Color(0xB8F5F5F7)
+        isDark -> Color(0xEB1A1A1C)
+        else -> Color(0xF2FFFFFF)
+    }
     val navBorderBrush = remember(isDark) {
         Brush.verticalGradient(
             colors = if (isDark) {
@@ -1400,6 +1502,56 @@ private fun DraggableFloatingNavBar(
     }
     val navShape = RoundedCornerShape(30.dp)
 
+    // Liquid glass resources (BakaSU + AndroidLiquidGlass + miuix-material)
+    val tabLayer = rememberLayerBackdrop()
+    val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabLayer)
+    val highlight = remember(scope) { InteractiveHighlight(scope) }
+    val liquidActive = dragging.value || pagerState.isScrollInProgress
+    val liquidProgress by animateFloatAsState(
+        targetValue = if (liquidActive) 1f else 0f,
+        animationSpec = if (liquidActive) {
+            androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f)
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 850f)
+        },
+        label = "liquidGlassProgress"
+    )
+    val tilt = if (useLiquidGlass) rememberDeviceTilt() else null
+    val tiltAngle by remember(tilt) {
+        derivedStateOf {
+            val g = tilt?.value ?: return@derivedStateOf (-PI / 2).toFloat()
+            val step = (PI / 60).toFloat()
+            if (g.gravityX * g.gravityX + g.gravityY * g.gravityY > 0.01f) {
+                (atan2(g.gravityY, g.gravityX) / step).roundToInt() * step
+            } else {
+                (-PI / 2).toFloat()
+            }
+        }
+    }
+    val barEdge = if (useLiquidGlass) {
+        val a = tiltAngle + (-PI / 4).toFloat()
+        EdgeStroke(
+            width = 1.dp,
+            bevel = 2.dp,
+            color = Color.White.copy(alpha = if (isDark) 0.18f else 0.36f),
+            primary = EdgeLightSource(0.5f + cos(a), 0.7f + sin(a), -0.05f),
+            secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
+            peak = EdgePeak.Dual
+        )
+    } else null
+    val lensEdge = if (useLiquidGlass) {
+        val a = tiltAngle + (PI / 2).toFloat()
+        EdgeStroke(
+            width = 1.dp,
+            bevel = 2.dp,
+            color = Color.White.copy(alpha = if (isDark) 0.22f else 0.42f),
+            primary = EdgeLightSource(0.5f + cos(a), 0.7f + sin(a), -0.05f),
+            secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
+            peak = EdgePeak.Dual
+        )
+    } else null
+    val shadeTint = if (isDark) Color.White else Color.Black
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1407,17 +1559,25 @@ private fun DraggableFloatingNavBar(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = 248.dp, max = 336.dp)
-                .fillMaxWidth(0.78f)
-                .height(60.dp)
-                .shadow(
-                    elevation = 10.dp,
-                    shape = navShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
+        val outerSurfaceModifier = when {
+            useLiquidGlass -> Modifier
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        padding = maxOf(padding, 40.dp.toPx())
+                        vibrancy()
+                        blur(4.dp.toPx())
+                        lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
+                    },
+                    onDrawSurface = { drawRect(navTint) },
+                    onDrawFront = {
+                        barEdge?.let { drawEdgeStroke(CircleShape, it, alpha = 0.75f) }
+                    }
                 )
+                .then(highlight.modifier)
+                .then(highlight.gestureModifier)
+            useGaussianBlur -> Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { navShape },
@@ -1427,6 +1587,31 @@ private fun DraggableFloatingNavBar(
                 )
                 .clip(navShape)
                 .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
+            else -> Modifier
+                .clip(navShape)
+                .background(navTint, navShape)
+                .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
+        }
+
+        Box(
+            modifier = Modifier
+                .widthIn(min = 248.dp, max = 336.dp)
+                .fillMaxWidth(0.78f)
+                .height(60.dp)
+                .graphicsLayer {
+                    if (useLiquidGlass && size.width > 0f) {
+                        val s = 1f + 12.dp.toPx() * liquidProgress / size.width
+                        scaleX = s
+                        scaleY = s
+                    }
+                }
+                .shadow(
+                    elevation = 10.dp,
+                    shape = if (useLiquidGlass) CircleShape else navShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
+                )
+                .then(outerSurfaceModifier)
                 .onSizeChanged { barWidthPx.intValue = it.width }
                 .pointerInput(items.size, horizontalInsetPx, layoutDirection) {
                     awaitEachGesture {
@@ -1508,113 +1693,154 @@ private fun DraggableFloatingNavBar(
                     }
                 }
         ) {
-            // Continuous sliding capsule indicator
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 5.dp)
-                    .layout { measurable, constraints ->
-                        val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
-                        val l = if (right.value <= left.value) {
-                            horizontalInsetPx + selectedIndex * fallbackSlotW
-                        } else {
-                            left.value
-                        }
-                        val r = if (right.value <= left.value) {
-                            l + fallbackSlotW
-                        } else {
-                            right.value
-                        }
-                        val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
-                        val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
-                        val placeable = measurable.measure(
-                            constraints.copy(minWidth = width, maxWidth = width)
-                        )
-                        layout(constraints.maxWidth, placeable.height) {
-                            placeable.placeRelative(IntOffset(start, 0))
-                        }
+            val indicatorLayoutModifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 5.dp)
+                .layout { measurable, constraints ->
+                    val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
+                    val l = if (right.value <= left.value) {
+                        horizontalInsetPx + selectedIndex * fallbackSlotW
+                    } else {
+                        left.value
                     }
-                    .clip(RoundedCornerShape(25.dp))
-                    .background(indicatorColor)
-            )
-
-            // Foreground icon + label slots
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
-                items.forEachIndexed { idx, item ->
-                    val highlighted = idx == activeHighlight
-                    val contentColor by animateColorAsState(
-                        targetValue = when {
-                            highlighted -> MiuixTheme.colorScheme.primary
-                            isDark -> Color.White.copy(alpha = 0.86f)
-                            else -> Color(0xFF1C1C1E).copy(alpha = 0.72f)
-                        },
-                        animationSpec = tween(150),
-                        label = "navItemFg"
+                    val r = if (right.value <= left.value) {
+                        l + fallbackSlotW
+                    } else {
+                        right.value
+                    }
+                    val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
+                    val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = width, maxWidth = width)
                     )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (highlighted) 1.06f else 0.96f,
-                        animationSpec = HyperMotion.PressUp,
-                        label = "navIconScale"
-                    )
-                    val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = badgeCount > 0,
-                                enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
-                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .offset(x = 9.dp, y = (-5).dp)
-                                        .clip(CircleShape)
-                                        .background(MiuixTheme.colorScheme.primary)
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MiuixTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            style = MiuixTheme.textStyles.footnote2,
-                            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                            color = contentColor,
-                            maxLines = 1
-                        )
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.placeRelative(IntOffset(start, 0))
                     }
                 }
+
+            val tabsRow: @Composable (Modifier) -> Unit = { rowMod ->
+                Row(
+                    modifier = rowMod
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
+                    items.forEachIndexed { idx, item ->
+                        val highlighted = idx == activeHighlight
+                        val contentColor by animateColorAsState(
+                            targetValue = when {
+                                highlighted -> MiuixTheme.colorScheme.primary
+                                isDark -> Color.White.copy(alpha = 0.86f)
+                                else -> Color(0xFF1C1C1E).copy(alpha = 0.72f)
+                            },
+                            animationSpec = tween(150),
+                            label = "navItemFg"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (highlighted) 1.06f else 0.96f,
+                            animationSpec = HyperMotion.PressUp,
+                            label = "navIconScale"
+                        )
+                        val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = contentColor,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = badgeCount > 0,
+                                    enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
+                                    exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = 9.dp, y = (-5).dp)
+                                            .clip(CircleShape)
+                                            .background(MiuixTheme.colorScheme.primary)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = item.label,
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                                color = contentColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (useLiquidGlass) {
+                tabsRow(Modifier.layerBackdrop(tabLayer))
+                Box(
+                    modifier = indicatorLayoutModifier
+                        .drawBackdrop(
+                            backdrop = combinedBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val amount = liquidProgress.coerceIn(0f, 1f)
+                                lens(
+                                    refractionHeight = 10.dp.toPx() * amount,
+                                    refractionAmount = 14.dp.toPx() * amount,
+                                    depthEffect = true,
+                                    chromaticAberration = 0.5f
+                                )
+                            },
+                            layerBlock = {
+                                scaleX = 1f + 0.24f * liquidProgress
+                                scaleY = 1f + 0.30f * liquidProgress
+                            },
+                            onDrawSurface = {
+                                val amount = liquidProgress.coerceIn(0f, 1f)
+                                drawRect(shadeTint, alpha = 0.11f * (1f - amount))
+                                drawRect(Color.Black, alpha = 0.03f * amount)
+                            },
+                            onDrawFront = {
+                                if (liquidProgress > 0f) {
+                                    lensEdge?.let { drawEdgeStroke(CircleShape, it, alpha = liquidProgress.coerceAtMost(1f)) }
+                                }
+                            }
+                        )
+                        .innerShadow(CircleShape) {
+                            val amount = liquidProgress.coerceIn(0f, 1f)
+                            if (amount == 0f) null else InnerShadow(radius = 8.dp * amount, alpha = amount)
+                        }
+                )
+            } else {
+                Box(
+                    modifier = indicatorLayoutModifier
+                        .clip(RoundedCornerShape(25.dp))
+                        .background(indicatorColor)
+                )
+                tabsRow(Modifier)
             }
         }
     }

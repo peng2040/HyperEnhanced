@@ -174,8 +174,7 @@ fun IcsImportBottomSheet(
         toCalendar: Boolean,
         toXiaoAi: Boolean,
         enableReminder: Boolean,
-        colorInt: Int,
-        targetExistingXiaoAi: Boolean
+        colorInt: Int
     ) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
@@ -184,7 +183,6 @@ fun IcsImportBottomSheet(
     var toXiaoAi by remember(mode) { mutableStateOf(mode != "calendar_import") }
     var enableReminder by remember { mutableStateOf(initialPrefs.enableModuleReminder) }
     var selectedColor by remember { mutableIntStateOf(CalendarImporter.COLLECTION_PALETTE.first().second) }
-    var overwriteExistingXiaoAi by remember { mutableStateOf(true) }
 
     val sheetTitle = when (mode) {
         "calendar_import" -> "导入到小米日历"
@@ -267,17 +265,6 @@ fun IcsImportBottomSheet(
             }
         }
 
-        if (toXiaoAi && mode == "xiaoai_import") {
-            HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
-                    title = "若存在同名课表则覆写",
-                    summary = "关闭后将自动追加序号创建新课表",
-                    checked = overwriteExistingXiaoAi,
-                    onCheckedChange = { overwriteExistingXiaoAi = it }
-                )
-            }
-        }
-
         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
             SwitchPreference(
                 title = "同步更新课表起床闹钟",
@@ -351,8 +338,7 @@ fun IcsImportBottomSheet(
                             toCalendar,
                             toXiaoAi,
                             enableReminder,
-                            selectedColor,
-                            overwriteExistingXiaoAi
+                            selectedColor
                         )
                     }
                 },

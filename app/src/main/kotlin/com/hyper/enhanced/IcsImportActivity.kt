@@ -37,15 +37,14 @@ import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.ui.CalendarExportBottomSheet
 import com.hyper.enhanced.ui.CalendarPresetsBottomSheet
 import com.hyper.enhanced.ui.ClassAlarmControlBottomSheet
+import com.hyper.enhanced.ui.HyperAppTheme
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 class IcsImportActivity : ComponentActivity() {
 
@@ -69,7 +68,6 @@ class IcsImportActivity : ComponentActivity() {
         val repo = HyperEnhancedRepository(applicationContext)
 
         setContent {
-            val themeController = remember { ThemeController(ColorSchemeMode.System) }
             val scope = rememberCoroutineScope()
             var prefs by remember(intentNonce) { mutableStateOf(repo.loadPreferences()) }
 
@@ -235,7 +233,7 @@ class IcsImportActivity : ComponentActivity() {
                     }
             }
 
-            MiuixTheme(controller = themeController) {
+            HyperAppTheme(prefs = prefs) {
                 when (bridgeMode) {
                     MODE_CALENDAR_PRESETS -> {
                         CalendarPresetsBottomSheet(
@@ -407,7 +405,7 @@ class IcsImportActivity : ComponentActivity() {
                                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                                         }
                                     },
-                                    onConfirm = { customName, toCal, toXiaoAi, enableRem, colorInt, targetExistingXiaoAi ->
+                                    onConfirm = { customName, toCal, toXiaoAi, enableRem, colorInt ->
                                         if (isBusy) return@IcsImportBottomSheet
                                         ensurePermissionsThen(
                                             needCalendar = toCal,
@@ -427,7 +425,7 @@ class IcsImportActivity : ComponentActivity() {
                                                             leadMinutes = prefs.leadMinutes,
                                                             dedupMode = prefs.dedupMode,
                                                             collectionColor = colorInt,
-                                                            targetExistingXiaoAiTable = targetExistingXiaoAi
+                                                            targetExistingXiaoAiTable = false
                                                         )
                                                     }
                                                     report = res

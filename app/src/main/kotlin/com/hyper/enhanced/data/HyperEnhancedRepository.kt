@@ -34,6 +34,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
 data class ModulePreferences(
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
@@ -49,7 +55,13 @@ data class ModulePreferences(
     val passkeySystemServer: Boolean = true,
     val passkeySettings: Boolean = true,
     val passkeySecurityCenter: Boolean = true,
-    val passkeyScanner: Boolean = true
+    val passkeyScanner: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val enableMonet: Boolean = false,
+    val enableBlur: Boolean = true,
+    val enableLiquidGlass: Boolean = true,
+    val uiScalePercent: Int = 100,
+    val showNavBadge: Boolean = true
 )
 
 data class CombinedImportReport(
@@ -68,6 +80,9 @@ class HyperEnhancedRepository(private val context: Context) {
         val modeName = prefs.getString("dedup_mode", ImportDedupMode.REPLACE_BY_UID_OR_SOURCE.name)
         val mode = runCatching { ImportDedupMode.valueOf(modeName.orEmpty()) }
             .getOrDefault(ImportDedupMode.REPLACE_BY_UID_OR_SOURCE)
+        val themeModeName = prefs.getString("theme_mode", AppThemeMode.SYSTEM.name)
+        val themeMode = runCatching { AppThemeMode.valueOf(themeModeName.orEmpty()) }
+            .getOrDefault(AppThemeMode.SYSTEM)
         return ModulePreferences(
             importToCalendar = prefs.getBoolean("import_calendar", true),
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
@@ -83,7 +98,13 @@ class HyperEnhancedRepository(private val context: Context) {
             passkeySystemServer = prefs.getBoolean("passkey_system_server", true),
             passkeySettings = prefs.getBoolean("passkey_settings", true),
             passkeySecurityCenter = prefs.getBoolean("passkey_security_center", true),
-            passkeyScanner = prefs.getBoolean("passkey_scanner", true)
+            passkeyScanner = prefs.getBoolean("passkey_scanner", true),
+            themeMode = themeMode,
+            enableMonet = prefs.getBoolean("enable_monet", false),
+            enableBlur = prefs.getBoolean("enable_blur", true),
+            enableLiquidGlass = prefs.getBoolean("enable_liquid_glass", true),
+            uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
+            showNavBadge = prefs.getBoolean("show_nav_badge", true)
         )
     }
 
@@ -104,12 +125,26 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("passkey_settings", updated.passkeySettings)
             .putBoolean("passkey_security_center", updated.passkeySecurityCenter)
             .putBoolean("passkey_scanner", updated.passkeyScanner)
+            .putString("theme_mode", updated.themeMode.name)
+            .putBoolean("enable_monet", updated.enableMonet)
+            .putBoolean("enable_blur", updated.enableBlur)
+            .putBoolean("enable_liquid_glass", updated.enableLiquidGlass)
+            .putInt("ui_scale_percent", updated.uiScalePercent.coerceIn(85, 110))
+            .putBoolean("show_nav_badge", updated.showNavBadge)
             .apply()
         val appCtx = context.applicationContext
         HyperEnhancedApp.appScope.launch {
             reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
             ClassReminderScheduler.rescheduleNext(appCtx)
         }
+    }
+
+    fun hasNonThemeConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
+        return old.importToCalendar != new.importToCalendar ||
+            old.importToXiaoAi != new.importToXiaoAi ||
+            old.enableModuleReminder != new.enableModuleReminder ||
+            old.leadMinutes != new.leadMinutes ||
+            old.dedupMode != new.dedupMode
     }
 
     fun hasHookConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
