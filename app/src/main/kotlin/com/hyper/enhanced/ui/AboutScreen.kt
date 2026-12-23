@@ -139,7 +139,8 @@ private val EnhancedItalicFont = FontFamily(
 @Composable
 fun AboutScreen(
     isActiveTabProvider: () -> Boolean,
-    bottomNavPadding: Dp
+    bottomNavPadding: Dp,
+    onOpenOnboarding: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
@@ -155,6 +156,7 @@ fun AboutScreen(
     }
 
     var showLicenseDialog by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
 
     // HyperCeiler metallic neutral title gradient (no loud blue-purple-pink clash)
     val titleGradient = remember(isDark) {
@@ -343,6 +345,30 @@ fun AboutScreen(
                 style = HyperCardSurfaceStyle.Frosted
             ) {
                 ArrowPreference(
+                    title = "新手引导",
+                    summary = "查看环境配置、Hero 双热区与快捷入口说明",
+                    onClick = {
+                        haptics.tap()
+                        onOpenOnboarding()
+                    }
+                )
+                ArrowPreference(
+                    title = LegalDocumentType.USER_AGREEMENT.title,
+                    summary = LegalDocumentType.USER_AGREEMENT.subtitle,
+                    onClick = {
+                        haptics.tap()
+                        activeLegalDoc = LegalDocumentType.USER_AGREEMENT
+                    }
+                )
+                ArrowPreference(
+                    title = LegalDocumentType.PRIVACY_POLICY.title,
+                    summary = LegalDocumentType.PRIVACY_POLICY.subtitle,
+                    onClick = {
+                        haptics.tap()
+                        activeLegalDoc = LegalDocumentType.PRIVACY_POLICY
+                    }
+                )
+                ArrowPreference(
                     title = "开源协议",
                     summary = "本项目基于 GPL-3.0 / AGPL-3.0 协议开源",
                     onClick = {
@@ -404,6 +430,11 @@ fun AboutScreen(
                     }
             )
         }
+
+        LegalDocumentDialog(
+            docType = activeLegalDoc,
+            onDismiss = { activeLegalDoc = null }
+        )
 
         OverlayDialog(
             show = showLicenseDialog,

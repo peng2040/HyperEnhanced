@@ -195,7 +195,8 @@ class MainActivity : ComponentActivity() {
                             showFeedback("冷重启失败：未获取 KernelSU Root 权限", isError = true)
                         }
                     }
-                }
+                },
+                onExitApp = { finish() }
             )
         }
     }

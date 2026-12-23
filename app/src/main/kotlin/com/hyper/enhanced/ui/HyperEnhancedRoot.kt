@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -222,13 +223,15 @@ fun HyperEnhancedRoot(
     },
     onRestartRegularScopes: () -> Unit = {},
     onRestartSystemUi: () -> Unit = {},
-    onRebootDevice: () -> Unit = {}
+    onRebootDevice: () -> Unit = {},
+    onExitApp: () -> Unit = {}
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var showThemeSettings by rememberSaveable { mutableStateOf(false) }
+    var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val activeSubRoute = when {
@@ -290,7 +293,27 @@ fun HyperEnhancedRoot(
     }
 
     HyperAppTheme(prefs = prefs) {
+        val showOnboarding = !prefs.legalAccepted || !prefs.onboardingCompleted || replayOnboarding
         Box(modifier = Modifier.fillMaxSize()) {
+            if (showOnboarding) {
+                OnboardingFlowScreen(
+                    requireLegalAgreement = !prefs.legalAccepted,
+                    onGrantPermissionsRoot = {
+                        haptics.confirm()
+                        onGrantPermissionsRoot()
+                    },
+                    onExitApp = onExitApp,
+                    onAcceptLegal = {
+                        onUpdatePrefs(prefs.copy(legalAccepted = true))
+                    },
+                    onCompleteOnboarding = {
+                        replayOnboarding = false
+                        if (!prefs.legalAccepted || !prefs.onboardingCompleted) {
+                            onUpdatePrefs(prefs.copy(legalAccepted = true, onboardingCompleted = true))
+                        }
+                    }
+                )
+            } else {
             AnimatedContent(
                 targetState = activeSubRoute,
                 transitionSpec = {
@@ -403,7 +426,8 @@ fun HyperEnhancedRoot(
                                         )
                                         else -> AboutScreen(
                                             isActiveTabProvider = isAboutActiveProvider,
-                                            bottomNavPadding = bottomNavPadding
+                                            bottomNavPadding = bottomNavPadding,
+                                            onOpenOnboarding = { replayOnboarding = true }
                                         )
                                     }
                                 }
@@ -427,6 +451,7 @@ fun HyperEnhancedRoot(
                         }
                     }
                 }
+            }
             }
 
             // Always-visible MIUIX floating feedback pill (never dropped by background Toast limits)
@@ -1154,7 +1179,7 @@ private fun HostAppDetailScreen(
                 maxLines = 1
             ).size.width
             if (measuredWidth <= availableWidthPx) singleLineSubtitle
-            else "已适配 $verifiedVersion\n已安装 $installedVersion"
+            else "· 已适配 $verifiedVersion\n· 已安装 $installedVersion"
         }
     Scaffold(
         topBar = {
@@ -1979,16 +2004,20 @@ private fun DraggableFloatingNavBar(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .offset(x = 9.dp, y = (-5).dp)
+                                        .offset(x = 12.dp, y = (-6).dp)
+                                        .heightIn(min = 18.dp)
+                                        .widthIn(min = 18.dp)
                                         .clip(CircleShape)
                                         .background(MiuixTheme.colorScheme.primary)
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
                                         color = MiuixTheme.colorScheme.onPrimary
                                     )
                                 }
