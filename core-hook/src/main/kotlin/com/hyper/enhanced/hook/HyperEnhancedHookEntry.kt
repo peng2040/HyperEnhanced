@@ -217,8 +217,13 @@ class HyperEnhancedHookEntry : XposedModule() {
 
         val screen = findPreferenceScreenInActivity(activity, prefScreenClass) ?: return
 
-        // Resolve PreferenceGroup methods by signature & invariant probing (R8-proof)
+        // Resolve PreferenceGroup methods: prefer standard names first, then R8-proof signature/invariant probing
         val findPrefMethod = prefGroupClass.declaredMethods.firstOrNull { m ->
+            m.name == "findPreference" &&
+                m.parameterTypes.size == 1 &&
+                m.parameterTypes[0] == CharSequence::class.java &&
+                m.returnType == prefClass
+        } ?: prefGroupClass.declaredMethods.firstOrNull { m ->
             m.parameterTypes.size == 1 &&
                 m.parameterTypes[0] == CharSequence::class.java &&
                 m.returnType == prefClass
@@ -261,10 +266,28 @@ class HyperEnhancedHookEntry : XposedModule() {
         if (addPrefMethod == null) return
         addPrefMethod.isAccessible = true
 
-        // Resolve Preference.setKey(String), setTitle(CharSequence), setSummary(CharSequence), setOrder(int), setOnClickListener
+        // Resolve Preference.setKey(String): NEVER match setDependency(String) / setFragment(String)
         val setKeyMethod = prefClass.declaredMethods.firstOrNull { m ->
-            m.parameterTypes.size == 1 && m.parameterTypes[0] == String::class.java && m.returnType == Void.TYPE
-        }?.apply { isAccessible = true }
+            m.name == "setKey" &&
+                m.parameterTypes.size == 1 &&
+                m.parameterTypes[0] == String::class.java &&
+                m.returnType == Void.TYPE
+        }?.apply { isAccessible = true } ?: run {
+            val keyField = prefClass.declaredFields.firstOrNull { it.name == "mKey" }
+                ?: prefClass.declaredFields.firstOrNull { it.type == String::class.java }
+            keyField?.isAccessible = true
+            prefClass.declaredMethods.firstOrNull { m ->
+                if (!java.lang.reflect.Modifier.isPublic(m.modifiers)) return@firstOrNull false
+                if (m.parameterTypes.size != 1 || m.parameterTypes[0] != String::class.java || m.returnType != Void.TYPE) {
+                    return@firstOrNull false
+                }
+                if (m.name == "setDependency" || m.name == "setFragment") return@firstOrNull false
+                m.isAccessible = true
+                val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
+                runCatching { m.invoke(p, "__he_key_probe__") }
+                keyField != null && runCatching { keyField.get(p) == "__he_key_probe__" }.getOrDefault(false)
+            }
+        }
 
         val charSeqFields = prefClass.declaredFields.filter { it.type == CharSequence::class.java }
             .onEach { it.isAccessible = true }
@@ -272,52 +295,69 @@ class HyperEnhancedHookEntry : XposedModule() {
             m.parameterTypes.size == 1 && m.parameterTypes[0] == CharSequence::class.java && m.returnType == Void.TYPE
         }.onEach { it.isAccessible = true }
 
-        var setTitleMethod: java.lang.reflect.Method? = null
-        var setSummaryMethod: java.lang.reflect.Method? = null
-        if (charSeqFields.size >= 2) {
+        var setTitleMethod: java.lang.reflect.Method? = charSeqSetters.firstOrNull { it.name == "setTitle" }
+        var setSummaryMethod: java.lang.reflect.Method? = charSeqSetters.firstOrNull { it.name == "setSummary" }
+        if ((setTitleMethod == null || setSummaryMethod == null) && charSeqFields.size >= 2) {
             val titleField = charSeqFields[0]
             val summaryField = charSeqFields[1]
             for (setter in charSeqSetters) {
                 val p = instantiatePreference(prefClass, prefContext) ?: continue
                 runCatching { setter.invoke(p, "__he_probe__") }
-                if (titleField.get(p) == "__he_probe__") setTitleMethod = setter
-                if (summaryField.get(p) == "__he_probe__") setSummaryMethod = setter
+                if (setTitleMethod == null && titleField.get(p) == "__he_probe__") setTitleMethod = setter
+                if (setSummaryMethod == null && summaryField.get(p) == "__he_probe__") setSummaryMethod = setter
             }
         }
         if (setTitleMethod == null) setTitleMethod = charSeqSetters.lastOrNull()
         if (setSummaryMethod == null) setSummaryMethod = charSeqSetters.firstOrNull()
 
-        val orderField = prefClass.declaredFields.firstOrNull { f ->
-            if (f.type != Int::class.javaPrimitiveType) return@firstOrNull false
-            f.isAccessible = true
-            runCatching { f.getInt(probeItem) == Int.MAX_VALUE }.getOrDefault(false)
-        }
-        val setOrderMethod = if (orderField != null) {
-            prefClass.declaredMethods.firstOrNull { m ->
-                if (m.parameterTypes.size != 1 || m.parameterTypes[0] != Int::class.javaPrimitiveType || m.returnType != Void.TYPE) {
-                    return@firstOrNull false
-                }
-                m.isAccessible = true
-                val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
-                runCatching { m.invoke(p, 7) }
-                runCatching { orderField.getInt(p) == 7 }.getOrDefault(false)
+        val setOrderMethod = prefClass.declaredMethods.firstOrNull { m ->
+            m.name == "setOrder" &&
+                m.parameterTypes.size == 1 &&
+                m.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                m.returnType == Void.TYPE
+        }?.apply { isAccessible = true } ?: run {
+            val orderField = prefClass.declaredFields.firstOrNull { f ->
+                if (f.type != Int::class.javaPrimitiveType) return@firstOrNull false
+                f.isAccessible = true
+                runCatching { f.getInt(probeItem) == Int.MAX_VALUE }.getOrDefault(false)
             }
-        } else null
+            if (orderField != null) {
+                prefClass.declaredMethods.firstOrNull { m ->
+                    if (m.parameterTypes.size != 1 || m.parameterTypes[0] != Int::class.javaPrimitiveType || m.returnType != Void.TYPE) {
+                        return@firstOrNull false
+                    }
+                    m.isAccessible = true
+                    val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
+                    runCatching { m.invoke(p, 7) }
+                    runCatching { orderField.getInt(p) == 7 }.getOrDefault(false)
+                }
+            } else null
+        }
 
         var onClickInterface: Class<*>? = null
-        var setOnClickMethod: java.lang.reflect.Method? = null
-        for (m in prefClass.declaredMethods) {
-            if (m.parameterTypes.size == 1 && m.returnType == Void.TYPE && m.parameterTypes[0].isInterface) {
-                val iface = m.parameterTypes[0]
-                val ifaceMethods = iface.declaredMethods
-                if (ifaceMethods.size == 1 &&
-                    ifaceMethods[0].parameterTypes.size == 1 &&
-                    ifaceMethods[0].parameterTypes[0] == prefClass &&
-                    ifaceMethods[0].returnType == Boolean::class.javaPrimitiveType
-                ) {
-                    onClickInterface = iface
-                    setOnClickMethod = m.apply { isAccessible = true }
-                    break
+        var setOnClickMethod: java.lang.reflect.Method? = prefClass.declaredMethods.firstOrNull { m ->
+            m.name == "setOnPreferenceClickListener" &&
+                m.parameterTypes.size == 1 &&
+                m.returnType == Void.TYPE &&
+                m.parameterTypes[0].isInterface
+        }?.apply {
+            isAccessible = true
+            onClickInterface = parameterTypes[0]
+        }
+        if (setOnClickMethod == null) {
+            for (m in prefClass.declaredMethods) {
+                if (m.parameterTypes.size == 1 && m.returnType == Void.TYPE && m.parameterTypes[0].isInterface) {
+                    val iface = m.parameterTypes[0]
+                    val ifaceMethods = iface.declaredMethods
+                    if (ifaceMethods.size == 1 &&
+                        ifaceMethods[0].parameterTypes.size == 1 &&
+                        ifaceMethods[0].parameterTypes[0] == prefClass &&
+                        ifaceMethods[0].returnType == Boolean::class.javaPrimitiveType
+                    ) {
+                        onClickInterface = iface
+                        setOnClickMethod = m.apply { isAccessible = true }
+                        break
+                    }
                 }
             }
         }
@@ -325,7 +365,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         val category = instantiatePreference(prefCategoryClass, prefContext) ?: return
         setKeyMethod?.invoke(category, categoryKey)
         setTitleMethod?.invoke(category, categoryTitle)
-        setOrderMethod?.invoke(category, 0)
+        setOrderMethod?.invoke(category, -100)
         addPrefMethod.invoke(screen, category)
 
         for (item in items) {
