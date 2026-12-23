@@ -139,8 +139,9 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
   - ❌ 错误示例：`通行密钥增强（HyperPasskey）`、`作用域功能开关（GPL-3.0）`、`合订集名称（可选）`
 - **例外允许**：**括号内为包名或作用域标识时允许保留**，如 `系统框架（system）`、`系统设置（com.android.settings）`、`手机管家（com.miui.securitycenter）`、`扫一扫（com.xiaomi.scanner）`。
 
-### 6.3 主页应用列表与三态右对齐徽章
-在 [HyperEnhancedRoot.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/HyperEnhancedRoot.kt) 中新增 `HostAppEntry` 时必须满足：
+### 6.3 主页 Hero 总开关、应用列表与三态右对齐徽章
+- **Hero 卡片双热区**：主页顶部 Hero 激活卡采用左右互不重叠的双热区——点击**左侧文字区域**检查/刷新 ROOT 权限与 LSPosed 状态，点击**右侧大圆勾区域**切换全局总开关（关闭时平滑过渡为中性灰卡且标题显示「已停用」）；**禁止**在 Hero 卡片上额外叠加割裂的 `Switch` 控件。
+- 在 [HyperEnhancedRoot.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/HyperEnhancedRoot.kt) 中新增 `HostAppEntry` 时必须满足：
 - 补齐 `keywords`（中文名、英文名、包名与核心功能关键字）供主页搜索过滤；
 - 将有效启用数纳入 `enabledFeatureCount`（驱动底栏角标，`!prefs.globalEnabled` 时归零）；
 - **状态小圆胶囊位置与文案**：统一置于行末右箭头左侧，`CircleShape` + `Modifier.widthIn(min = 42.dp)` 垂直对齐；文案仅使用纯比例数字（如 `3/3`、`0/3`），**不带「项已启用」字样**；
@@ -150,7 +151,7 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
   - **红色 (`FAILED`)**：有效开启项数 > 0，且命中以下任一条件——LSPosed 未激活、宿主未安装、`XposedService.getScope()` 非空但缺少已启用作用域（`system` 兼容匹配 `"system"` 与 `"android"`），或宿主状态文件上报 `"ok":false`。
 
 ### 6.4 详情页标准结构（`HostAppDetailScreen`）
-1. **顶栏与版本信息**：通过 `TopAppBar(title = title, subtitle = "已适配 $verifiedVersion · 已安装 $installedVersion", ...)` 紧贴大标题下方展示版本对比，**不再在列表底部重复放置居中版本小字**。
+1. **顶栏与版本信息**：通过 `TopAppBar(title = title, subtitle = versionSubtitle, ...)` 紧贴大标题下方展示版本对比；`versionSubtitle` 默认拼接为 `"已适配 $verifiedVersion · 已安装 $installedVersion"`，实测宽度超过顶栏可用宽度时自动在分隔处换行（`"已适配 $verifiedVersion\n已安装 $installedVersion"`），避免单行挤压或留下悬空 `·`；**不再在列表底部重复放置居中版本小字**。
 2. **顶部总开关卡片**：详情页最顶部固定放置一张「启用 `<应用>` 增强」`HyperCeilerCard` + `SwitchPreference`：
    - 当 `!prefs.globalEnabled` 时，副标题明确提示「主页全局总开关已关闭，当前全部 Hook 均不生效」；
    - 下方全部子开关绑定 `enabled = prefs.globalEnabled && <app>MasterEnabled`（置灰但保留子开关原有记忆值）。

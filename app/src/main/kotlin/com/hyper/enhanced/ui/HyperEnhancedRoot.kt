@@ -27,7 +27,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -85,6 +88,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -111,7 +115,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -608,7 +611,7 @@ private fun HomeAppsTab(
             fullyActive -> 0.86f
             partialActive && isDark -> 0.86f
             partialActive -> 0.82f
-            !globalEnabled -> 0.14f
+            !globalEnabled -> 0.48f
             else -> 0.25f
         },
         animationSpec = HyperMotion.EffectSpring,
@@ -766,13 +769,12 @@ private fun HomeAppsTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero activation card (LSPosed style)
+            // Hero activation card (LSPosed style: left zone refreshes env, right checkmark zone toggles master switch)
         item {
             val heroShape = RoundedCornerShape(20.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .springPressClickable(scaleDown = 0.98f, onClick = onRefreshEnv)
                     .clip(heroShape)
                     .background(heroContainer, heroShape)
                     .border(
@@ -781,41 +783,22 @@ private fun HomeAppsTab(
                         shape = heroShape
                     )
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(112.dp)
-                        .offset(x = 18.dp, y = 24.dp)
-                        .graphicsLayer {
-                            scaleX = watermarkScale
-                            scaleY = watermarkScale
-                            alpha = watermarkAlpha
-                        }
-                        .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Symbol(
-                        symbol = MiuixIcons.Symbol.Ok,
-                        contentDescription = null,
-                        tint = heroBadgeColor,
-                        modifier = Modifier.size(60.dp)
-                    )
-                }
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .height(IntrinsicSize.Min)
                 ) {
-                    val lspApi = remember(lsposedFramework) {
-                        Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
-                            .find(lsposedFramework)?.groupValues?.getOrNull(1) ?: "102"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .springPressClickable(scaleDown = 0.985f, onClick = onRefreshEnv)
+                            .padding(start = 20.dp, top = 20.dp, bottom = 20.dp, end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val lspApi = remember(lsposedFramework) {
+                            Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
+                                .find(lsposedFramework)?.groupValues?.getOrNull(1) ?: "102"
+                        }
                         Text(
                             text = when {
                                 !globalEnabled -> "已停用"
@@ -828,30 +811,56 @@ private fun HomeAppsTab(
                             fontWeight = FontWeight.Bold,
                             color = heroTitleColor
                         )
-                        Switch(
-                            checked = globalEnabled,
-                            onCheckedChange = onToggleGlobalEnabled
+                        Text(
+                            text = when {
+                                env == null -> "ROOT · 检测中"
+                                rootGranted -> "ROOT · 已授权"
+                                else -> "ROOT · 未授权"
+                            },
+                            style = MiuixTheme.textStyles.body2,
+                            color = heroSubContent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = when {
+                                env == null -> "LSPosed · 检测中"
+                                lsposedActive -> "LSPosed · API $lspApi"
+                                else -> "LSPosed · 未激活"
+                            },
+                            style = MiuixTheme.textStyles.body2,
+                            color = heroSubContent
                         )
                     }
-                    Text(
-                        text = when {
-                            env == null -> "ROOT · 检测中"
-                            rootGranted -> "ROOT · 已授权"
-                            else -> "ROOT · 未授权"
-                        },
-                        style = MiuixTheme.textStyles.body2,
-                        color = heroSubContent
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = when {
-                            env == null -> "LSPosed · 检测中"
-                            lsposedActive -> "LSPosed · API $lspApi"
-                            else -> "LSPosed · 未激活"
-                        },
-                        style = MiuixTheme.textStyles.body2,
-                        color = heroSubContent
-                    )
+
+                    Box(
+                        modifier = Modifier
+                            .width(124.dp)
+                            .fillMaxHeight()
+                            .springPressClickable(scaleDown = 0.94f) {
+                                onToggleGlobalEnabled(!globalEnabled)
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(112.dp)
+                                .offset(x = 18.dp, y = 24.dp)
+                                .graphicsLayer {
+                                    scaleX = watermarkScale
+                                    scaleY = watermarkScale
+                                    alpha = watermarkAlpha
+                                }
+                                .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Ok,
+                                contentDescription = if (globalEnabled) "关闭模块总开关" else "开启模块总开关",
+                                tint = heroBadgeColor,
+                                modifier = Modifier.size(60.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1132,12 +1141,26 @@ private fun HostAppDetailScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val textMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val subtitleStyle = MiuixTheme.textStyles.body2
+        val singleLineSubtitle = "已适配 $verifiedVersion · 已安装 $installedVersion"
+        val availableWidthPx = with(density) { (maxWidth - 52.dp).coerceAtLeast(120.dp).roundToPx() }
+        val versionSubtitle = remember(singleLineSubtitle, subtitleStyle, availableWidthPx) {
+            val measuredWidth = textMeasurer.measure(
+                text = singleLineSubtitle,
+                style = subtitleStyle,
+                maxLines = 1
+            ).size.width
+            if (measuredWidth <= availableWidthPx) singleLineSubtitle
+            else "已适配 $verifiedVersion\n已安装 $installedVersion"
+        }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = title,
-                subtitle = "已适配 $verifiedVersion · 已安装 $installedVersion",
+                subtitle = versionSubtitle,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
