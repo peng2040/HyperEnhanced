@@ -103,7 +103,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -216,57 +215,7 @@ fun HyperEnhancedRoot(
                         }
                     )
                 } else {
-                    val sb0 = MiuixScrollBehavior()
-                    val sb1 = MiuixScrollBehavior()
-                    val sb2 = MiuixScrollBehavior()
-                    val scrollBehaviors = remember(sb0, sb1, sb2) { listOf(sb0, sb1, sb2) }
-                    val activeScrollBehavior = scrollBehaviors[pagerState.currentPage]
-                    val isAboutTab = pagerState.currentPage == 2
-                    val pageTitle = when (pagerState.currentPage) {
-                        0 -> "HyperEnhanced"
-                        1 -> "设置"
-                        else -> "关于"
-                    }
-
                     Scaffold(
-                        topBar = {
-                            if (!isAboutTab) {
-                                TopAppBar(
-                                    title = pageTitle,
-                                    scrollBehavior = activeScrollBehavior,
-                                    actions = {
-                                        when (pagerState.currentPage) {
-                                            0 -> IconButton(
-                                                onClick = {
-                                                    haptics.tap()
-                                                    onRefreshEnv()
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = LineArtIcons.Refresh,
-                                                    contentDescription = "刷新环境状态",
-                                                    tint = MiuixTheme.colorScheme.onBackground,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                            else -> IconButton(
-                                                onClick = {
-                                                    haptics.tap()
-                                                    onGrantPermissionsRoot()
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = LineArtIcons.KeyPermission,
-                                                    contentDescription = "补齐权限",
-                                                    tint = MiuixTheme.colorScheme.onBackground,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        },
                         bottomBar = {
                             DraggableFloatingNavBar(
                                 items = navItems,
@@ -283,14 +232,8 @@ fun HyperEnhancedRoot(
                                 }
                             )
                         }
-                    ) { paddingValues ->
-                        val contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = paddingValues.calculateTopPadding() + 8.dp,
-                            bottom = paddingValues.calculateBottomPadding() + 92.dp
-                        )
-
+                    ) { outerPadding ->
+                        val bottomNavPadding = outerPadding.calculateBottomPadding() + 92.dp
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize(),
@@ -303,8 +246,7 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     searchQuery = searchQuery,
                                     onSearchQueryChange = { searchQuery = it },
-                                    contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehaviors[0],
+                                    bottomNavPadding = bottomNavPadding,
                                     onRefreshEnv = {
                                         haptics.tap()
                                         onRefreshEnv()
@@ -316,8 +258,7 @@ fun HyperEnhancedRoot(
                                 1 -> SettingsTab(
                                     prefs = prefs,
                                     env = env,
-                                    contentPadding = contentPadding,
-                                    scrollBehavior = scrollBehaviors[1],
+                                    bottomNavPadding = bottomNavPadding,
                                     onUpdatePrefs = onUpdatePrefs,
                                     onGrantPermissionsRoot = {
                                         haptics.tap()
@@ -327,8 +268,8 @@ fun HyperEnhancedRoot(
                                 else -> AboutScreen(
                                     env = env,
                                     lsposedFramework = lsposedFramework,
-                                    isActiveTab = pagerState.currentPage == 2,
-                                    bottomNavPadding = paddingValues.calculateBottomPadding() + 92.dp,
+                                    isActiveTab = pagerState.currentPage == 2 && !pagerState.isScrollInProgress,
+                                    bottomNavPadding = bottomNavPadding,
                                     onRefreshEnv = {
                                         haptics.tap()
                                         onRefreshEnv()
@@ -399,11 +340,11 @@ private fun HomeAppsTab(
     prefs: ModulePreferences,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior,
+    bottomNavPadding: androidx.compose.ui.unit.Dp,
     onRefreshEnv: () -> Unit,
     onOpenHostApp: (String) -> Unit
 ) {
+    val scrollBehavior = MiuixScrollBehavior()
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
     val fullyActive = rootGranted && lsposedActive
@@ -508,14 +449,37 @@ private fun HomeAppsTab(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Hero activation card (LSPosed style)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "HyperEnhanced",
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(onClick = onRefreshEnv) {
+                        Icon(
+                            imageVector = LineArtIcons.Refresh,
+                            contentDescription = "刷新环境状态",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = bottomNavPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Hero activation card (LSPosed style)
         item {
             Box(
                 modifier = Modifier
@@ -652,6 +616,7 @@ private fun HomeAppsTab(
                 }
             }
         }
+    }
     }
 }
 
@@ -1115,60 +1080,84 @@ private fun HostAppDetailScreen(
 private fun SettingsTab(
     prefs: ModulePreferences,
     env: EnvironmentStatus?,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior,
+    bottomNavPadding: androidx.compose.ui.unit.Dp,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onGrantPermissionsRoot: () -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { SmallTitle(text = "导入默认行为") }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
-                    title = "同名合订集覆盖更新",
-                    summary = "关闭后将保留旧日程并以追加模式写入",
-                    checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
-                    onCheckedChange = { checked ->
-                        onUpdatePrefs(
-                            prefs.copy(
-                                dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
-                                else ImportDedupMode.APPEND
-                            )
+    val scrollBehavior = MiuixScrollBehavior()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "设置",
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(onClick = onGrantPermissionsRoot) {
+                        Icon(
+                            imageVector = LineArtIcons.KeyPermission,
+                            contentDescription = "补齐权限",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                )
-            }
+                }
+            )
         }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = bottomNavPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { SmallTitle(text = "导入默认行为") }
 
-        item { SmallTitle(text = "权限管理") }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    InfoRow(
-                        icon = LineArtIcons.KeyPermission,
-                        title = "系统权限补齐",
-                        subtitle = if (env?.kernelSuRootGranted == true) {
-                            "通过 KernelSU 静默授予日历、通知与精准闹钟权限（不需要所有文件权限）"
-                        } else {
-                            "通过系统弹窗申请日历与通知权限（全程采用 Picker API，零存储权限）"
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
+                        title = "同名合订集覆盖更新",
+                        summary = "关闭后将保留旧日程并以追加模式写入",
+                        checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
+                        onCheckedChange = { checked ->
+                            onUpdatePrefs(
+                                prefs.copy(
+                                    dedupMode = if (checked) ImportDedupMode.REPLACE_BY_UID_OR_SOURCE
+                                    else ImportDedupMode.APPEND
+                                )
+                            )
                         }
                     )
-                    TextButton(
-                        text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐权限" else "申请系统权限",
-                        onClick = onGrantPermissionsRoot,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                }
+            }
+
+            item { SmallTitle(text = "权限管理") }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        InfoRow(
+                            icon = LineArtIcons.KeyPermission,
+                            title = "系统权限补齐",
+                            subtitle = if (env?.kernelSuRootGranted == true) {
+                                "通过 KernelSU 静默授予日历、通知与精准闹钟权限（不需要所有文件权限）"
+                            } else {
+                                "通过系统弹窗申请日历与通知权限（全程采用 Picker API，零存储权限）"
+                            }
+                        )
+                        TextButton(
+                            text = if (env?.kernelSuRootGranted == true) "一键 Root 补齐权限" else "申请系统权限",
+                            onClick = onGrantPermissionsRoot,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
