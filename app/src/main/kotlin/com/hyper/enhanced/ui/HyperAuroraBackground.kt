@@ -1,185 +1,518 @@
+/*
+ * BgEffect AGSL shader, parameter sets, and controller adapted from HyperCeiler
+ * (https://github.com/ReChronoRain/HyperCeiler)
+ * Copyright (C) ReChronoRain / HyperCeiler Contributors
+ * Modified for HyperEnhanced Compose integration (2026-12-23):
+ *   - Wrapped in native Android View using RenderEffect.createShaderEffect(RuntimeShader)
+ *     driven by postOnAnimation outside Compose recomposition.
+ *   - Removed unbound uTex/uTexBitmap sampler uniforms and guarded zero-alpha division.
+ *   - Added smooth bottom fade into the host page background color.
+ *
+ * Licensed under GNU AGPL-3.0 (compatible with GPL-3.0 section 13).
+ */
 package com.hyper.enhanced.ui
 
-import android.graphics.Paint as AndroidPaint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxSize
+import android.view.View
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.abs
+import kotlin.math.floor
 
-/**
- * Dynamic GPU-rendered aurora gradient inspired by HyperOS 4 "My Device" & SuperLyric header.
- *
- * Uses an Android native [AndroidPaint] with explicit shader re-assignment inside [drawIntoCanvas]
- * so HWUI always captures updated AGSL RuntimeShader uniforms on Android 14–17.
- * Frame updates are read strictly inside the draw scope (zero recomposition per frame), capped at ~60fps,
- * and paused automatically whenever [animate] is false (tab inactive or pager dragging).
- */
 @Composable
 fun HyperAuroraBackground(
     baseBackground: Color,
     animate: Boolean,
+    heroHeightDp: Dp = 360.dp,
     modifier: Modifier = Modifier
 ) {
     val isDark = baseBackground.luminance() < 0.5f
-    val timeState = remember { mutableFloatStateOf(0f) }
+    val baseArgb = baseBackground.toArgb()
+    val heroHeightPx = with(LocalDensity.current) { heroHeightDp.toPx() }
 
-    LaunchedEffect(animate) {
-        if (!animate) return@LaunchedEffect
-        var lastFrameNanos = -1L
-        var lastEmitNanos = -1L
-        var accSec = timeState.floatValue
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastFrameNanos < 0L) {
-                    lastFrameNanos = frameNanos
-                    lastEmitNanos = frameNanos
-                    return@withFrameNanos
-                }
-                val dtNanos = frameNanos - lastFrameNanos
-                lastFrameNanos = frameNanos
-                // Clamp delta so resuming after pause never jumps abruptly
-                val clampedDt = (dtNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
-                accSec += clampedDt
-                // Throttle GPU fragment evaluation to ~60fps on 120/144Hz panels
-                if (frameNanos - lastEmitNanos >= 15_500_000L) {
-                    lastEmitNanos = frameNanos
-                    timeState.floatValue = accSec
-                }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            HyperBgEffectView(ctx).apply {
+                configure(isDark = isDark, baseArgb = baseArgb, heroHeightPx = heroHeightPx)
+                setRunning(animate)
             }
+        },
+        update = { view ->
+            view.configure(isDark = isDark, baseArgb = baseArgb, heroHeightPx = heroHeightPx)
+            view.setRunning(animate)
+        },
+        onRelease = { view ->
+            view.stop()
+        }
+    )
+}
+
+private data class BgEffectPreset(
+    val uTranslateY: Float,
+    val uPoints: FloatArray,
+    val uAlphaMulti: Float,
+    val uNoiseScale: Float,
+    val uPointOffset: Float,
+    val uPointRadiusMulti: Float,
+    val uSaturateOffset: Float,
+    val uLightOffset: Float,
+    val uAlphaOffset: Float,
+    val colorInterpPeriod: Float,
+    val gradientSpeedChange: Float,
+    val gradientSpeedRest: Float,
+    val gradientColors1: FloatArray,
+    val gradientColors2: FloatArray,
+    val gradientColors3: FloatArray
+)
+
+private object HyperBgEffectPresets {
+    val PHONE_LIGHT = BgEffectPreset(
+        uTranslateY = 0.0f,
+        uPoints = floatArrayOf(0.8f, 0.2f, 1.0f, 0.8f, 0.9f, 1.0f, 0.2f, 0.9f, 1.0f, 0.2f, 0.2f, 1.0f),
+        uAlphaMulti = 1.0f,
+        uNoiseScale = 1.5f,
+        uPointOffset = 0.2f,
+        uPointRadiusMulti = 1.0f,
+        uSaturateOffset = 0.2f,
+        uLightOffset = 0.1f,
+        uAlphaOffset = 0.5f,
+        colorInterpPeriod = 5.0f,
+        gradientSpeedChange = 1.6f,
+        gradientSpeedRest = 1.05f,
+        gradientColors1 = floatArrayOf(
+            1.0f, 0.9f, 0.94f, 1.0f,
+            1.0f, 0.84f, 0.89f, 1.0f,
+            0.97f, 0.73f, 0.82f, 1.0f,
+            0.64f, 0.65f, 0.98f, 1.0f
+        ),
+        gradientColors2 = floatArrayOf(
+            0.58f, 0.74f, 1.0f, 1.0f,
+            1.0f, 0.9f, 0.93f, 1.0f,
+            0.74f, 0.76f, 1.0f, 1.0f,
+            0.97f, 0.77f, 0.84f, 1.0f
+        ),
+        gradientColors3 = floatArrayOf(
+            0.98f, 0.86f, 0.9f, 1.0f,
+            0.6f, 0.73f, 0.98f, 1.0f,
+            0.92f, 0.93f, 1.0f, 1.0f,
+            0.56f, 0.69f, 1.0f, 1.0f
+        )
+    )
+
+    val PHONE_DARK = BgEffectPreset(
+        uTranslateY = 0.0f,
+        uPoints = floatArrayOf(0.8f, 0.2f, 1.0f, 0.8f, 0.9f, 1.0f, 0.2f, 0.9f, 1.0f, 0.2f, 0.2f, 1.0f),
+        uAlphaMulti = 1.0f,
+        uNoiseScale = 1.5f,
+        uPointOffset = 0.4f,
+        uPointRadiusMulti = 1.0f,
+        uSaturateOffset = 0.17f,
+        uLightOffset = 0.0f,
+        uAlphaOffset = 0.5f,
+        colorInterpPeriod = 8.0f,
+        gradientSpeedChange = 1.0f,
+        gradientSpeedRest = 1.0f,
+        gradientColors1 = floatArrayOf(
+            0.2f, 0.06f, 0.88f, 0.4f,
+            0.3f, 0.14f, 0.55f, 0.5f,
+            0.0f, 0.64f, 0.96f, 0.5f,
+            0.11f, 0.16f, 0.83f, 0.4f
+        ),
+        gradientColors2 = floatArrayOf(
+            0.07f, 0.15f, 0.79f, 0.5f,
+            0.62f, 0.21f, 0.67f, 0.5f,
+            0.06f, 0.25f, 0.84f, 0.5f,
+            0.0f, 0.2f, 0.78f, 0.5f
+        ),
+        gradientColors3 = floatArrayOf(
+            0.58f, 0.3f, 0.74f, 0.4f,
+            0.27f, 0.18f, 0.6f, 0.5f,
+            0.66f, 0.26f, 0.62f, 0.5f,
+            0.12f, 0.16f, 0.7f, 0.6f
+        )
+    )
+}
+
+private class HyperBgEffectView(context: Context) : View(context), Runnable {
+
+    private val shader: RuntimeShader? = runCatching { RuntimeShader(BG_FRAG_AGSL) }.getOrNull()
+    private val uColors = FloatArray(16)
+    private val uBound = floatArrayOf(0.0f, 0.4489f, 1.0f, 0.5511f)
+
+    private var preset: BgEffectPreset = HyperBgEffectPresets.PHONE_DARK
+    private var configuredDark: Boolean? = null
+    private var configuredBaseArgb: Int = 0
+    private var configuredHeroPx: Float = -1f
+
+    private var startColor: FloatArray = preset.gradientColors2
+    private var endColor: FloatArray = preset.gradientColors2
+    private var cycleCount: Float = 0f
+    private var prevPhase: Float = 0f
+    private var colorInterpT: Float = 0f
+    private var colorInterpElapsed: Float = 0f
+    private var colorInterpActive: Boolean = false
+
+    private var animTime: Float = 0f
+    private var gradientSpeed: Float = 1.0f
+    private var speedBoostElapsed: Float = 0f
+    private var speedBoostActive: Boolean = false
+
+    private var pingPongTime: Float = 0f
+    private var timeDirection: Float = 1f
+    private var lastFrameNanos: Long = -1L
+
+    private var running: Boolean = false
+    private var disposed: Boolean = false
+
+    init {
+        setWillNotDraw(false)
+    }
+
+    fun configure(isDark: Boolean, baseArgb: Int, heroHeightPx: Float) {
+        val themeChanged = configuredDark != isDark
+        val baseChanged = configuredBaseArgb != baseArgb
+        val heroChanged = abs(configuredHeroPx - heroHeightPx) > 1f
+
+        if (!themeChanged && !baseChanged && !heroChanged) return
+
+        configuredBaseArgb = baseArgb
+        configuredHeroPx = heroHeightPx
+
+        if (themeChanged) {
+            configuredDark = isDark
+            preset = if (isDark) HyperBgEffectPresets.PHONE_DARK else HyperBgEffectPresets.PHONE_LIGHT
+            startColor = preset.gradientColors2
+            endColor = preset.gradientColors2
+            System.arraycopy(startColor, 0, uColors, 0, 16)
+            cycleCount = 0f
+            prevPhase = 0f
+            colorInterpT = 0f
+            colorInterpElapsed = 0f
+            colorInterpActive = false
+            animTime = 0f
+            pingPongTime = 0f
+            timeDirection = 1f
+            gradientSpeed = preset.gradientSpeedRest
+            speedBoostActive = false
+            pushStaticUniforms()
+        }
+
+        if (baseChanged || themeChanged) {
+            val r = ((baseArgb ushr 16) and 0xFF) / 255f
+            val g = ((baseArgb ushr 8) and 0xFF) / 255f
+            val b = (baseArgb and 0xFF) / 255f
+            shader?.setFloatUniform("uBaseColor", r, g, b)
+        }
+
+        if (width > 0 && height > 0) {
+            updateBoundsAndResolution(width, height)
+            applyRenderEffect()
         }
     }
 
-    val shader = remember {
-        runCatching { RuntimeShader(AURORA_AGSL) }.getOrNull()
-    }
-    val nativePaint = remember {
-        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
-    }
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width.coerceAtLeast(1f)
-        val h = size.height.coerceAtLeast(1f)
-        val currentTime = timeState.floatValue
-
-        if (shader != null) {
-            shader.setFloatUniform("uResolution", w, h)
-            shader.setFloatUniform("uTime", currentTime)
-            shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
-            shader.setFloatUniform(
-                "uBaseColor",
-                baseBackground.red,
-                baseBackground.green,
-                baseBackground.blue
-            )
-            // Force HWUI to snapshot the updated uniform buffer every frame
-            drawIntoCanvas { canvas ->
-                nativePaint.shader = null
-                nativePaint.shader = shader
-                canvas.nativeCanvas.drawRect(0f, 0f, w, h, nativePaint)
+    fun setRunning(shouldRun: Boolean) {
+        if (disposed) return
+        if (running == shouldRun) return
+        running = shouldRun
+        removeCallbacks(this)
+        if (shouldRun) {
+            lastFrameNanos = System.nanoTime()
+            if (width > 0 && height > 0) {
+                updateBoundsAndResolution(width, height)
+                applyRenderEffect()
             }
+            postOnAnimation(this)
         } else {
-            val topTint = if (isDark) Color(0xFF141840) else Color(0xFFDCE6FF)
-            val leftOrb = if (isDark) Color(0xFF1E3C96).copy(alpha = 0.65f) else Color(0xFF8AB4FF).copy(alpha = 0.5f)
-            val rightOrb = if (isDark) Color(0xFF6B2A7A).copy(alpha = 0.58f) else Color(0xFFD1A4FF).copy(alpha = 0.45f)
-            drawRect(brush = Brush.verticalGradient(colors = listOf(topTint, baseBackground)))
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(leftOrb, Color.Transparent),
-                    center = Offset(w * 0.18f, h * 0.30f),
-                    radius = w * 0.85f
-                )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(rightOrb, Color.Transparent),
-                    center = Offset(w * 0.86f, h * 0.28f),
-                    radius = w * 0.80f
-                )
-            )
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to Color.Transparent,
-                        0.55f to Color.Transparent,
-                        1.0f to baseBackground
-                    )
-                )
-            )
+            lastFrameNanos = -1L
+            if (width > 0 && height > 0) {
+                applyRenderEffect()
+            }
         }
+    }
+
+    fun stop() {
+        disposed = true
+        running = false
+        removeCallbacks(this)
+        setRenderEffect(null)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        // RenderEffect.createShaderEffect requires non-empty bounds; base color fills the hardware layer
+        canvas.drawColor(configuredBaseArgb)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            updateBoundsAndResolution(w, h)
+            applyRenderEffect()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        disposed = false
+        if (width > 0 && height > 0) {
+            updateBoundsAndResolution(width, height)
+            applyRenderEffect()
+        }
+        if (running) {
+            lastFrameNanos = System.nanoTime()
+            removeCallbacks(this)
+            postOnAnimation(this)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(this)
+        setRenderEffect(null)
+        super.onDetachedFromWindow()
+    }
+
+    override fun run() {
+        if (disposed || !running) return
+        val now = System.nanoTime()
+        if (lastFrameNanos < 0L) {
+            lastFrameNanos = now
+            postOnAnimation(this)
+            return
+        }
+        val dt = ((now - lastFrameNanos) * 1.0e-9).toFloat().coerceIn(0f, 0.05f)
+        lastFrameNanos = now
+
+        // Ping-pong timeline [0..120s] matching HyperCeiler BgEffectController
+        pingPongTime += dt * timeDirection
+        if (timeDirection > 0f && pingPongTime >= 120f) {
+            timeDirection = -1f
+        } else if (timeDirection < 0f && pingPongTime <= 0f) {
+            timeDirection = 1f
+        }
+
+        if (width > 0 && height > 0) {
+            updateMaterials(dt * timeDirection, dt)
+            applyRenderEffect()
+        }
+        postOnAnimation(this)
+    }
+
+    private fun pushStaticUniforms() {
+        val s = shader ?: return
+        s.setFloatUniform("uTranslateY", preset.uTranslateY)
+        s.setFloatUniform("uPoints", preset.uPoints)
+        s.setFloatUniform("uColors", uColors)
+        s.setFloatUniform("uNoiseScale", preset.uNoiseScale)
+        s.setFloatUniform("uPointOffset", preset.uPointOffset)
+        s.setFloatUniform("uPointRadiusMulti", preset.uPointRadiusMulti)
+        s.setFloatUniform("uSaturateOffset", preset.uSaturateOffset)
+        s.setFloatUniform("uLightOffset", preset.uLightOffset)
+        s.setFloatUniform("uAlphaMulti", preset.uAlphaMulti)
+        s.setFloatUniform("uAlphaOffset", preset.uAlphaOffset)
+    }
+
+    private fun updateBoundsAndResolution(w: Int, h: Int) {
+        val s = shader ?: return
+        val fw = w.toFloat()
+        val fh = h.toFloat()
+        val heroH = if (configuredHeroPx > 0f) configuredHeroPx.coerceAtMost(fh) else fh * 0.45f
+        val normH = heroH / fh
+        // Center square-like aurora field across the top hero region (matching HyperCeiler calcAnimationBound)
+        if (fw <= heroH) {
+            uBound[0] = 0.0f
+            uBound[1] = 1.0f - normH
+            uBound[2] = 1.0f
+            uBound[3] = normH
+        } else {
+            uBound[0] = ((fw - heroH) * 0.5f) / fw
+            uBound[1] = 1.0f - normH
+            uBound[2] = heroH / fw
+            uBound[3] = normH
+        }
+        s.setFloatUniform("uResolution", fw, fh)
+        s.setFloatUniform("uBound", uBound)
+        s.setFloatUniform("uFadeBottom", (heroH * 1.18f / fh).coerceIn(0.45f, 0.98f))
+    }
+
+    private fun updateMaterials(signedDt: Float, absDt: Float) {
+        val s = shader ?: return
+        animTime += signedDt * gradientSpeed
+        advanceColorCycle(absDt)
+        s.setFloatUniform("uAnimTime", animTime)
+        s.setFloatUniform("uColors", uColors)
+    }
+
+    private fun advanceColorCycle(absDt: Float) {
+        val d = (animTime / preset.colorInterpPeriod).toDouble()
+        val phase = floor((d - floor(d)) * 2.0).toFloat()
+        if (abs(prevPhase - phase) > 0.5f) {
+            val step = ((cycleCount % 4f) + 4f) % 4f
+            when {
+                step < 0.5f -> {
+                    startColor = preset.gradientColors2
+                    endColor = preset.gradientColors1
+                }
+                step < 1.5f -> {
+                    startColor = preset.gradientColors1
+                    endColor = preset.gradientColors2
+                }
+                step < 2.5f -> {
+                    startColor = preset.gradientColors2
+                    endColor = preset.gradientColors3
+                }
+                else -> {
+                    startColor = preset.gradientColors3
+                    endColor = preset.gradientColors2
+                }
+            }
+            cycleCount += 1f
+            colorInterpElapsed = 0f
+            colorInterpT = 0f
+            colorInterpActive = true
+            speedBoostElapsed = 0f
+            speedBoostActive = true
+            gradientSpeed = preset.gradientSpeedChange
+        }
+        prevPhase = phase
+
+        if (colorInterpActive) {
+            colorInterpElapsed += absDt
+            val raw = (colorInterpElapsed / 1.4f).coerceIn(0f, 1f)
+            // Smooth cubic easing mimicking FolmeEase spring settling
+            colorInterpT = raw * raw * (3f - 2f * raw)
+            if (raw >= 1f) {
+                colorInterpActive = false
+            }
+        }
+        if (speedBoostActive) {
+            speedBoostElapsed += absDt
+            if (speedBoostElapsed >= 0.3f) {
+                val settle = ((speedBoostElapsed - 0.3f) / 0.8f).coerceIn(0f, 1f)
+                gradientSpeed = preset.gradientSpeedChange +
+                    (preset.gradientSpeedRest - preset.gradientSpeedChange) * settle
+                if (settle >= 1f) {
+                    speedBoostActive = false
+                    gradientSpeed = preset.gradientSpeedRest
+                }
+            }
+        }
+
+        for (i in 0 until 16) {
+            val start = startColor[i]
+            uColors[i] = start + (endColor[i] - start) * colorInterpT
+        }
+    }
+
+    private fun applyRenderEffect() {
+        val s = shader ?: return
+        setRenderEffect(RenderEffect.createShaderEffect(s))
+        invalidate()
     }
 }
 
-private const val AURORA_AGSL = """
-    uniform float2 uResolution;
-    uniform float uTime;
-    uniform float uIsDark;
-    uniform float3 uBaseColor;
+private const val BG_FRAG_AGSL = """
+    uniform vec2 uResolution;
+    uniform float uAnimTime;
+    uniform vec4 uBound;
+    uniform float uTranslateY;
+    uniform vec3 uPoints[4];
+    uniform vec4 uColors[4];
+    uniform float uAlphaMulti;
+    uniform float uNoiseScale;
+    uniform float uPointOffset;
+    uniform float uPointRadiusMulti;
+    uniform float uSaturateOffset;
+    uniform float uLightOffset;
+    uniform float uAlphaOffset;
+    uniform vec3 uBaseColor;
+    uniform float uFadeBottom;
 
-    half4 main(float2 fragCoord) {
-        float2 uv = fragCoord / max(uResolution, float2(1.0));
-        float aspect = uResolution.x / max(uResolution.y, 1.0);
-        float2 p = float2((uv.x - 0.5) * aspect, uv.y);
+    vec3 rgb2hsv(vec3 c) {
+        vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+        vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+        vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+        float d = q.x - min(q.w, q.y);
+        float e = 1.0e-10;
+        return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+    }
 
-        float t = uTime * 0.95;
+    vec3 hsv2rgb(vec3 c) {
+        vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+        vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+        return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+    }
 
-        // Lightweight domain-warping for silky flowing aurora ribbons
-        float2 warp = float2(
-            0.14 * sin(p.y * 3.1 + t * 0.85) + 0.06 * cos(p.x * 2.7 - t * 0.65),
-            0.10 * cos(p.x * 2.6 - t * 0.72) + 0.05 * sin(p.y * 3.4 + t * 0.90)
-        );
-        float2 q = p + warp;
+    float hash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.13);
+        p3 += dot(p3, p3.yzx + 3.333);
+        return fract((p3.x + p3.y) * p3.z);
+    }
 
-        // Three sweeping energy lobes (blue / indigo / violet-magenta)
-        float2 c1 = float2(-0.32 * aspect + 0.36 * sin(t * 0.70), 0.22 + 0.14 * cos(t * 0.56));
-        float2 c2 = float2( 0.34 * aspect + 0.34 * cos(t * 0.62 + 1.2), 0.20 + 0.16 * sin(t * 0.50 + 0.6));
-        float2 c3 = float2( 0.02 * aspect + 0.44 * sin(t * 0.46 + 2.6), 0.42 + 0.13 * cos(t * 0.68 + 1.1));
+    float perlin(vec2 x) {
+        vec2 i = floor(x);
+        vec2 f = fract(x);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+    }
 
-        float g1 = exp(-dot(q - c1, q - c1) * 2.35);
-        float g2 = exp(-dot(q - c2, q - c2) * 2.55);
-        float g3 = exp(-dot(q - c3, q - c3) * 2.15);
+    float gradientNoise(in vec2 uv) {
+        return fract(52.9829189 * fract(dot(uv, vec2(0.06711056, 0.00583715))));
+    }
 
-        // Moving silk highlight ribbon across upper hero
-        float ribbon = 0.5 + 0.5 * sin(q.x * 2.9 + q.y * 2.2 - t * 1.05);
-        float ribbonMask = pow(ribbon, 1.8) * (1.0 - smoothstep(0.45, 0.92, uv.y));
+    vec4 main(vec2 fragCoord) {
+        vec2 screenUv = fragCoord / max(uResolution, vec2(1.0));
+        vec2 vUv = vec2(screenUv.x, 1.0 - screenUv.y);
+        vec2 uv = vUv - vec2(0.0, uTranslateY);
+        uv = (uv - uBound.xy) / max(uBound.zw, vec2(0.0001));
 
-        // Dark mode: deep HyperOS 4 midnight ocean blue + indigo + magenta glow
-        float3 darkBase = float3(0.030, 0.036, 0.088);
-        float3 darkCol1 = float3(0.085, 0.295, 0.760);
-        float3 darkCol2 = float3(0.490, 0.165, 0.600);
-        float3 darkCol3 = float3(0.215, 0.205, 0.690);
-        float3 darkMix = darkBase
-            + darkCol1 * g1 * 0.88
-            + darkCol2 * g2 * 0.82
-            + darkCol3 * g3 * 0.66
-            + float3(0.06, 0.055, 0.16) * ribbonMask;
+        vec4 color = vec4(0.0);
+        float noiseValue = perlin(vUv * uNoiseScale + vec2(-uAnimTime, -uAnimTime));
 
-        // Light mode: luminous Monet sky-blue + lavender + blush mist
-        float3 lightBase = float3(0.952, 0.960, 0.992);
-        float3 lightCol1 = float3(0.560, 0.735, 0.995);
-        float3 lightCol2 = float3(0.840, 0.665, 0.985);
-        float3 lightCol3 = float3(0.680, 0.710, 0.990);
-        float3 lightMix = lightBase;
-        lightMix = mix(lightMix, lightCol1, clamp(g1 * 0.68, 0.0, 0.78));
-        lightMix = mix(lightMix, lightCol2, clamp(g2 * 0.62, 0.0, 0.74));
-        lightMix = mix(lightMix, lightCol3, clamp(g3 * 0.46, 0.0, 0.56));
-        lightMix = mix(lightMix, float3(0.90, 0.84, 1.0), ribbonMask * 0.28);
+        for (int i = 0; i < 4; i++) {
+            vec4 pointColor = uColors[i];
+            pointColor.rgb *= pointColor.a;
+            vec2 point = uPoints[i].xy;
+            float rad = uPoints[i].z * uPointRadiusMulti;
 
-        float3 aurora = mix(lightMix, darkMix, uIsDark);
+            point.x += sin(uAnimTime + point.y) * uPointOffset;
+            point.y += cos(uAnimTime + point.x) * uPointOffset;
 
-        // Smooth fade into the host page background near the bottom edge
-        float fade = smoothstep(0.48, 0.98, uv.y);
-        float3 finalCol = mix(aurora, uBaseColor, fade);
-        return half4(half3(finalCol), 1.0);
+            float d = distance(uv, point);
+            float pct = smoothstep(rad, 0.0, d);
+
+            color.rgb = mix(color.rgb, pointColor.rgb, pct);
+            color.a = mix(color.a, pointColor.a, pct);
+        }
+
+        float oppositeNoise = smoothstep(0.0, 1.0, noiseValue);
+        vec3 unpremul = color.rgb / max(color.a, 0.0001);
+        vec3 hsv = rgb2hsv(unpremul);
+        hsv.y = mix(hsv.y, 0.0, oppositeNoise * uSaturateOffset);
+        vec3 rgb = hsv2rgb(hsv) + oppositeNoise * uLightOffset;
+
+        float a = clamp(color.a, 0.0, 1.0) * uAlphaMulti;
+        vec3 composited = mix(uBaseColor, rgb, a);
+
+        // Gentle anti-banding dither matching HyperCeiler
+        composited += (4.0 / 255.0) * gradientNoise(fragCoord.xy) - (2.0 / 255.0);
+
+        // Smooth fade downward into host background color
+        float fade = smoothstep(uFadeBottom * 0.42, uFadeBottom, screenUv.y);
+        vec3 finalRgb = mix(clamp(composited, 0.0, 1.0), uBaseColor, fade);
+        return vec4(finalRgb, 1.0);
     }
 """

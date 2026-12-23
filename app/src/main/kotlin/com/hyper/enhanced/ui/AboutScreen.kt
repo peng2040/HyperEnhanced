@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -71,8 +72,13 @@ private data class OpenSourceCredit(
 private val INTEGRATED_MODULES = listOf(
     OpenSourceCredit(
         name = "HyperPasskey",
-        meta = "Howard20181 · GPL-3.0 · 修复澎湃系统通行密钥与凭据管理（v1.6.0-beta1）",
+        meta = "Howard20181 · GPL-3.0 · 澎湃系统通行密钥与凭据管理修复（v1.6.0-beta1）",
         url = "https://github.com/Howard20181/HyperPasskey"
+    ),
+    OpenSourceCredit(
+        name = "HyperCeiler (BgEffect)",
+        meta = "ReChronoRain · AGPL-3.0 · 关于页动态流光极光着色器与控制器",
+        url = "https://github.com/ReChronoRain/HyperCeiler"
     )
 )
 
@@ -114,29 +120,6 @@ private val OPEN_SOURCE_DEPENDENCIES = listOf(
     )
 )
 
-private val DESIGN_ACKNOWLEDGEMENTS = listOf(
-    OpenSourceCredit(
-        name = "HyperCeiler",
-        meta = "ReChronoRain · AGPL-3.0 · 分组信息架构与关于页致谢样式参考",
-        url = "https://github.com/ReChronoRain/HyperCeiler"
-    ),
-    OpenSourceCredit(
-        name = "SuperLyric",
-        meta = "HChenX · AGPL-3.0 · 关于页居中 Hero 与沉浸流光渐变视觉参考",
-        url = "https://github.com/HChenX/SuperLyric"
-    ),
-    OpenSourceCredit(
-        name = "LSPosed Framework",
-        meta = "LSPosed Team · GPL-3.0 · Hook 运行框架与 Hero 状态卡设计参考",
-        url = "https://github.com/LSPosed/LSPosed"
-    ),
-    OpenSourceCredit(
-        name = "KernelSU",
-        meta = "tiann · GPL-3.0 · 内核级 Root 授权与管理框架",
-        url = "https://github.com/tiann/KernelSU"
-    )
-)
-
 @Composable
 fun AboutScreen(
     env: EnvironmentStatus?,
@@ -159,7 +142,12 @@ fun AboutScreen(
 
     var showLicenseDialog by remember { mutableStateOf(false) }
 
-    // Smoothly fade in compact header when scrolling past the aurora Hero
+    val heroFadeAlpha by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 0f
+            else (1f - listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 1f)
+        }
+    }
     val showCompactHeader by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 280
@@ -179,85 +167,77 @@ fun AboutScreen(
 
     val titleGradient = remember(isDark) {
         if (isDark) {
-            listOf(
-                Color(0xFF7FA8FF),
-                Color(0xFF9C8CFF),
-                Color(0xFFD596F2)
-            )
+            listOf(Color(0xFF7FA8FF), Color(0xFF9C8CFF), Color(0xFFD596F2))
         } else {
-            listOf(
-                Color(0xFF2858C8),
-                Color(0xFF5D46C8),
-                Color(0xFFA044B8)
-            )
+            listOf(Color(0xFF2858C8), Color(0xFF5D46C8), Color(0xFFA044B8))
         }
     }
     val heroSubtitleColor = if (isDark) Color(0xFFB7C0DA) else Color(0xFF475470)
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(baseBg)) {
+        // Fullscreen hardware-layer AGSL shader matching HyperCeiler BgEffect architecture
+        HyperAuroraBackground(
+            baseBackground = baseBg,
+            animate = isActiveTab && heroFadeAlpha > 0.05f,
+            heroHeightDp = 360.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = heroFadeAlpha }
+        )
+
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomNavPadding + 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Immersive dynamic HyperOS 4 aurora Hero (extends edge-to-edge behind transparent status bar)
+            // Centered Hero block floating transparently over the live aurora layer
             item {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(336.dp)
+                        .statusBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    HyperAuroraBackground(
-                        baseBackground = baseBg,
-                        animate = isActiveTab,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFFCBEED7)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(Color(0xFFCBEED7)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                                contentDescription = "HyperEnhanced 图标",
-                                modifier = Modifier.size(114.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Text(
-                            text = "HyperEnhanced",
-                            style = TextStyle(
-                                brush = Brush.linearGradient(colors = titleGradient),
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "v$appVersion  |  Beta",
-                            style = MiuixTheme.textStyles.body2,
-                            color = heroSubtitleColor
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                            contentDescription = "HyperEnhanced 图标",
+                            modifier = Modifier.size(114.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Text(
+                        text = "HyperEnhanced",
+                        style = TextStyle(
+                            brush = Brush.linearGradient(colors = titleGradient),
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.2.sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "v$appVersion  |  Beta",
+                        style = MiuixTheme.textStyles.body2,
+                        color = heroSubtitleColor
+                    )
                 }
             }
 
-            // Integrated community modules
+            // Integrated modules & reused code
             item {
                 SmallTitle(
-                    text = "整合模块",
+                    text = "整合模块与代码复用",
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -272,34 +252,16 @@ fun AboutScreen(
                 )
             }
 
-            // Open source dependencies & references
+            // Open source dependencies & data sources
             item {
                 SmallTitle(
-                    text = "开源依赖与引用",
+                    text = "开源依赖与数据源",
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
             item {
                 CreditCardGroup(
                     credits = OPEN_SOURCE_DEPENDENCIES,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onClick = { item ->
-                        haptics.tap()
-                        openExternalUrl(context, item.url)
-                    }
-                )
-            }
-
-            // Design references & ecosystem acknowledgements
-            item {
-                SmallTitle(
-                    text = "设计参考与致谢",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            item {
-                CreditCardGroup(
-                    credits = DESIGN_ACKNOWLEDGEMENTS,
                     modifier = Modifier.padding(horizontal = 16.dp),
                     onClick = { item ->
                         haptics.tap()
@@ -376,7 +338,7 @@ fun AboutScreen(
                     Column {
                         AboutLinkRow(
                             title = "开源协议",
-                            subtitle = "本项目整合 GPL-3.0 组件，整体遵循 GPL-3.0 协议",
+                            subtitle = "整合 GPL-3.0 与 AGPL-3.0 组件，依对应协议开放源代码",
                             onClick = {
                                 haptics.tap()
                                 showLicenseDialog = true
@@ -396,7 +358,7 @@ fun AboutScreen(
 
             item {
                 Text(
-                    text = "感谢开源社区每一位维护者与贡献者",
+                    text = "感谢以上开源项目的维护者与贡献者",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
@@ -407,7 +369,7 @@ fun AboutScreen(
             }
         }
 
-        // Scroll-activated compact top bar (keeps aurora completely unobstructed at top)
+        // Scroll-activated compact top bar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -448,7 +410,7 @@ fun AboutScreen(
         OverlayDialog(
             show = showLicenseDialog,
             title = "开源协议与版权声明",
-            summary = "HyperEnhanced v$appVersion · GNU GPL v3.0",
+            summary = "HyperEnhanced v$appVersion · GPL-3.0 / AGPL-3.0",
             onDismissRequest = { showLicenseDialog = false }
         ) {
             Column(
@@ -458,15 +420,15 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "本应用整合了以下 GPL-3.0 / LGPL-3.0 / Apache-2.0 开源组件，若对外分发需随安装包提供对应源代码并保留全部版权与修改声明。",
+                    text = "本应用整合了以下开源项目与组件，对外分发时需随包提供对应完整源代码并保留原作者版权与修改声明。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "• HyperPasskey（:feature-passkey）移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
-                        "• DexKit（org.luckypray:dexkit）基于 LGPL-3.0 协议。\n" +
-                        "• MIUIX、libxposed、libsu、Kotlin/kotlinx 与 Jetpack Compose / AndroidX 均基于 Apache-2.0 协议。\n" +
-                        "• 关于页视觉与信息分组致谢 HyperCeiler（AGPL-3.0）、SuperLyric（AGPL-3.0）与 LSPosed（GPL-3.0），本项目仅作界面与交互风格参考，未复制其源码。",
+                    text = "• HyperPasskey（:feature-passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
+                        "• HyperCeiler BgEffect（HyperAuroraBackground.kt）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
+                        "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
+                        "• MIUIX、libxposed、libsu、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
