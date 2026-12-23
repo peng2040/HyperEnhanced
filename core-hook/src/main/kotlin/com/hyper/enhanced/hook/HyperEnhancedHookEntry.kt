@@ -183,6 +183,24 @@ class HyperEnhancedHookEntry : XposedModule() {
         val coursesArray = dataObj.optJSONArray("courses") ?: JSONArray()
         val settingObj = dataObj.optJSONObject("setting") ?: JSONObject()
 
+        // Step 0: Query existing tables to discover current active ctId for table_switch
+        val step0 = executeGetRequest(
+            urlString = "$prefix/tables?sourceName=$SOURCE_NAME",
+            authHeader = authHeader,
+            cookieHeader = cookieHeader,
+            origin = "$scheme://$host"
+        )
+        report.appendLine("step0 GET /tables code=${step0.first} body=${step0.second.take(300)}")
+        val oldCurrentCtId = runCatching {
+            val tablesArr = JSONObject(step0.second).optJSONArray("data") ?: return@runCatching null
+            (0 until tablesArr.length())
+                .mapNotNull { tablesArr.optJSONObject(it) }
+                .firstOrNull { it.optInt("current", 0) == 1 }
+                ?.optLong("id", -1L)
+                ?.takeIf { it > 0L }
+        }.getOrNull()
+        report.appendLine("oldCurrentCtId=$oldCurrentCtId")
+
         // Step 1: Create a new independent table
         val createBody = JSONObject()
             .put("name", tableName)
@@ -262,24 +280,12 @@ class HyperEnhancedHookEntry : XposedModule() {
         report.appendLine("step3 PUT /table code=${step3.first} body=${step3.second.take(300)}")
 
         // Step 4: Set the newly created table as current active table
-        val currentBody = JSONObject()
-            .put("ctId", newCtId)
-            .put("sourceName", SOURCE_NAME)
-        val step4 = executeJsonRequest(
-            urlString = "$prefix/table_current",
-            method = "POST",
-            bodyJson = currentBody.toString(),
-            authHeader = authHeader,
-            cookieHeader = cookieHeader,
-            origin = "$scheme://$host"
-        )
-        report.appendLine("step4 POST /table_current code=${step4.first} body=${step4.second.take(300)}")
-        val step4Json = runCatching { JSONObject(step4.second) }.getOrNull()
-        if (step4.first != 200 || step4Json?.optInt("code", -1) != 0) {
+        if (oldCurrentCtId != null && oldCurrentCtId > 0L) {
             val switchBody = JSONObject()
                 .put("toCtId", newCtId)
+                .put("fromCtId", oldCurrentCtId)
                 .put("sourceName", SOURCE_NAME)
-            val step4b = executeJsonRequest(
+            val step4Switch = executeJsonRequest(
                 urlString = "$prefix/table_switch",
                 method = "POST",
                 bodyJson = switchBody.toString(),
@@ -287,7 +293,20 @@ class HyperEnhancedHookEntry : XposedModule() {
                 cookieHeader = cookieHeader,
                 origin = "$scheme://$host"
             )
-            report.appendLine("step4b POST /table_switch code=${step4b.first} body=${step4b.second.take(300)}")
+            report.appendLine("step4 POST /table_switch code=${step4Switch.first} body=${step4Switch.second.take(300)}")
+        } else {
+            val currentBody = JSONObject()
+                .put("ctId", newCtId)
+                .put("sourceName", SOURCE_NAME)
+            val step4Current = executeJsonRequest(
+                urlString = "$prefix/table_current",
+                method = "POST",
+                bodyJson = currentBody.toString(),
+                authHeader = authHeader,
+                cookieHeader = cookieHeader,
+                origin = "$scheme://$host"
+            )
+            report.appendLine("step4 POST /table_current code=${step4Current.first} body=${step4Current.second.take(300)}")
         }
 
         // Cleanup pending & local fallback so both fullscreen page and widget read real cloud data
@@ -298,6 +317,38 @@ class HyperEnhancedHookEntry : XposedModule() {
         report.appendLine("SUCCESS: cloud table created ctId=$newCtId, local pending/fallback cleaned")
         writeResultLog(report.toString())
         logInfo("Cloud multi-table import completed! ctId=$newCtId name=$tableName")
+    }
+
+    private fun executeGetRequest(
+        urlString: String,
+        authHeader: String?,
+        cookieHeader: String?,
+        origin: String
+    ): Pair<Int, String> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 10000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Origin", origin)
+                if (!authHeader.isNullOrBlank()) {
+                    setRequestProperty("Authorization", authHeader)
+                }
+                if (!cookieHeader.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            code to text
+        } catch (t: Throwable) {
+            -1 to (t.message ?: t.javaClass.simpleName)
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun executeJsonRequest(
@@ -387,7 +438,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         private const val TAG = "HyperEnhancedHook"
         private const val PKG_XIAOAI = "com.miui.voiceassist"
         private const val PKG_CALENDAR = "com.android.calendar"
-        private const val SOURCE_NAME = "course-app-production"
+        private const val SOURCE_NAME = "course-app-miui"
         private const val XIAOAI_INJECTED_COURSE_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"
         private const val XIAOAI_PENDING_CLOUD_IMPORT_PATH =
