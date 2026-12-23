@@ -78,7 +78,6 @@ dependencies {
     implementation(libs.miuix.blur.android)
     implementation(libs.miuix.squircle.android)
     implementation(libs.miuix.nav.android)
-    implementation(libs.miuix.material)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

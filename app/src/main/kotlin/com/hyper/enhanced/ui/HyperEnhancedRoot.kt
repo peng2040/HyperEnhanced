@@ -98,12 +98,6 @@ import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.ui.icons.LineArtIcons
-import com.hyper.enhanced.ui.liquid.InnerShadow
-import com.hyper.enhanced.ui.liquid.InteractiveHighlight
-import com.hyper.enhanced.ui.liquid.innerShadow
-import com.hyper.enhanced.ui.liquid.lens
-import com.hyper.enhanced.ui.liquid.rememberCombinedBackdrop
-import com.hyper.enhanced.ui.liquid.vibrancy
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
@@ -124,26 +118,14 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
-import top.yukonga.miuix.kmp.material.EdgeLightSource
-import top.yukonga.miuix.kmp.material.EdgePeak
-import top.yukonga.miuix.kmp.material.EdgeStroke
-import top.yukonga.miuix.kmp.material.drawEdgeStroke
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.material.sensor.rememberDeviceTilt
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 data class FeedbackBannerMessage(
     val text: String,
@@ -274,11 +256,14 @@ fun HyperEnhancedRoot(
                                 .fillMaxSize()
                                 .background(MiuixTheme.colorScheme.background)
                         ) {
-                            Box(
-                                modifier = Modifier
+                            val pagerContainerModifier = if (prefs.enableBlur) {
+                                Modifier
                                     .fillMaxSize()
                                     .layerBackdrop(navBackdrop)
-                            ) {
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                            Box(modifier = pagerContainerModifier) {
                                 HorizontalPager(
                                     state = pagerState,
                                     modifier = Modifier.fillMaxSize(),
@@ -333,7 +318,6 @@ fun HyperEnhancedRoot(
                                 homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
                                 backdrop = navBackdrop,
                                 enableBlur = prefs.enableBlur,
-                                enableLiquidGlass = prefs.enableLiquidGlass,
                                 onSelect = { targetIndex ->
                                     if (targetIndex != pagerState.currentPage) {
                                         coroutineScope.launch {
@@ -1255,11 +1239,7 @@ private fun SettingsTab(
         AppThemeMode.LIGHT -> "浅色"
         AppThemeMode.DARK -> "深色"
     }
-    val blurLabel = when {
-        !prefs.enableBlur -> "关闭模糊"
-        prefs.enableLiquidGlass -> "液态玻璃"
-        else -> "毛玻璃"
-    }
+    val blurLabel = if (prefs.enableBlur) "毛玻璃" else "关闭模糊"
     val themeSummary = "$themeModeLabel · $blurLabel · ${prefs.uiScalePercent}%"
 
     Scaffold(
@@ -1389,7 +1369,6 @@ private fun DraggableFloatingNavBar(
     homeBadgeCount: Int,
     backdrop: LayerBackdrop,
     enableBlur: Boolean,
-    enableLiquidGlass: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1468,13 +1447,9 @@ private fun DraggableFloatingNavBar(
     }
 
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val useLiquidGlass = enableBlur && enableLiquidGlass && isRuntimeShaderSupported()
-    val useGaussianBlur = enableBlur && !useLiquidGlass
     val navTint = when {
-        useLiquidGlass && isDark -> Color(0x66141416)
-        useLiquidGlass -> Color(0x70F5F5F7)
-        useGaussianBlur && isDark -> Color(0xA6141416)
-        useGaussianBlur -> Color(0xB8F5F5F7)
+        enableBlur && isDark -> Color(0xA6141416)
+        enableBlur -> Color(0xB8F5F5F7)
         isDark -> Color(0xEB1A1A1C)
         else -> Color(0xF2FFFFFF)
     }
@@ -1502,56 +1477,6 @@ private fun DraggableFloatingNavBar(
     }
     val navShape = RoundedCornerShape(30.dp)
 
-    // Liquid glass resources (BakaSU + AndroidLiquidGlass + miuix-material)
-    val tabLayer = rememberLayerBackdrop()
-    val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabLayer)
-    val highlight = remember(scope) { InteractiveHighlight(scope) }
-    val liquidActive = dragging.value || pagerState.isScrollInProgress
-    val liquidProgress by animateFloatAsState(
-        targetValue = if (liquidActive) 1f else 0f,
-        animationSpec = if (liquidActive) {
-            androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f)
-        } else {
-            androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 850f)
-        },
-        label = "liquidGlassProgress"
-    )
-    val tilt = if (useLiquidGlass) rememberDeviceTilt() else null
-    val tiltAngle by remember(tilt) {
-        derivedStateOf {
-            val g = tilt?.value ?: return@derivedStateOf (-PI / 2).toFloat()
-            val step = (PI / 60).toFloat()
-            if (g.gravityX * g.gravityX + g.gravityY * g.gravityY > 0.01f) {
-                (atan2(g.gravityY, g.gravityX) / step).roundToInt() * step
-            } else {
-                (-PI / 2).toFloat()
-            }
-        }
-    }
-    val barEdge = if (useLiquidGlass) {
-        val a = tiltAngle + (-PI / 4).toFloat()
-        EdgeStroke(
-            width = 1.dp,
-            bevel = 2.dp,
-            color = Color.White.copy(alpha = if (isDark) 0.18f else 0.36f),
-            primary = EdgeLightSource(0.5f + cos(a), 0.7f + sin(a), -0.05f),
-            secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
-            peak = EdgePeak.Dual
-        )
-    } else null
-    val lensEdge = if (useLiquidGlass) {
-        val a = tiltAngle + (PI / 2).toFloat()
-        EdgeStroke(
-            width = 1.dp,
-            bevel = 2.dp,
-            color = Color.White.copy(alpha = if (isDark) 0.22f else 0.42f),
-            primary = EdgeLightSource(0.5f + cos(a), 0.7f + sin(a), -0.05f),
-            secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
-            peak = EdgePeak.Dual
-        )
-    } else null
-    val shadeTint = if (isDark) Color.White else Color.Black
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1559,25 +1484,8 @@ private fun DraggableFloatingNavBar(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        val outerSurfaceModifier = when {
-            useLiquidGlass -> Modifier
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { CircleShape },
-                    effects = {
-                        padding = maxOf(padding, 40.dp.toPx())
-                        vibrancy()
-                        blur(4.dp.toPx())
-                        lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
-                    },
-                    onDrawSurface = { drawRect(navTint) },
-                    onDrawFront = {
-                        barEdge?.let { drawEdgeStroke(CircleShape, it, alpha = 0.75f) }
-                    }
-                )
-                .then(highlight.modifier)
-                .then(highlight.gestureModifier)
-            useGaussianBlur -> Modifier
+        val outerSurfaceModifier = if (enableBlur) {
+            Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { navShape },
@@ -1587,7 +1495,8 @@ private fun DraggableFloatingNavBar(
                 )
                 .clip(navShape)
                 .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
-            else -> Modifier
+        } else {
+            Modifier
                 .clip(navShape)
                 .background(navTint, navShape)
                 .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
@@ -1598,16 +1507,9 @@ private fun DraggableFloatingNavBar(
                 .widthIn(min = 248.dp, max = 336.dp)
                 .fillMaxWidth(0.78f)
                 .height(60.dp)
-                .graphicsLayer {
-                    if (useLiquidGlass && size.width > 0f) {
-                        val s = 1f + 12.dp.toPx() * liquidProgress / size.width
-                        scaleX = s
-                        scaleY = s
-                    }
-                }
                 .shadow(
                     elevation = 10.dp,
-                    shape = if (useLiquidGlass) CircleShape else navShape,
+                    shape = navShape,
                     ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
                     spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
                 )
@@ -1693,154 +1595,113 @@ private fun DraggableFloatingNavBar(
                     }
                 }
         ) {
-            val indicatorLayoutModifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 5.dp)
-                .layout { measurable, constraints ->
-                    val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
-                    val l = if (right.value <= left.value) {
-                        horizontalInsetPx + selectedIndex * fallbackSlotW
-                    } else {
-                        left.value
+            // Continuous sliding capsule indicator
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 5.dp)
+                    .layout { measurable, constraints ->
+                        val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
+                        val l = if (right.value <= left.value) {
+                            horizontalInsetPx + selectedIndex * fallbackSlotW
+                        } else {
+                            left.value
+                        }
+                        val r = if (right.value <= left.value) {
+                            l + fallbackSlotW
+                        } else {
+                            right.value
+                        }
+                        val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
+                        val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = width, maxWidth = width)
+                        )
+                        layout(constraints.maxWidth, placeable.height) {
+                            placeable.placeRelative(IntOffset(start, 0))
+                        }
                     }
-                    val r = if (right.value <= left.value) {
-                        l + fallbackSlotW
-                    } else {
-                        right.value
-                    }
-                    val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
-                    val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
-                    val placeable = measurable.measure(
-                        constraints.copy(minWidth = width, maxWidth = width)
+                    .clip(RoundedCornerShape(25.dp))
+                    .background(indicatorColor)
+            )
+
+            // Foreground icon + label slots
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
+                items.forEachIndexed { idx, item ->
+                    val highlighted = idx == activeHighlight
+                    val contentColor by animateColorAsState(
+                        targetValue = when {
+                            highlighted -> MiuixTheme.colorScheme.primary
+                            isDark -> Color.White.copy(alpha = 0.86f)
+                            else -> Color(0xFF1C1C1E).copy(alpha = 0.72f)
+                        },
+                        animationSpec = tween(150),
+                        label = "navItemFg"
                     )
-                    layout(constraints.maxWidth, placeable.height) {
-                        placeable.placeRelative(IntOffset(start, 0))
-                    }
-                }
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (highlighted) 1.06f else 0.96f,
+                        animationSpec = HyperMotion.PressUp,
+                        label = "navIconScale"
+                    )
+                    val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
 
-            val tabsRow: @Composable (Modifier) -> Unit = { rowMod ->
-                Row(
-                    modifier = rowMod
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
-                    items.forEachIndexed { idx, item ->
-                        val highlighted = idx == activeHighlight
-                        val contentColor by animateColorAsState(
-                            targetValue = when {
-                                highlighted -> MiuixTheme.colorScheme.primary
-                                isDark -> Color.White.copy(alpha = 0.86f)
-                                else -> Color(0xFF1C1C1E).copy(alpha = 0.72f)
-                            },
-                            animationSpec = tween(150),
-                            label = "navItemFg"
-                        )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (highlighted) 1.06f else 0.96f,
-                            animationSpec = HyperMotion.PressUp,
-                            label = "navIconScale"
-                        )
-                        val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Box(contentAlignment = Alignment.TopEnd) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = contentColor,
-                                    modifier = Modifier
-                                        .size(21.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = badgeCount > 0,
-                                    enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
-                                    exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = 9.dp, y = (-5).dp)
-                                            .clip(CircleShape)
-                                            .background(MiuixTheme.colorScheme.primary)
-                                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MiuixTheme.colorScheme.onPrimary
-                                        )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
                                     }
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = badgeCount > 0,
+                                enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
+                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 9.dp, y = (-5).dp)
+                                        .clip(CircleShape)
+                                        .background(MiuixTheme.colorScheme.primary)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onPrimary
+                                    )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = item.label,
-                                style = MiuixTheme.textStyles.footnote2,
-                                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                                color = contentColor,
-                                maxLines = 1
-                            )
                         }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = MiuixTheme.textStyles.footnote2,
+                            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                            color = contentColor,
+                            maxLines = 1
+                        )
                     }
                 }
-            }
-
-            if (useLiquidGlass) {
-                tabsRow(Modifier.layerBackdrop(tabLayer))
-                Box(
-                    modifier = indicatorLayoutModifier
-                        .drawBackdrop(
-                            backdrop = combinedBackdrop,
-                            shape = { CircleShape },
-                            effects = {
-                                val amount = liquidProgress.coerceIn(0f, 1f)
-                                lens(
-                                    refractionHeight = 10.dp.toPx() * amount,
-                                    refractionAmount = 14.dp.toPx() * amount,
-                                    depthEffect = true,
-                                    chromaticAberration = 0.5f
-                                )
-                            },
-                            layerBlock = {
-                                scaleX = 1f + 0.24f * liquidProgress
-                                scaleY = 1f + 0.30f * liquidProgress
-                            },
-                            onDrawSurface = {
-                                val amount = liquidProgress.coerceIn(0f, 1f)
-                                drawRect(shadeTint, alpha = 0.11f * (1f - amount))
-                                drawRect(Color.Black, alpha = 0.03f * amount)
-                            },
-                            onDrawFront = {
-                                if (liquidProgress > 0f) {
-                                    lensEdge?.let { drawEdgeStroke(CircleShape, it, alpha = liquidProgress.coerceAtMost(1f)) }
-                                }
-                            }
-                        )
-                        .innerShadow(CircleShape) {
-                            val amount = liquidProgress.coerceIn(0f, 1f)
-                            if (amount == 0f) null else InnerShadow(radius = 8.dp * amount, alpha = amount)
-                        }
-                )
-            } else {
-                Box(
-                    modifier = indicatorLayoutModifier
-                        .clip(RoundedCornerShape(25.dp))
-                        .background(indicatorColor)
-                )
-                tabsRow(Modifier)
             }
         }
     }
