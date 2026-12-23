@@ -511,42 +511,37 @@ private fun HomeAppsTab(
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                fullyActive -> "已激活"
-                                rootGranted -> "工作中"
-                                env == null -> "检测中"
-                                else -> "基础模式"
-                            },
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = heroContent
-                        )
-                        if (rootGranted) {
-                            StatusBadge("KSU", heroContent.copy(alpha = 0.14f), heroContent)
-                        }
-                        if (lsposedActive) {
-                            StatusBadge("LSPosed", heroContent.copy(alpha = 0.14f), heroContent)
-                            StatusBadge("API 102", heroContent.copy(alpha = 0.14f), heroContent)
-                        }
+                    val lspApi = remember(lsposedFramework) {
+                        Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
+                            .find(lsposedFramework)?.groupValues?.getOrNull(1) ?: "102"
                     }
                     Text(
                         text = when {
-                            fullyActive -> lsposedFramework.ifBlank { "LSPosed 与 KernelSU 已就绪" }
-                            rootGranted -> "KernelSU 已授权，请在 LSPosed 勾选 7 项推荐作用域"
-                            else -> "已注册系统 .ics 打开方式，点击 .ics 文件即可弹出导入窗口"
+                            fullyActive -> "已激活"
+                            rootGranted || lsposedActive -> "部分激活"
+                            env == null -> "检测中"
+                            else -> "未激活"
+                        },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = heroContent
+                    )
+                    Text(
+                        text = when {
+                            env == null -> "ROOT · 检测中"
+                            rootGranted -> "ROOT · 已授权"
+                            else -> "ROOT · 未授权"
                         },
                         style = MiuixTheme.textStyles.body2,
                         color = heroSubContent
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "各项增强已集成至对应系统应用设置页 · 点击下方应用管理开关",
-                        style = MiuixTheme.textStyles.footnote1,
+                        text = when {
+                            env == null -> "LSPosed · 检测中"
+                            lsposedActive -> "LSPosed · API $lspApi"
+                            else -> "LSPosed · 未激活"
+                        },
+                        style = MiuixTheme.textStyles.body2,
                         color = heroSubContent
                     )
                 }

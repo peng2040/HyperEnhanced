@@ -3,8 +3,9 @@
  * (https://github.com/ReChronoRain/HyperCeiler)
  * Copyright (C) ReChronoRain / HyperCeiler Contributors
  * Modified for HyperEnhanced Compose integration (2026-12-23):
- *   - Wrapped in native Android View using RenderEffect.createShaderEffect(RuntimeShader)
- *     driven by postOnAnimation outside Compose recomposition.
+ *   - Pure Compose Box + clipped graphicsLayer.renderEffect(asComposeRenderEffect())
+ *     so HorizontalPager(beyondViewportPageCount = 2) strictly clips the aurora
+ *     to the About page with zero AndroidView bleed or recomposition per frame.
  *   - Removed unbound uTex/uTexBitmap sampler uniforms and guarded zero-alpha division.
  *   - Added smooth bottom fade into the host page background color.
  *
@@ -12,20 +13,27 @@
  */
 package com.hyper.enhanced.ui
 
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.RenderEffect
+import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
-import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -33,28 +41,61 @@ import kotlin.math.floor
 fun HyperAuroraBackground(
     baseBackground: Color,
     animate: Boolean,
-    heroHeightDp: Dp = 360.dp,
+    heroHeightDp: Dp = 440.dp,
     modifier: Modifier = Modifier
 ) {
     val isDark = baseBackground.luminance() < 0.5f
-    val baseArgb = baseBackground.toArgb()
     val heroHeightPx = with(LocalDensity.current) { heroHeightDp.toPx() }
+    val state = remember { HyperBgEffectState() }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            HyperBgEffectView(ctx).apply {
-                configure(isDark = isDark, baseArgb = baseArgb, heroHeightPx = heroHeightPx)
-                setRunning(animate)
-            }
-        },
-        update = { view ->
-            view.configure(isDark = isDark, baseArgb = baseArgb, heroHeightPx = heroHeightPx)
-            view.setRunning(animate)
-        },
-        onRelease = { view ->
-            view.stop()
+    // Push config synchronously when theme, base color, or hero size changes
+    state.configure(
+        isDark = isDark,
+        baseBackground = baseBackground,
+        heroHeightPx = heroHeightPx
+    )
+
+    // Tick shader uniforms strictly inside the graphicsLayer phase (~60fps cap, zero recomposition)
+    LaunchedEffect(animate, state) {
+        if (!animate) {
+            state.publishCurrentFrame()
+            return@LaunchedEffect
         }
+        var lastFrameNanos = -1L
+        var lastEmitNanos = -1L
+        state.publishCurrentFrame()
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos < 0L) {
+                    lastFrameNanos = frameNanos
+                    lastEmitNanos = frameNanos
+                    return@withFrameNanos
+                }
+                val dt = ((frameNanos - lastFrameNanos) * 1.0e-9).toFloat().coerceIn(0f, 0.05f)
+                lastFrameNanos = frameNanos
+                state.advance(dt)
+                if (frameNanos - lastEmitNanos >= 15_500_000L) {
+                    lastEmitNanos = frameNanos
+                    state.publishCurrentFrame()
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { size ->
+                state.updateSize(size.width, size.height)
+            }
+            .graphicsLayer {
+                clip = true
+                renderEffect = state.renderEffectState.value
+            }
+            .drawBehind {
+                drawRect(color = baseBackground)
+            }
     )
 }
 
@@ -144,16 +185,19 @@ private object HyperBgEffectPresets {
     )
 }
 
-private class HyperBgEffectView(context: Context) : View(context), Runnable {
-
+private class HyperBgEffectState {
     private val shader: RuntimeShader? = runCatching { RuntimeShader(BG_FRAG_AGSL) }.getOrNull()
     private val uColors = FloatArray(16)
-    private val uBound = floatArrayOf(0.0f, 0.4489f, 1.0f, 0.5511f)
+    private val uBound = floatArrayOf(0.0f, 0.32f, 1.0f, 0.68f)
+
+    val renderEffectState = mutableStateOf<ComposeRenderEffect?>(null)
 
     private var preset: BgEffectPreset = HyperBgEffectPresets.PHONE_DARK
     private var configuredDark: Boolean? = null
-    private var configuredBaseArgb: Int = 0
+    private var configuredBaseColor: Color = Color.Unspecified
     private var configuredHeroPx: Float = -1f
+    private var viewWidth: Int = 0
+    private var viewHeight: Int = 0
 
     private var startColor: FloatArray = preset.gradientColors2
     private var endColor: FloatArray = preset.gradientColors2
@@ -170,23 +214,14 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
 
     private var pingPongTime: Float = 0f
     private var timeDirection: Float = 1f
-    private var lastFrameNanos: Long = -1L
 
-    private var running: Boolean = false
-    private var disposed: Boolean = false
-
-    init {
-        setWillNotDraw(false)
-    }
-
-    fun configure(isDark: Boolean, baseArgb: Int, heroHeightPx: Float) {
+    fun configure(isDark: Boolean, baseBackground: Color, heroHeightPx: Float) {
         val themeChanged = configuredDark != isDark
-        val baseChanged = configuredBaseArgb != baseArgb
+        val baseChanged = configuredBaseColor != baseBackground
         val heroChanged = abs(configuredHeroPx - heroHeightPx) > 1f
-
         if (!themeChanged && !baseChanged && !heroChanged) return
 
-        configuredBaseArgb = baseArgb
+        configuredBaseColor = baseBackground
         configuredHeroPx = heroHeightPx
 
         if (themeChanged) {
@@ -209,102 +244,42 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
         }
 
         if (baseChanged || themeChanged) {
-            val r = ((baseArgb ushr 16) and 0xFF) / 255f
-            val g = ((baseArgb ushr 8) and 0xFF) / 255f
-            val b = (baseArgb and 0xFF) / 255f
-            shader?.setFloatUniform("uBaseColor", r, g, b)
+            shader?.setFloatUniform("uBaseColor", baseBackground.red, baseBackground.green, baseBackground.blue)
         }
 
-        if (width > 0 && height > 0) {
-            updateBoundsAndResolution(width, height)
-            applyRenderEffect()
+        if (viewWidth > 0 && viewHeight > 0) {
+            pushBoundsUniforms(viewWidth, viewHeight)
+            publishCurrentFrame()
         }
     }
 
-    fun setRunning(shouldRun: Boolean) {
-        if (disposed) return
-        if (running == shouldRun) return
-        running = shouldRun
-        removeCallbacks(this)
-        if (shouldRun) {
-            lastFrameNanos = System.nanoTime()
-            if (width > 0 && height > 0) {
-                updateBoundsAndResolution(width, height)
-                applyRenderEffect()
-            }
-            postOnAnimation(this)
-        } else {
-            lastFrameNanos = -1L
-            if (width > 0 && height > 0) {
-                applyRenderEffect()
-            }
-        }
+    fun updateSize(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (viewWidth == w && viewHeight == h) return
+        viewWidth = w
+        viewHeight = h
+        pushBoundsUniforms(w, h)
+        publishCurrentFrame()
     }
 
-    fun stop() {
-        disposed = true
-        running = false
-        removeCallbacks(this)
-        setRenderEffect(null)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        // RenderEffect.createShaderEffect requires non-empty bounds; base color fills the hardware layer
-        canvas.drawColor(configuredBaseArgb)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
-            updateBoundsAndResolution(w, h)
-            applyRenderEffect()
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        disposed = false
-        if (width > 0 && height > 0) {
-            updateBoundsAndResolution(width, height)
-            applyRenderEffect()
-        }
-        if (running) {
-            lastFrameNanos = System.nanoTime()
-            removeCallbacks(this)
-            postOnAnimation(this)
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        removeCallbacks(this)
-        setRenderEffect(null)
-        super.onDetachedFromWindow()
-    }
-
-    override fun run() {
-        if (disposed || !running) return
-        val now = System.nanoTime()
-        if (lastFrameNanos < 0L) {
-            lastFrameNanos = now
-            postOnAnimation(this)
-            return
-        }
-        val dt = ((now - lastFrameNanos) * 1.0e-9).toFloat().coerceIn(0f, 0.05f)
-        lastFrameNanos = now
-
-        // Ping-pong timeline [0..120s] matching HyperCeiler BgEffectController
+    fun advance(dt: Float) {
         pingPongTime += dt * timeDirection
         if (timeDirection > 0f && pingPongTime >= 120f) {
             timeDirection = -1f
         } else if (timeDirection < 0f && pingPongTime <= 0f) {
             timeDirection = 1f
         }
+        val signedDt = dt * timeDirection
+        animTime += signedDt * gradientSpeed
+        advanceColorCycle(dt)
+    }
 
-        if (width > 0 && height > 0) {
-            updateMaterials(dt * timeDirection, dt)
-            applyRenderEffect()
-        }
-        postOnAnimation(this)
+    fun publishCurrentFrame() {
+        val s = shader ?: return
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        s.setFloatUniform("uAnimTime", animTime)
+        s.setFloatUniform("uColors", uColors)
+        renderEffectState.value = AndroidRenderEffect.createShaderEffect(s).asComposeRenderEffect()
     }
 
     private fun pushStaticUniforms() {
@@ -321,13 +296,12 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
         s.setFloatUniform("uAlphaOffset", preset.uAlphaOffset)
     }
 
-    private fun updateBoundsAndResolution(w: Int, h: Int) {
+    private fun pushBoundsUniforms(w: Int, h: Int) {
         val s = shader ?: return
         val fw = w.toFloat()
         val fh = h.toFloat()
         val heroH = if (configuredHeroPx > 0f) configuredHeroPx.coerceAtMost(fh) else fh * 0.55f
         val auroraCoverage = (heroH * 1.24f / fh).coerceIn(0.62f, 0.80f)
-        // Spread the aurora field across the full width and ~68% height so it softly frames the first card
         uBound[0] = 0.0f
         uBound[1] = 1.0f - auroraCoverage
         uBound[2] = 1.0f
@@ -338,14 +312,6 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
         val fadeEnd = (auroraCoverage * 1.22f).coerceIn(0.78f, 0.96f)
         s.setFloatUniform("uFadeStart", fadeStart)
         s.setFloatUniform("uFadeEnd", fadeEnd)
-    }
-
-    private fun updateMaterials(signedDt: Float, absDt: Float) {
-        val s = shader ?: return
-        animTime += signedDt * gradientSpeed
-        advanceColorCycle(absDt)
-        s.setFloatUniform("uAnimTime", animTime)
-        s.setFloatUniform("uColors", uColors)
     }
 
     private fun advanceColorCycle(absDt: Float) {
@@ -384,7 +350,6 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
         if (colorInterpActive) {
             colorInterpElapsed += absDt
             val raw = (colorInterpElapsed / 1.4f).coerceIn(0f, 1f)
-            // Smooth cubic easing mimicking FolmeEase spring settling
             colorInterpT = raw * raw * (3f - 2f * raw)
             if (raw >= 1f) {
                 colorInterpActive = false
@@ -407,12 +372,6 @@ private class HyperBgEffectView(context: Context) : View(context), Runnable {
             val start = startColor[i]
             uColors[i] = start + (endColor[i] - start) * colorInterpT
         }
-    }
-
-    private fun applyRenderEffect() {
-        val s = shader ?: return
-        setRenderEffect(RenderEffect.createShaderEffect(s))
-        invalidate()
     }
 }
 
