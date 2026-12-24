@@ -2482,10 +2482,10 @@ private fun AppDetailHeroCard(
                         masterOff -> "已停用 · 未工作"
                         isSubOff -> "未开启 · 待命中"
                         isLoading -> "检测中"
-                        isPartial -> "部分功能可用，未适配"
+                        isPartial -> "部分可用 · 未适配"
                         isFailed -> "Hook 失效 · 未工作"
                         exactEnvMatch -> "完全适配 · 工作中"
-                        else -> "Hook已生效 · 工作中"
+                        else -> "Hook 已生效 · 工作中"
                     },
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
