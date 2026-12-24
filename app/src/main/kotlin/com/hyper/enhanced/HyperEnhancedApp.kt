@@ -29,14 +29,14 @@ class HyperEnhancedApp : Application() {
                     boundService = service
                     _lsposedActive.value = true
                     _lsposedFramework.value = "${service.frameworkName} ${service.frameworkVersion}"
-                    _lsposedScopes.value = runCatching { service.scope.toSet() }.getOrDefault(emptySet())
+                    _lsposedScopes.value = runCatching { service.scope.toSet() }.getOrNull()
                 }
 
                 override fun onServiceDied(service: XposedService) {
                     boundService = null
                     _lsposedActive.value = false
                     _lsposedFramework.value = ""
-                    _lsposedScopes.value = emptySet()
+                    _lsposedScopes.value = null
                 }
             })
         }
@@ -54,12 +54,12 @@ class HyperEnhancedApp : Application() {
         private val _lsposedFramework = MutableStateFlow("")
         val lsposedFramework: StateFlow<String> = _lsposedFramework
 
-        private val _lsposedScopes = MutableStateFlow<Set<String>>(emptySet())
-        val lsposedScopes: StateFlow<Set<String>> = _lsposedScopes
+        private val _lsposedScopes = MutableStateFlow<Set<String>?>(null)
+        val lsposedScopes: StateFlow<Set<String>?> = _lsposedScopes
 
-        fun refreshLsposedScopes(): Set<String> {
-            val svc = boundService ?: return _lsposedScopes.value
-            val latest = runCatching { svc.scope.toSet() }.getOrDefault(_lsposedScopes.value)
+        fun refreshLsposedScopes(): Set<String>? {
+            val svc = boundService ?: return null
+            val latest = runCatching { svc.scope.toSet() }.getOrNull()
             _lsposedScopes.value = latest
             return latest
         }

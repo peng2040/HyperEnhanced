@@ -663,7 +663,12 @@ class HyperEnhancedHookEntry : XposedModule() {
                 val webView = chain.thisObject as? WebView
                 val client = chain.getArg(0) as? WebViewClient
                 if (webView != null) {
-                    ensureXiaoAiJsBridge(webView)
+                    val cfg = loadHostConfig(PKG_XIAOAI)
+                    val anyEnabled = isEffectiveEnabled(cfg, "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport") ||
+                        isEffectiveEnabled(cfg, "xiaoAiMasterEnabled", "xiaoAiTakeoverCourseReminder")
+                    if (anyEnabled) {
+                        ensureXiaoAiJsBridge(webView)
+                    }
                 }
                 if (client != null) {
                     hookWebViewClientClass(client.javaClass)
@@ -707,6 +712,9 @@ class HyperEnhancedHookEntry : XposedModule() {
             Handler(Looper.getMainLooper()).post {
                 val wv = webViewRef.get() ?: return@post
                 if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
+                if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) {
+                    return@post
+                }
                 launchBridgeActivity(wv.context, BRIDGE_MODE_XIAOAI_IMPORT)
             }
         }
@@ -716,6 +724,9 @@ class HyperEnhancedHookEntry : XposedModule() {
             Handler(Looper.getMainLooper()).post {
                 val wv = webViewRef.get() ?: return@post
                 if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
+                if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiTakeoverCourseReminder")) {
+                    return@post
+                }
                 launchBridgeActivity(wv.context, BRIDGE_MODE_CLASS_ALARM_CONTROL)
             }
         }

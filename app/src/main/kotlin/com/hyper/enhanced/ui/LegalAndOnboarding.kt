@@ -286,7 +286,7 @@ fun OnboardingFlowScreen(
             label = "onboardingStage"
         ) { inLegalGate ->
             if (inLegalGate) {
-                BackHandler(enabled = true) {
+                BackHandler(enabled = activeLegalDoc == null) {
                     onExitApp()
                 }
                 LegalGateContent(

@@ -15,6 +15,10 @@
         <package android:name="com.android.calendar" />
         <package android:name="com.android.deskclock" />
         <package android:name="com.android.providers.calendar" />
+        <package android:name="com.android.settings" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.xiaomi.scanner" />
+        <package android:name="io.github.howard20181.hyperpasskey" />
     </queries>
 
     <application

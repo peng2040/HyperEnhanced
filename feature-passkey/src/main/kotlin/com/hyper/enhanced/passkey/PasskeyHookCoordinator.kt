@@ -120,7 +120,11 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
 
         when (packageName) {
             PasskeyConstants.PKG_SETTINGS -> {
-                val statusPath = PasskeyConstants.statusPathForPackage(packageName)
+                val statusPath = if (dataDir.isNotBlank()) {
+                    "$dataDir/files/hyper_enhanced_hook_status.json"
+                } else {
+                    PasskeyConstants.SETTINGS_DE_STATUS_PATH
+                }
                 if (!cfg.enableSettings) {
                     module.log(Log.INFO, PasskeyConstants.TAG, "Settings passkey hook disabled by config")
                     writeStatus(statusPath, ok = true)
@@ -693,8 +697,13 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
     }
 
     private fun loadConfigForPackage(packageName: String, dataDir: String): PasskeyHookConfig {
-        val candidates = ArrayList<String>(2)
-        if (packageName == PasskeyConstants.PKG_SECURITY_CENTER) {
+        val candidates = ArrayList<String>(3)
+        if (packageName == PasskeyConstants.PKG_SETTINGS) {
+            if (dataDir.isNotBlank()) {
+                candidates.add("$dataDir/files/hyper_enhanced_hook_config.json")
+            }
+            candidates.add(PasskeyConstants.SETTINGS_DE_CONFIG_PATH)
+        } else if (packageName == PasskeyConstants.PKG_SECURITY_CENTER) {
             if (dataDir.isNotBlank()) {
                 candidates.add("$dataDir/files/hyper_enhanced_hook_config.json")
             }

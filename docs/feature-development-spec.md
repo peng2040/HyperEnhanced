@@ -151,7 +151,7 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
   - **红色 (`FAILED`)**：有效开启项数 > 0，且命中以下任一条件——LSPosed 未激活、宿主未安装、`XposedService.getScope()` 非空但缺少已启用作用域（`system` 兼容匹配 `"system"` 与 `"android"`），或宿主状态文件上报 `"ok":false`。
 
 ### 6.4 详情页标准结构（`HostAppDetailScreen`）
-1. **顶栏与版本信息**：通过 `TopAppBar(title = title, subtitle = versionSubtitle, ...)` 紧贴大标题下方展示版本对比；`versionSubtitle` 默认拼接为 `"已适配 $verifiedVersion · 已安装 $installedVersion"`，实测宽度超过顶栏可用宽度时自动在分隔处换行（`"已适配 $verifiedVersion\n已安装 $installedVersion"`），避免单行挤压或留下悬空 `·`；**不再在列表底部重复放置居中版本小字**。
+1. **顶栏与版本信息**：通过 `TopAppBar(title = title, subtitle = versionSubtitle, ...)` 紧贴大标题下方展示版本对比；`versionSubtitle` 默认拼接为 `"已适配 $verifiedVersion · 已安装 $installedVersion"`，实测宽度超过顶栏可用宽度时自动在分隔处换行并给每行加圆点前缀（`"· 已适配 $verifiedVersion\n· 已安装 $installedVersion"`），避免单行挤压或留下悬空 `·`；**不再在列表底部重复放置居中版本小字**。
 2. **顶部总开关卡片**：详情页最顶部固定放置一张「启用 `<应用>` 增强」`HyperCeilerCard` + `SwitchPreference`：
    - 当 `!prefs.globalEnabled` 时，副标题明确提示「主页全局总开关已关闭，当前全部 Hook 均不生效」；
    - 下方全部子开关绑定 `enabled = prefs.globalEnabled && <app>MasterEnabled`（置灰但保留子开关原有记忆值）。

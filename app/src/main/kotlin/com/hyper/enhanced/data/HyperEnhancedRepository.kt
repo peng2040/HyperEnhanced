@@ -215,7 +215,7 @@ class HyperEnhancedRepository(private val context: Context) {
             HyperOsEnvironment.PKG_SECURITY_CENTER,
             HyperOsEnvironment.PKG_XIAOMI_SCANNER
         ).filter { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
         }
         val sysOk = RootShell.writeSystemConfig(
             targetPath = PasskeyConstants.SYSTEM_CONFIG_PATH,
@@ -227,20 +227,26 @@ class HyperEnhancedRepository(private val context: Context) {
                 targetPath = "/data/data/$pkg/files/hyper_enhanced_hook_config.json",
                 content = json
             ).isSuccess
-            val deOk = if (pkg == HyperOsEnvironment.PKG_SECURITY_CENTER) {
-                RootShell.writeDeviceProtectedFileForPackage(
+            val deOk = when (pkg) {
+                HyperOsEnvironment.PKG_SETTINGS -> RootShell.writeDeviceProtectedFileForPackage(
+                    targetPackage = pkg,
+                    targetPath = PasskeyConstants.SETTINGS_DE_CONFIG_PATH,
+                    content = json
+                ).isSuccess
+                HyperOsEnvironment.PKG_SECURITY_CENTER -> RootShell.writeDeviceProtectedFileForPackage(
                     targetPackage = pkg,
                     targetPath = PasskeyConstants.SECURITY_CENTER_DE_CONFIG_PATH,
                     content = json
                 ).isSuccess
-            } else true
+                else -> true
+            }
             ceOk && deOk
         }
         sysOk && pkgsOk
     }
 
     suspend fun restartHostPackage(packageName: String): Boolean {
-        if (packageName == HyperOsEnvironment.PKG_SYSTEM) return false
+        if (packageName == HyperOsEnvironment.PKG_SYSTEM || packageName == "com.android.systemui") return false
         if (!RootShell.isRootGranted()) return false
         // Force-stop host scope cleanly without hijacking foreground focus away from HyperEnhanced
         return RootShell.forceStopPackage(packageName).isSuccess
@@ -252,7 +258,9 @@ class HyperEnhancedRepository(private val context: Context) {
         val targets = packages
             .distinct()
             .filter { it != HyperOsEnvironment.PKG_SYSTEM && it != "com.android.systemui" }
-            .filter { pkg -> runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess }
+            .filter { pkg ->
+                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
+            }
         var stopped = 0
         for (pkg in targets) {
             if (RootShell.forceStopPackage(pkg).isSuccess) {
@@ -305,7 +313,7 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun probeEnvironment(
         lsposedActive: Boolean,
-        lsposedScopes: Set<String> = emptySet()
+        lsposedScopes: Set<String>? = null
     ): EnvironmentStatus {
         return HyperOsEnvironment.probe(context, lsposedActive, lsposedScopes)
     }

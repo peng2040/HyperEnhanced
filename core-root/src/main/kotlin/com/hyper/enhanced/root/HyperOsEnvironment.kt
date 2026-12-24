@@ -21,7 +21,7 @@ data class EnvironmentStatus(
     val scannerVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
     val standaloneHyperPasskeyVersion: String = "",
-    val lsposedScopes: Set<String> = emptySet(),
+    val lsposedScopes: Set<String>? = null,
     val scopeHookHealth: Map<String, Boolean> = emptyMap()
 )
 
@@ -40,7 +40,7 @@ object HyperOsEnvironment {
     suspend fun probe(
         context: Context,
         lsposedActive: Boolean,
-        lsposedScopes: Set<String> = emptySet()
+        lsposedScopes: Set<String>? = null
     ): EnvironmentStatus {
         val rootGranted = RootShell.isRootGranted()
         val hyperOs = readSystemProp("ro.mi.os.version.name")
@@ -94,7 +94,11 @@ object HyperOsEnvironment {
             "read_status \"com.android.calendar\" \"/data/data/com.android.calendar/files/hyper_enhanced_hook_status.json\"",
             "read_status \"com.miui.voiceassist\" \"/data/data/com.miui.voiceassist/files/hyper_enhanced_hook_status.json\"",
             "read_status \"com.android.deskclock\" \"/data/data/com.android.deskclock/files/hyper_enhanced_hook_status.json\"",
-            "read_status \"com.android.settings\" \"/data/data/com.android.settings/files/hyper_enhanced_hook_status.json\"",
+            "if [ -r \"/data/user_de/0/com.android.settings/files/hyper_enhanced_hook_status.json\" ]; then",
+            "  read_status \"com.android.settings\" \"/data/user_de/0/com.android.settings/files/hyper_enhanced_hook_status.json\"",
+            "else",
+            "  read_status \"com.android.settings\" \"/data/data/com.android.settings/files/hyper_enhanced_hook_status.json\"",
+            "fi",
             "if [ -r \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\" ]; then",
             "  read_status \"com.miui.securitycenter\" \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
             "else",

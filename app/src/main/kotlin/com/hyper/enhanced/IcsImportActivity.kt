@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -500,8 +501,10 @@ class IcsImportActivity : ComponentActivity() {
                 HyperFeedbackPillOverlay(
                     feedbackBanner = feedback,
                     onDismiss = { feedback = null },
-                    bottomOffset = 24.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    bottomOffset = 80.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
                 )
                 }
             }

@@ -152,7 +152,7 @@ fun AboutScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.1.0-beta.1" }
+        }.getOrNull().orEmpty().ifBlank { "1.1.0-RC1" }
     }
 
     var showLicenseDialog by remember { mutableStateOf(false) }
@@ -273,8 +273,16 @@ fun AboutScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val versionBadgeText = if (
+                    appVersion.contains("RC", ignoreCase = true) ||
+                    appVersion.contains("beta", ignoreCase = true)
+                ) {
+                    "v$appVersion"
+                } else {
+                    "v$appVersion | Release"
+                }
                 Text(
-                    text = "v$appVersion | Beta",
+                    text = versionBadgeText,
                     style = MiuixTheme.textStyles.body2,
                     color = heroSubtitleColor,
                     modifier = Modifier.graphicsLayer {

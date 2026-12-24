@@ -295,6 +295,9 @@ fun HyperEnhancedRoot(
     }
 
     HyperAppTheme(prefs = prefs) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize()
+        ) { _ ->
         val showOnboarding = !prefs.legalAccepted || !prefs.onboardingCompleted || replayOnboarding
         Box(modifier = Modifier.fillMaxSize()) {
             if (showOnboarding) {
@@ -467,6 +470,7 @@ fun HyperEnhancedRoot(
                 bottomOffset = feedbackBottomOffset,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+        }
         }
     }
 }
@@ -701,14 +705,15 @@ private fun HomeAppsTab(
     ): HookBadgeState {
         if (activeCount == 0) return HookBadgeState.DISABLED
         if (!installed) return HookBadgeState.FAILED
-        val probed = env ?: return HookBadgeState.ACTIVE
+        val probed = env ?: return HookBadgeState.DISABLED
         if (!probed.lsposedActive) return HookBadgeState.FAILED
-        if (probed.lsposedScopes.isNotEmpty()) {
+        val scopes = probed.lsposedScopes
+        if (scopes != null) {
             val missingScope = enabledScopePackages.any { pkg ->
                 if (pkg == HyperOsEnvironment.PKG_SYSTEM) {
-                    "system" !in probed.lsposedScopes && "android" !in probed.lsposedScopes
+                    "system" !in scopes && "android" !in scopes
                 } else {
-                    pkg !in probed.lsposedScopes
+                    pkg !in scopes
                 }
             }
             if (missingScope) return HookBadgeState.FAILED
@@ -723,6 +728,14 @@ private fun HomeAppsTab(
         val calInstalled = env?.calendarInstalled ?: true
         val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
         val clockInstalled = env?.deskClockInstalled ?: true
+        val passkeyInstalled = if (env == null) true else passkeyEnabledScopes.all { pkg ->
+            when (pkg) {
+                HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank()
+                HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
+                HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
+                else -> true
+            }
+        }
         listOf(
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_CALENDAR,
@@ -760,10 +773,10 @@ private fun HomeAppsTab(
                 subtitle = "system · 设置 · 手机管家 · 扫一扫",
                 verifiedVersion = "HyperOS 4 / Android 17",
                 installedVersion = "4 个作用域",
-                installed = true,
+                installed = passkeyInstalled,
                 keywords = "通行密钥 passkey hyperpasskey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
                 badgeText = "$passkeyActive/4",
-                badgeState = resolveBadgeState(passkeyActive, true, passkeyEnabledScopes),
+                badgeState = resolveBadgeState(passkeyActive, passkeyInstalled, passkeyEnabledScopes),
                 customSymbol = MiuixIcons.Symbol.Key
             )
         )
@@ -2011,7 +2024,7 @@ private fun DraggableFloatingNavBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
+                        Box(contentAlignment = Alignment.Center) {
                             Symbol(
                                 symbol = item.symbol,
                                 contentDescription = item.label,
@@ -2026,22 +2039,24 @@ private fun DraggableFloatingNavBar(
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = badgeCount > 0,
                                 enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
-                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150))
+                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 11.dp, y = (-5).dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .offset(x = 12.dp, y = (-6).dp)
-                                        .heightIn(min = 18.dp)
-                                        .widthIn(min = 18.dp)
+                                        .heightIn(min = 17.dp)
+                                        .widthIn(min = 17.dp)
                                         .clip(CircleShape)
                                         .background(MiuixTheme.colorScheme.primary)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        .padding(horizontal = 4.5.dp, vertical = 1.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                        fontSize = 11.sp,
-                                        lineHeight = 12.sp,
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
                                         color = MiuixTheme.colorScheme.onPrimary

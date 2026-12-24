@@ -18,6 +18,10 @@ object PasskeyConstants {
 
     const val SYSTEM_CONFIG_PATH = "/data/system/hyper_enhanced/hook_config.json"
     const val SYSTEM_STATUS_PATH = "/data/system/hyper_enhanced/hook_status.json"
+    const val SETTINGS_DE_CONFIG_PATH =
+        "/data/user_de/0/com.android.settings/files/hyper_enhanced_hook_config.json"
+    const val SETTINGS_DE_STATUS_PATH =
+        "/data/user_de/0/com.android.settings/files/hyper_enhanced_hook_status.json"
     const val SECURITY_CENTER_DE_CONFIG_PATH =
         "/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_config.json"
     const val SECURITY_CENTER_DE_STATUS_PATH =

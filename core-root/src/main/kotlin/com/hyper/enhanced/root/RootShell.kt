@@ -41,7 +41,11 @@ object RootShell {
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     private fun isValidAbsolutePath(path: String): Boolean {
-        return path.startsWith("/") && !path.contains('\u0000') && !path.contains('\n') && !path.contains('\r')
+        return path.startsWith("/") &&
+            !path.contains('\u0000') &&
+            !path.contains('\n') &&
+            !path.contains('\r') &&
+            !path.split('/').any { it == ".." }
     }
 
     suspend fun isRootGranted(): Boolean = withContext(Dispatchers.IO) {
@@ -89,7 +93,8 @@ object RootShell {
                 stderr = listOf("非法包名: $targetPackage")
             )
         }
-        if (!isValidAbsolutePath(targetPath) || targetPath.indexOf('/', 1) < 0) {
+        val expectedPrefix = "/data/data/$targetPackage/"
+        if (!isValidAbsolutePath(targetPath) || !targetPath.startsWith(expectedPrefix)) {
             return@withContext RootCommandResult(
                 isSuccess = false,
                 code = -1,
@@ -113,6 +118,7 @@ object RootShell {
             appendLine("mkdir -p $qParent")
             appendLine("OWNER=\$(stat -c %u:%g $qPkgDir 2>/dev/null || true)")
             appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qParent 2>/dev/null || true; fi")
+            appendLine("chcon --reference=$qPkgDir $qParent 2>/dev/null || restorecon $qParent 2>/dev/null || true")
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
@@ -156,6 +162,7 @@ object RootShell {
             appendLine("mkdir -p $qParent")
             appendLine("OWNER=\$(stat -c %u:%g $qPkgDir 2>/dev/null || true)")
             appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qParent 2>/dev/null || true; fi")
+            appendLine("chcon --reference=$qPkgDir $qParent 2>/dev/null || restorecon $qParent 2>/dev/null || true")
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
@@ -192,6 +199,7 @@ object RootShell {
             appendLine("mkdir -p $qParent")
             appendLine("chown 1000:1000 $qParent 2>/dev/null || true")
             appendLine("chmod 700 $qParent")
+            appendLine("chcon --reference=/data/system $qParent 2>/dev/null || restorecon $qParent 2>/dev/null || true")
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
@@ -231,6 +239,13 @@ object RootShell {
             "-p ${shellQuote(pkg)}"
         }.orEmpty()
         return exec("am broadcast -a ${shellQuote(action)} $pkgArg")
+    }
+
+    suspend fun isPackageDataDirPresent(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (!PACKAGE_NAME_REGEX.matches(packageName)) return@withContext false
+        val qCe = shellQuote("/data/data/$packageName")
+        val qDe = shellQuote("/data/user_de/0/$packageName")
+        exec("[ -d $qCe ] || [ -d $qDe ]").isSuccess
     }
 
     suspend fun forceStopPackage(packageName: String): RootCommandResult {
