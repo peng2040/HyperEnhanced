@@ -3,6 +3,7 @@ package com.hyper.enhanced.root
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import org.json.JSONObject
 
 data class EnvironmentStatus(
     val androidVersion: String,
@@ -22,7 +23,8 @@ data class EnvironmentStatus(
     val standaloneHyperPasskeyInstalled: Boolean = false,
     val standaloneHyperPasskeyVersion: String = "",
     val lsposedScopes: Set<String>? = null,
-    val scopeHookHealth: Map<String, Boolean> = emptyMap()
+    val scopeHookHealth: Map<String, Boolean> = emptyMap(),
+    val scopeHookErrors: Map<String, String> = emptyMap()
 )
 
 object HyperOsEnvironment {
@@ -50,7 +52,11 @@ object HyperOsEnvironment {
                 null
             }
             ?: "HyperOS"
-        val hookHealth = if (rootGranted) readScopeHookHealth() else emptyMap()
+        val (hookHealth, hookErrors) = if (rootGranted) {
+            readScopeHookHealth()
+        } else {
+            emptyMap<String, Boolean>() to emptyMap()
+        }
         val pm = context.packageManager
         val xiaoAiVer = getVersionLabel(pm, PKG_XIAOAI)
         val calVer = getVersionLabel(pm, PKG_CALENDAR)
@@ -77,11 +83,12 @@ object HyperOsEnvironment {
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
             standaloneHyperPasskeyVersion = standalonePasskeyVer,
             lsposedScopes = lsposedScopes,
-            scopeHookHealth = hookHealth
+            scopeHookHealth = hookHealth,
+            scopeHookErrors = hookErrors
         )
     }
 
-    private suspend fun readScopeHookHealth(): Map<String, Boolean> {
+    private suspend fun readScopeHookHealth(): Pair<Map<String, Boolean>, Map<String, String>> {
         val script = listOf(
             "read_status() {",
             "  key=\"\$1\"",
@@ -107,18 +114,31 @@ object HyperOsEnvironment {
             "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\""
         ).joinToString("\n")
         val res = RootShell.exec(script)
-        if (!res.isSuccess && res.stdout.isEmpty()) return emptyMap()
+        if (!res.isSuccess && res.stdout.isEmpty()) return emptyMap<String, Boolean>() to emptyMap()
         val okRegex = Regex(""""ok"\s*:\s*(true|false)""")
-        val out = LinkedHashMap<String, Boolean>()
+        val healthOut = LinkedHashMap<String, Boolean>()
+        val errorOut = LinkedHashMap<String, String>()
         for (line in res.stdout) {
             val eqIdx = line.indexOf('=')
             if (eqIdx <= 0) continue
             val key = line.substring(0, eqIdx).trim()
             val payload = line.substring(eqIdx + 1).trim()
-            val m = okRegex.find(payload) ?: continue
-            out[key] = m.groupValues[1].toBooleanStrict()
+            val parsedJson = runCatching { JSONObject(payload) }.getOrNull()
+            if (parsedJson != null && parsedJson.has("ok")) {
+                val ok = parsedJson.optBoolean("ok", true)
+                healthOut[key] = ok
+                if (!ok) {
+                    val err = parsedJson.optString("error").trim()
+                    if (err.isNotEmpty()) {
+                        errorOut[key] = err
+                    }
+                }
+            } else {
+                val m = okRegex.find(payload) ?: continue
+                healthOut[key] = m.groupValues[1].toBooleanStrict()
+            }
         }
-        return out
+        return healthOut to errorOut
     }
 
     private fun readSystemProp(key: String): String? {

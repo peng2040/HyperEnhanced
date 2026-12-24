@@ -29,7 +29,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,7 +90,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -196,6 +194,100 @@ private enum class HookBadgeState {
     FAILED
 }
 
+private data class ScopeDiagnostic(
+    val badgeState: HookBadgeState,
+    val shortSummary: String? = null,
+    val detailReasons: List<String> = emptyList(),
+    val showObservedScopes: Boolean = false
+)
+
+private fun scopeDisplayName(pkg: String): String = when (pkg) {
+    HyperOsEnvironment.PKG_SYSTEM -> "系统框架"
+    HyperOsEnvironment.PKG_CALENDAR -> "日历"
+    HyperOsEnvironment.PKG_XIAOAI -> "超级小爱"
+    HyperOsEnvironment.PKG_DESKCLOCK -> "时钟"
+    HyperOsEnvironment.PKG_SETTINGS -> "系统设置"
+    HyperOsEnvironment.PKG_SECURITY_CENTER -> "手机管家"
+    HyperOsEnvironment.PKG_XIAOMI_SCANNER -> "扫一扫"
+    else -> pkg
+}
+
+private fun isScopeInstalled(env: EnvironmentStatus, pkg: String): Boolean = when (pkg) {
+    HyperOsEnvironment.PKG_SYSTEM -> true
+    HyperOsEnvironment.PKG_CALENDAR -> env.calendarInstalled
+    HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled
+    HyperOsEnvironment.PKG_DESKCLOCK -> env.deskClockInstalled
+    HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank()
+    HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
+    HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
+    else -> true
+}
+
+private fun isScopeChecked(scopes: Set<String>, pkg: String): Boolean =
+    if (pkg == HyperOsEnvironment.PKG_SYSTEM) {
+        "system" in scopes || "android" in scopes
+    } else {
+        pkg in scopes
+    }
+
+private fun diagnoseAppScopes(
+    env: EnvironmentStatus?,
+    activeCount: Int,
+    enabledScopePackages: List<String>
+): ScopeDiagnostic {
+    if (activeCount == 0 || env == null) return ScopeDiagnostic(HookBadgeState.DISABLED)
+
+    val reasons = ArrayList<String>()
+    val missingInstalled = enabledScopePackages.filter { !isScopeInstalled(env, it) }
+    missingInstalled.forEach { pkg ->
+        reasons.add("未安装「${scopeDisplayName(pkg)}」（$pkg）")
+    }
+
+    if (!env.lsposedActive) {
+        reasons.add("LSPosed 模块未激活（请在 LSPosed 管理器中启用）")
+    }
+
+    var showObservedScopes = false
+    val scopes = env.lsposedScopes
+    val missingScopes = if (env.lsposedActive && scopes != null) {
+        enabledScopePackages.filter { !isScopeChecked(scopes, it) }.also { missing ->
+            if (missing.isNotEmpty()) {
+                showObservedScopes = true
+                missing.forEach { pkg ->
+                    reasons.add("LSPosed 未勾选「${scopeDisplayName(pkg)}」作用域")
+                }
+            }
+        }
+    } else {
+        emptyList()
+    }
+
+    val failedHooks = enabledScopePackages.filter { env.scopeHookHealth[it] == false }
+    failedHooks.forEach { pkg ->
+        val err = env.scopeHookErrors[pkg]?.takeIf { it.isNotBlank() }
+        reasons.add("「${scopeDisplayName(pkg)}」Hook 失败：${err ?: "目标类或方法匹配异常"}")
+    }
+
+    if (reasons.isEmpty()) return ScopeDiagnostic(HookBadgeState.ACTIVE)
+
+    val shortSummary = when {
+        !env.lsposedActive -> "LSPosed 模块未激活"
+        missingScopes.isNotEmpty() ->
+            "LSPosed 未勾选：${missingScopes.joinToString("、") { scopeDisplayName(it) }}"
+        missingInstalled.isNotEmpty() ->
+            "未安装：${missingInstalled.joinToString("、") { scopeDisplayName(it) }}"
+        failedHooks.isNotEmpty() ->
+            "${failedHooks.joinToString("、") { scopeDisplayName(it) }} Hook 失败"
+        else -> reasons.first()
+    }
+    return ScopeDiagnostic(
+        badgeState = HookBadgeState.FAILED,
+        shortSummary = shortSummary,
+        detailReasons = reasons,
+        showObservedScopes = showObservedScopes
+    )
+}
+
 private data class HostAppEntry(
     val packageName: String,
     val displayName: String,
@@ -206,6 +298,7 @@ private data class HostAppEntry(
     val keywords: String,
     val badgeText: String,
     val badgeState: HookBadgeState,
+    val failureSummary: String? = null,
     val customSymbol: VariableSymbol? = null
 )
 
@@ -346,6 +439,10 @@ fun HyperEnhancedRoot(
                             env = env,
                             prefs = prefs,
                             onBack = { activeHostPackage = null },
+                            onRefreshEnv = {
+                                haptics.tap()
+                                onRefreshEnv()
+                            },
                             onUpdatePrefs = onUpdatePrefs,
                             onConfirmRestartApp = { pkg, name ->
                                 haptics.confirm()
@@ -698,44 +795,15 @@ private fun HomeAppsTab(
     }
     val passkeyActive = passkeyEnabledScopes.size
 
-    fun resolveBadgeState(
-        activeCount: Int,
-        installed: Boolean,
-        enabledScopePackages: List<String>
-    ): HookBadgeState {
-        if (activeCount == 0) return HookBadgeState.DISABLED
-        if (!installed) return HookBadgeState.FAILED
-        val probed = env ?: return HookBadgeState.DISABLED
-        if (!probed.lsposedActive) return HookBadgeState.FAILED
-        val scopes = probed.lsposedScopes
-        if (scopes != null) {
-            val missingScope = enabledScopePackages.any { pkg ->
-                if (pkg == HyperOsEnvironment.PKG_SYSTEM) {
-                    "system" !in scopes && "android" !in scopes
-                } else {
-                    pkg !in scopes
-                }
-            }
-            if (missingScope) return HookBadgeState.FAILED
-        }
-        if (enabledScopePackages.any { pkg -> probed.scopeHookHealth[pkg] == false }) {
-            return HookBadgeState.FAILED
-        }
-        return HookBadgeState.ACTIVE
-    }
-
     val allApps = remember(env, calActive, xiaoAiActive, clockActive, passkeyActive, passkeyEnabledScopes) {
+        val calDiag = diagnoseAppScopes(env, calActive, listOf(HyperOsEnvironment.PKG_CALENDAR))
+        val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HyperOsEnvironment.PKG_XIAOAI))
+        val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HyperOsEnvironment.PKG_DESKCLOCK))
+        val passkeyDiag = diagnoseAppScopes(env, passkeyActive, passkeyEnabledScopes)
         val calInstalled = env?.calendarInstalled ?: true
         val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
         val clockInstalled = env?.deskClockInstalled ?: true
-        val passkeyInstalled = if (env == null) true else passkeyEnabledScopes.all { pkg ->
-            when (pkg) {
-                HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank()
-                HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
-                HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
-                else -> true
-            }
-        }
+        val passkeyInstalled = if (env == null) true else passkeyEnabledScopes.all { isScopeInstalled(env, it) }
         listOf(
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_CALENDAR,
@@ -745,7 +813,8 @@ private fun HomeAppsTab(
                 installed = calInstalled,
                 keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
                 badgeText = "$calActive/3",
-                badgeState = resolveBadgeState(calActive, calInstalled, listOf(HyperOsEnvironment.PKG_CALENDAR))
+                badgeState = calDiag.badgeState,
+                failureSummary = calDiag.shortSummary
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_XIAOAI,
@@ -755,7 +824,8 @@ private fun HomeAppsTab(
                 installed = xiaoAiInstalled,
                 keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时",
                 badgeText = "$xiaoAiActive/2",
-                badgeState = resolveBadgeState(xiaoAiActive, xiaoAiInstalled, listOf(HyperOsEnvironment.PKG_XIAOAI))
+                badgeState = xiaoAiDiag.badgeState,
+                failureSummary = xiaoAiDiag.shortSummary
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.PKG_DESKCLOCK,
@@ -765,7 +835,8 @@ private fun HomeAppsTab(
                 installed = clockInstalled,
                 keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
                 badgeText = "$clockActive/1",
-                badgeState = resolveBadgeState(clockActive, clockInstalled, listOf(HyperOsEnvironment.PKG_DESKCLOCK))
+                badgeState = clockDiag.badgeState,
+                failureSummary = clockDiag.shortSummary
             ),
             HostAppEntry(
                 packageName = HyperOsEnvironment.KEY_PASSKEY_GROUP,
@@ -776,7 +847,8 @@ private fun HomeAppsTab(
                 installed = passkeyInstalled,
                 keywords = "通行密钥 passkey hyperpasskey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
                 badgeText = "$passkeyActive/4",
-                badgeState = resolveBadgeState(passkeyActive, passkeyInstalled, passkeyEnabledScopes),
+                badgeState = passkeyDiag.badgeState,
+                failureSummary = passkeyDiag.shortSummary,
                 customSymbol = MiuixIcons.Symbol.Key
             )
         )
@@ -1097,10 +1169,15 @@ private fun HostAppRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val isFailedRow = entry.badgeState == HookBadgeState.FAILED && !entry.failureSummary.isNullOrBlank()
             Text(
-                text = entry.subtitle,
+                text = if (isFailedRow) entry.failureSummary.orEmpty() else entry.subtitle,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = if (isFailedRow) {
+                    if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1145,10 +1222,12 @@ private fun HostAppDetailScreen(
     env: EnvironmentStatus?,
     prefs: ModulePreferences,
     onBack: () -> Unit,
+    onRefreshEnv: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onConfirmRestartApp: (String, String) -> Unit,
     onConfirmRestartPackages: (List<String>, String) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val isPasskeyGroup = packageName == HyperOsEnvironment.KEY_PASSKEY_GROUP
     var restartTarget by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
@@ -1205,26 +1284,73 @@ private fun HostAppDetailScreen(
         )
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val textMeasurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val subtitleStyle = MiuixTheme.textStyles.body2
-        val singleLineSubtitle = "已适配 $verifiedVersion · 已安装 $installedVersion"
-        val availableWidthPx = with(density) { (maxWidth - 52.dp).coerceAtLeast(120.dp).roundToPx() }
-        val versionSubtitle = remember(singleLineSubtitle, subtitleStyle, availableWidthPx) {
-            val measuredWidth = textMeasurer.measure(
-                text = singleLineSubtitle,
-                style = subtitleStyle,
-                maxLines = 1
-            ).size.width
-            if (measuredWidth <= availableWidthPx) singleLineSubtitle
-            else "· 已适配 $verifiedVersion\n· 已安装 $installedVersion"
+    val appMasterEnabled = when (packageName) {
+        HyperOsEnvironment.PKG_CALENDAR -> prefs.calendarMasterEnabled
+        HyperOsEnvironment.PKG_XIAOAI -> prefs.xiaoAiMasterEnabled
+        HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.passkeyMasterEnabled
+        else -> prefs.deskClockMasterEnabled
+    }
+    val onToggleAppMaster: (Boolean) -> Unit = { enabled ->
+        haptics.tick()
+        val updated = when (packageName) {
+            HyperOsEnvironment.PKG_CALENDAR -> prefs.copy(calendarMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_XIAOAI -> prefs.copy(xiaoAiMasterEnabled = enabled)
+            HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.copy(passkeyMasterEnabled = enabled)
+            else -> prefs.copy(deskClockMasterEnabled = enabled)
         }
+        onUpdatePrefs(updated)
+    }
+    val activeSubCount = when (packageName) {
+        HyperOsEnvironment.PKG_CALENDAR -> if (prefs.globalEnabled && prefs.calendarMasterEnabled) {
+            listOf(
+                prefs.calendarInjectIcsImport,
+                prefs.calendarInjectPresets,
+                prefs.calendarInjectExport
+            ).count { it }
+        } else 0
+        HyperOsEnvironment.PKG_XIAOAI -> if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) {
+            listOf(
+                prefs.xiaoAiReviveAcademicImport,
+                prefs.xiaoAiTakeoverCourseReminder
+            ).count { it }
+        } else 0
+        HyperOsEnvironment.KEY_PASSKEY_GROUP -> if (prefs.globalEnabled && prefs.passkeyMasterEnabled) {
+            listOf(
+                prefs.passkeySystemServer,
+                prefs.passkeySettings,
+                prefs.passkeySecurityCenter,
+                prefs.passkeyScanner
+            ).count { it }
+        } else 0
+        else -> if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
+    }
+    val enabledScopePackages = remember(packageName, prefs) {
+        when (packageName) {
+            HyperOsEnvironment.PKG_CALENDAR ->
+                if (prefs.globalEnabled && prefs.calendarMasterEnabled) listOf(HyperOsEnvironment.PKG_CALENDAR) else emptyList()
+            HyperOsEnvironment.PKG_XIAOAI ->
+                if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) listOf(HyperOsEnvironment.PKG_XIAOAI) else emptyList()
+            HyperOsEnvironment.KEY_PASSKEY_GROUP ->
+                if (!prefs.globalEnabled || !prefs.passkeyMasterEnabled) emptyList()
+                else buildList {
+                    if (prefs.passkeySystemServer) add(HyperOsEnvironment.PKG_SYSTEM)
+                    if (prefs.passkeySettings) add(HyperOsEnvironment.PKG_SETTINGS)
+                    if (prefs.passkeySecurityCenter) add(HyperOsEnvironment.PKG_SECURITY_CENTER)
+                    if (prefs.passkeyScanner) add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
+                }
+            else ->
+                if (prefs.globalEnabled && prefs.deskClockMasterEnabled) listOf(HyperOsEnvironment.PKG_DESKCLOCK) else emptyList()
+        }
+    }
+    val scopeDiagnostic = remember(env, activeSubCount, enabledScopePackages) {
+        diagnoseAppScopes(env, activeSubCount, enabledScopePackages)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = title,
-                subtitle = versionSubtitle,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -1282,25 +1408,22 @@ private fun HostAppDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                AppDetailHeroCard(
+                    globalEnabled = prefs.globalEnabled,
+                    appMasterEnabled = appMasterEnabled,
+                    activeCount = activeSubCount,
+                    env = env,
+                    verifiedVersion = verifiedVersion,
+                    installedVersion = installedVersion,
+                    diagnostic = scopeDiagnostic,
+                    onRefreshEnv = onRefreshEnv,
+                    onToggleMaster = onToggleAppMaster
+                )
+            }
             when (packageName) {
                 HyperOsEnvironment.PKG_CALENDAR -> {
                     val calEnabled = prefs.globalEnabled && prefs.calendarMasterEnabled
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                title = "启用日历增强",
-                                summary = if (!prefs.globalEnabled) {
-                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
-                                } else {
-                                    "关闭后将完全停用此应用的全部 Hook"
-                                },
-                                checked = prefs.calendarMasterEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(calendarMasterEnabled = it))
-                                }
-                            )
-                        }
-                    }
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -1368,22 +1491,6 @@ private fun HostAppDetailScreen(
                 }
                 HyperOsEnvironment.PKG_XIAOAI -> {
                     val xiaoAiEnabled = prefs.globalEnabled && prefs.xiaoAiMasterEnabled
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                title = "启用超级小爱增强",
-                                summary = if (!prefs.globalEnabled) {
-                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
-                                } else {
-                                    "关闭后将完全停用此应用的全部 Hook"
-                                },
-                                checked = prefs.xiaoAiMasterEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(xiaoAiMasterEnabled = it))
-                                }
-                            )
-                        }
-                    }
                     item { SmallTitle(text = "小爱课程表增强") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -1423,22 +1530,6 @@ private fun HostAppDetailScreen(
                 }
                 HyperOsEnvironment.KEY_PASSKEY_GROUP -> {
                     val passkeyEnabled = prefs.globalEnabled && prefs.passkeyMasterEnabled
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                title = "启用通行密钥增强",
-                                summary = if (!prefs.globalEnabled) {
-                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
-                                } else {
-                                    "关闭后将完全停用此应用的全部 Hook"
-                                },
-                                checked = prefs.passkeyMasterEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(passkeyMasterEnabled = it))
-                                }
-                            )
-                        }
-                    }
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item {
                             HyperCeilerCard(
@@ -1518,22 +1609,6 @@ private fun HostAppDetailScreen(
                 }
                 else -> {
                     val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                title = "启用时钟增强",
-                                summary = if (!prefs.globalEnabled) {
-                                    "主页全局总开关已关闭，当前全部 Hook 均不生效"
-                                } else {
-                                    "关闭后将完全停用此应用的全部 Hook"
-                                },
-                                checked = prefs.deskClockMasterEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(deskClockMasterEnabled = it))
-                                }
-                            )
-                        }
-                    }
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
@@ -2073,6 +2148,219 @@ private fun DraggableFloatingNavBar(
                             maxLines = 1
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppDetailHeroCard(
+    globalEnabled: Boolean,
+    appMasterEnabled: Boolean,
+    activeCount: Int,
+    env: EnvironmentStatus?,
+    verifiedVersion: String,
+    installedVersion: String,
+    diagnostic: ScopeDiagnostic,
+    onRefreshEnv: () -> Unit,
+    onToggleMaster: (Boolean) -> Unit
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val masterOff = !globalEnabled || !appMasterEnabled
+    val isFailed = !masterOff && activeCount > 0 && env != null && diagnostic.badgeState == HookBadgeState.FAILED
+    val isActive = !masterOff && activeCount > 0 && env != null && diagnostic.badgeState == HookBadgeState.ACTIVE
+
+    val heroContainer by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFF3F1D21)
+            isFailed -> Color(0xFFFDECEE)
+            isActive && isDark -> Color(0xFF1B3824)
+            isActive -> Color(0xFFE6F4EA)
+            isDark -> Color(0x1FFFFFFF)
+            else -> Color(0xFFFFFFFF)
+        },
+        animationSpec = tween(280),
+        label = "detailHeroContainer"
+    )
+    val heroBorderTop by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFF7D343B)
+            isFailed -> Color(0xFFFFFFFF)
+            isActive && isDark -> Color(0xFF346B45)
+            isActive -> Color(0xFFFFFFFF)
+            isDark -> Color.White.copy(alpha = 0.16f)
+            else -> Color.White.copy(alpha = 0.90f)
+        },
+        animationSpec = tween(280),
+        label = "detailHeroBorderTop"
+    )
+    val heroBorderBottom by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFF2B1316)
+            isFailed -> Color(0xFFF3B8BE)
+            isActive && isDark -> Color(0xFF142B1B)
+            isActive -> Color(0xFFB9DEC4)
+            isDark -> Color.White.copy(alpha = 0.04f)
+            else -> Color(0x0E000000)
+        },
+        animationSpec = tween(280),
+        label = "detailHeroBorderBottom"
+    )
+    val heroTitleColor by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFFFFECED)
+            isFailed -> Color(0xFF5F1418)
+            isActive && isDark -> Color(0xFFF4F8F5)
+            isActive -> Color(0xFF123821)
+            else -> MiuixTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(280),
+        label = "detailHeroTitleColor"
+    )
+    val heroSubContent by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFFE5B5B9)
+            isFailed -> Color(0xFF8C2D32)
+            isActive && isDark -> Color(0xFFC4D6CA)
+            isActive -> Color(0xFF41634E)
+            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+        animationSpec = tween(280),
+        label = "detailHeroSubContent"
+    )
+    val heroBadgeColor by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFFFF6B73)
+            isFailed -> Color(0xFFD93025)
+            isActive && isDark -> Color(0xFF30C45A)
+            isActive -> Color(0xFF28A745)
+            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+        animationSpec = tween(280),
+        label = "detailHeroBadgeColor"
+    )
+    val watermarkScale by animateFloatAsState(
+        targetValue = if (isActive || isFailed) 1.02f else 0.92f,
+        animationSpec = HyperMotion.SnappySpring,
+        label = "detailHeroWatermarkScale"
+    )
+    val watermarkAlpha by animateFloatAsState(
+        targetValue = when {
+            isActive && isDark -> 0.90f
+            isActive -> 0.86f
+            isFailed && isDark -> 0.90f
+            isFailed -> 0.86f
+            else -> 0.48f
+        },
+        animationSpec = HyperMotion.EffectSpring,
+        label = "detailHeroWatermarkAlpha"
+    )
+
+    val heroShape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(heroShape)
+            .background(heroContainer, heroShape)
+            .border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(listOf(heroBorderTop, heroBorderBottom)),
+                shape = heroShape
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .springPressClickable(scaleDown = 0.985f, onClick = onRefreshEnv)
+                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp, end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = when {
+                        masterOff -> "已停用"
+                        activeCount == 0 -> "未开启"
+                        env == null -> "检测中"
+                        isFailed -> "Hook 失效"
+                        else -> "已启用"
+                    },
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = heroTitleColor
+                )
+                Text(
+                    text = "已适配 · $verifiedVersion",
+                    style = MiuixTheme.textStyles.body2,
+                    color = heroSubContent
+                )
+                Text(
+                    text = "已安装 · $installedVersion",
+                    style = MiuixTheme.textStyles.body2,
+                    color = heroSubContent
+                )
+                if (!globalEnabled) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "· 主页全局总开关已关闭，当前全部 Hook 不生效",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = heroSubContent
+                    )
+                } else if (isFailed && diagnostic.detailReasons.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    diagnostic.detailReasons.forEach { reason ->
+                        Text(
+                            text = "· $reason",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = heroSubContent
+                        )
+                    }
+                    if (diagnostic.showObservedScopes) {
+                        val observedText = env.lsposedScopes
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.sorted()
+                            ?.joinToString("、")
+                            ?: "无"
+                        Text(
+                            text = "LSPosed 已勾选：$observedText",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = heroSubContent.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(124.dp)
+                    .fillMaxHeight()
+                    .springPressClickable(scaleDown = 0.94f) {
+                        onToggleMaster(!appMasterEnabled)
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(112.dp)
+                        .offset(x = 18.dp, y = 24.dp)
+                        .graphicsLayer {
+                            scaleX = watermarkScale
+                            scaleY = watermarkScale
+                            alpha = watermarkAlpha
+                        }
+                        .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Symbol(
+                        symbol = if (isFailed) MiuixIcons.Symbol.Info else MiuixIcons.Symbol.Ok,
+                        contentDescription = if (appMasterEnabled) "关闭此应用增强总开关" else "开启此应用增强总开关",
+                        tint = heroBadgeColor,
+                        modifier = Modifier.size(60.dp)
+                    )
                 }
             }
         }
