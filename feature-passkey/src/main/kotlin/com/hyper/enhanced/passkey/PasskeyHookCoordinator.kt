@@ -69,10 +69,16 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
             return
         }
         val (hookedCount, lastErr) = hookSystemServer(param.classLoader)
+        val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) 2 else 1
         writeStatus(
             path = PasskeyConstants.SYSTEM_STATUS_PATH,
             ok = hookedCount > 0,
-            error = if (hookedCount == 0) lastErr ?: "No system_server passkey hooks installed" else null
+            partial = hookedCount in 1 until expected,
+            error = when {
+                hookedCount == 0 -> lastErr ?: "No system_server passkey hooks installed"
+                hookedCount < expected -> lastErr ?: "部分 system_server Hook 未命中"
+                else -> null
+            }
         )
     }
 
@@ -143,10 +149,18 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                     }
                 }
                 result.onSuccess { (hooked, lastErr) ->
+                    val expected = 3 +
+                        (if (Build.VERSION.SDK_INT >= 37) 1 else 0) +
+                        (if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 1 else 0)
                     writeStatus(
                         path = statusPath,
                         ok = hooked > 0,
-                        error = if (hooked == 0) lastErr ?: "No settings passkey hooks installed" else null
+                        partial = hooked in 1 until expected,
+                        error = when {
+                            hooked == 0 -> lastErr ?: "No settings passkey hooks installed"
+                            hooked < expected -> lastErr ?: "部分系统设置 Hook 未命中"
+                            else -> null
+                        }
                     )
                 }.onFailure { tr ->
                     module.log(Log.ERROR, PasskeyConstants.TAG, "hookSettings failed", tr)
@@ -666,15 +680,20 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         return hooked to lastErr
     }
 
-    private fun writeStatus(path: String, ok: Boolean, error: String? = null) {
+    private fun writeStatus(
+        path: String,
+        ok: Boolean,
+        partial: Boolean = false,
+        error: String? = null
+    ) {
         runCatching {
             val file = File(path)
             file.parentFile?.mkdirs()
             val payload = if (error.isNullOrBlank()) {
-                """{"ok":$ok,"ts":${System.currentTimeMillis()}}"""
+                """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()}}"""
             } else {
                 val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
-                """{"ok":$ok,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
+                """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
             }
             file.writeText(payload, Charsets.UTF_8)
         }

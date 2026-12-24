@@ -140,7 +140,9 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 - **例外允许**：**括号内为包名或作用域标识时允许保留**，如 `系统框架（system）`、`系统设置（com.android.settings）`、`手机管家（com.miui.securitycenter）`、`扫一扫（com.xiaomi.scanner）`。
 
 ### 6.3 主页 Hero 总开关、应用列表与三态右对齐徽章
-- **Hero 卡片双热区**：主页顶部 Hero 激活卡采用左右互不重叠的双热区——点击**左侧文字区域**检查/刷新 ROOT 权限与 LSPosed 状态，点击**右侧大圆勾区域**切换全局总开关（关闭时平滑过渡为中性灰卡且标题显示「已停用」）；**禁止**在 Hero 卡片上额外叠加割裂的 `Switch` 控件。
+- **Hero 卡片双热区与五态原生图标**：主页顶部 Hero 激活卡采用左右互不重叠的双热区——点击**左侧文字区域**检查/刷新 ROOT 权限与 LSPosed 状态，点击**右侧大圆图标区域**切换全局总开关；**禁止**在 Hero 卡片上额外叠加割裂的 `Switch` 控件。
+  - **统一大标题**：`已激活 · 工作中` / `部分激活 · 受限中` / `未激活 · 已停止` / `已停用 · 未工作` / `检测中`。
+  - **100% 复用 MIUIX 原生符号**：正常 `Ok`（粗圆环 + √）、部分 `Error1`（直出警示，不套双圈）、失效/未激活 `Close1`（粗圆环 + ×）、已停用/未开启 `Prohibit`（直出禁用，不套双圈）、检测中 `Refresh`（粗圆环 + 匀速旋转）。
 - 在 [HyperEnhancedRoot.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/HyperEnhancedRoot.kt) 中新增 `HostAppEntry` 时必须满足：
 - 补齐 `keywords`（中文名、英文名、包名与核心功能关键字）供主页搜索过滤；
 - 将有效启用数纳入 `enabledFeatureCount`（驱动底栏角标，`!prefs.globalEnabled` 时归零）；
@@ -152,9 +154,9 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 
 ### 6.4 详情页标准结构（`HostAppDetailScreen`）
 1. **顶栏保持纯净**：`TopAppBar(title = title, scrollBehavior = scrollBehavior, ...)` 仅展示应用大标题与右上角作用域重启防呆按钮，不重复显示版本 `subtitle`。
-2. **统一 Hero 卡片（`AppDetailHeroCard`）**：详情页顶部固定放置一张与主页 Hero 完全同源的左右双热区卡片，合并承载 **状态、总开关、适配/安装版本与失效诊断**：
-   - **左侧文字区域**：点击原地刷新环境与诊断；展示四态标题（`已启用` / `Hook 失效` / `已停用` / `未开启`）、`已适配 · ...` 与 `已安装 · ...`；仅在失效或全局总开关关闭时自动展开逐条原因（缺作用域时附带一行 LSPosed 实测已勾选作用域）。
-   - **右侧大圆圈区域**：点击直接切换当前应用总开关（`xxxMasterEnabled`），下方所有子开关继续绑定 `enabled = prefs.globalEnabled && <app>MasterEnabled`（置灰但保留子开关原有记忆值）。
+2. **统一 Hero 卡片（`AppDetailHeroCard`）**：详情页顶部固定放置一张与主页 Hero 同源的「顶部双栏（`clipToBounds()` 裁切右下角五态大图标）+ 底部按需全宽平滑展开诊断区（`animateContentSize`）」卡片，合并承载 **状态、总开关、适配/安装版本与失效诊断**：
+   - **左侧文字区域**：点击原地刷新环境与诊断；展示统一大标题（`完全适配 · 工作中` / `Hook已生效 · 工作中` / `部分功能可用，未适配` / `Hook 失效 · 未工作` / `已停用 · 未工作` / `未开启 · 待命中` / `检测中`）、`已适配 · ...` 与 `已安装 · ...`；仅在存在失效、部分生效或主页全局总开关关闭时于底部全宽展开逐条原因（缺作用域时附带一行 LSPosed 实测已勾选作用域）。
+   - **右侧大圆图标区域**：点击直接切换当前应用总开关（`xxxMasterEnabled`），下方所有子开关继续绑定 `enabled = prefs.globalEnabled && <app>MasterEnabled`（置灰但保留子开关原有记忆值）。
    - 不再在详情页额外堆叠独立的「启用 `<应用>` 增强」开关卡片或诊断卡片。
 3. **右上角重启防呆**：
    - 单作用域：右上角刷新图标按钮，点击弹出 `OverlayDialog` 二次确认；

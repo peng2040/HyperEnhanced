@@ -575,12 +575,29 @@ class HyperEnhancedHookEntry : XposedModule() {
             return
         }
         logInfo("Installing HyperEnhanced hooks in $PKG_XIAOAI (reviveAcademic=$reviveAcademic, takeoverReminder=$takeoverReminder)")
-        if (reviveAcademic) {
-            installCourseBeanHooks(classLoader)
+        val courseResult = if (reviveAcademic) {
             installXiaoAiResumeReloadHook()
+            installCourseBeanHooks(classLoader)
+        } else {
+            true to null
         }
         val (webViewOk, webViewErr) = installXiaoAiWebViewHooks()
-        writeHookStatus(PKG_XIAOAI, ok = webViewOk, error = webViewErr)
+        val (ok, partial, err) = if (reviveAcademic) {
+            val (courseOk, courseErr) = courseResult
+            when {
+                courseOk && webViewOk -> Triple(true, false, null)
+                courseOk || webViewOk -> Triple(
+                    true,
+                    true,
+                    if (!courseOk) "CourseBean 注入失败：${courseErr ?: "未知原因"}"
+                    else "WebView 注入失败：${webViewErr ?: "未知原因"}"
+                )
+                else -> Triple(false, false, webViewErr ?: courseErr ?: "XiaoAi hooks failed")
+            }
+        } else {
+            Triple(webViewOk, false, webViewErr)
+        }
+        writeHookStatus(PKG_XIAOAI, ok = ok, partial = partial, error = err)
     }
 
     private fun installXiaoAiResumeReloadHook() {
@@ -617,8 +634,8 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
-    private fun installCourseBeanHooks(classLoader: ClassLoader) {
-        runCatching {
+    private fun installCourseBeanHooks(classLoader: ClassLoader): Pair<Boolean, String?> {
+        return runCatching {
             val beanClass = classLoader.loadClass("com.miui.voiceassist.data.entities.CourseBeanEntity")
             val getDataMethod = beanClass.getDeclaredMethod("getData")
             val getCodeMethod = beanClass.getDeclaredMethod("getCode")
@@ -647,8 +664,10 @@ class HyperEnhancedHookEntry : XposedModule() {
                 chain.proceed()
             }
             logInfo("Hooked CourseBeanEntity successfully")
-        }.onFailure { t ->
+            true to null
+        }.getOrElse { t ->
             logError("Failed to hook CourseBeanEntity: ${t.message}", t)
+            false to (t.message ?: t.javaClass.simpleName)
         }
     }
 
@@ -1451,15 +1470,20 @@ class HyperEnhancedHookEntry : XposedModule() {
             config.optBoolean(subKey, true)
     }
 
-    private fun writeHookStatus(packageName: String, ok: Boolean, error: String? = null) {
+    private fun writeHookStatus(
+        packageName: String,
+        ok: Boolean,
+        partial: Boolean = false,
+        error: String? = null
+    ) {
         runCatching {
             val file = File("/data/data/$packageName/files/$HOOK_STATUS_FILENAME")
             file.parentFile?.mkdirs()
             val payload = if (error.isNullOrBlank()) {
-                """{"ok":$ok,"ts":${System.currentTimeMillis()}}"""
+                """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()}}"""
             } else {
                 val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
-                """{"ok":$ok,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
+                """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
             }
             file.writeText(payload, Charsets.UTF_8)
         }

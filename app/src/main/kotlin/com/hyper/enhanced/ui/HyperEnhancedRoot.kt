@@ -6,10 +6,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -72,6 +78,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -129,11 +136,14 @@ import top.yukonga.miuix.kmp.blur.textureBlurEffect
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Power
+import top.yukonga.miuix.kmp.icon.symbol.Prohibit
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
@@ -194,8 +204,17 @@ private enum class HookBadgeState {
     FAILED
 }
 
+private enum class HeroIconKind {
+    OK,
+    PARTIAL,
+    FAILED,
+    DISABLED,
+    LOADING
+}
+
 private data class ScopeDiagnostic(
     val badgeState: HookBadgeState,
+    val isPartial: Boolean = false,
     val shortSummary: String? = null,
     val detailReasons: List<String> = emptyList(),
     val showObservedScopes: Boolean = false
@@ -268,7 +287,20 @@ private fun diagnoseAppScopes(
         reasons.add("「${scopeDisplayName(pkg)}」Hook 失败：${err ?: "目标类或方法匹配异常"}")
     }
 
+    val failedScopeSet = (missingInstalled + missingScopes + failedHooks).toSet()
+    val partialHooks = enabledScopePackages.filter { pkg ->
+        pkg !in failedScopeSet && env.scopeHookPartial[pkg] == true
+    }
+    partialHooks.forEach { pkg ->
+        val err = env.scopeHookErrors[pkg]?.takeIf { it.isNotBlank() }
+        reasons.add("「${scopeDisplayName(pkg)}」部分 Hook 未命中：${err ?: "部分功能未适配"}")
+    }
+
     if (reasons.isEmpty()) return ScopeDiagnostic(HookBadgeState.ACTIVE)
+
+    val allScopesFailed = !env.lsposedActive ||
+        (enabledScopePackages.isNotEmpty() && failedScopeSet.size >= enabledScopePackages.size)
+    val isPartial = !allScopesFailed
 
     val shortSummary = when {
         !env.lsposedActive -> "LSPosed 模块未激活"
@@ -278,14 +310,38 @@ private fun diagnoseAppScopes(
             "未安装：${missingInstalled.joinToString("、") { scopeDisplayName(it) }}"
         failedHooks.isNotEmpty() ->
             "${failedHooks.joinToString("、") { scopeDisplayName(it) }} Hook 失败"
+        partialHooks.isNotEmpty() ->
+            "${partialHooks.joinToString("、") { scopeDisplayName(it) }} 部分生效"
         else -> reasons.first()
     }
     return ScopeDiagnostic(
         badgeState = HookBadgeState.FAILED,
+        isPartial = isPartial,
         shortSummary = shortSummary,
         detailReasons = reasons,
         showObservedScopes = showObservedScopes
     )
+}
+
+private fun isAppEnvExactMatch(
+    packageName: String,
+    env: EnvironmentStatus?,
+    verifiedVersion: String
+): Boolean {
+    if (env == null) return false
+    val isHyperOs4 = env.sdkInt >= 37 ||
+        env.hyperOsVersion.contains("OS4", ignoreCase = true) ||
+        env.hyperOsVersion.contains("HyperOS 4", ignoreCase = true) ||
+        env.hyperOsVersion.contains("4.")
+    return when (packageName) {
+        HyperOsEnvironment.PKG_CALENDAR ->
+            env.calendarVersion.substringBefore(" (").trim() == verifiedVersion
+        HyperOsEnvironment.PKG_DESKCLOCK ->
+            env.deskClockVersion.substringBefore(" (").trim() == verifiedVersion
+        HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled && isHyperOs4
+        HyperOsEnvironment.KEY_PASSKEY_GROUP -> env.sdkInt >= 37 && isHyperOs4
+        else -> false
+    }
 }
 
 private data class HostAppEntry(
@@ -679,12 +735,23 @@ private fun HomeAppsTab(
     val globalEnabled = prefs.globalEnabled
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
-    val fullyActive = globalEnabled && rootGranted && lsposedActive
-    val partialActive = globalEnabled && !fullyActive && (rootGranted || lsposedActive)
+    val fullyActive = globalEnabled && env != null && rootGranted && lsposedActive
+    val partialActive = globalEnabled && env != null && !fullyActive && (rootGranted || lsposedActive)
+    val notActive = globalEnabled && env != null && !fullyActive && !partialActive
 
-    // LSPosed-inspired restrained Hero palette (deep emerald dark / soft sage light)
+    val homeIconKind = when {
+        !globalEnabled -> HeroIconKind.DISABLED
+        env == null -> HeroIconKind.LOADING
+        fullyActive -> HeroIconKind.OK
+        partialActive -> HeroIconKind.PARTIAL
+        else -> HeroIconKind.FAILED
+    }
+
+    // LSPosed-inspired restrained Hero palette (deep emerald / amber / crimson / neutral)
     val heroContainer by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFF3F1D21)
+            notActive -> Color(0xFFFDECEE)
             fullyActive && isDark -> Color(0xFF1B3824)
             fullyActive -> Color(0xFFE6F4EA)
             partialActive && isDark -> Color(0xFF362814)
@@ -697,6 +764,8 @@ private fun HomeAppsTab(
     )
     val heroBorderTop by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFF7D343B)
+            notActive -> Color(0xFFFFFFFF)
             fullyActive && isDark -> Color(0xFF346B45)
             fullyActive -> Color(0xFFFFFFFF)
             partialActive && isDark -> Color(0xFF664D26)
@@ -709,6 +778,8 @@ private fun HomeAppsTab(
     )
     val heroBorderBottom by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFF2B1316)
+            notActive -> Color(0xFFF3B8BE)
             fullyActive && isDark -> Color(0xFF142B1B)
             fullyActive -> Color(0xFFB9DEC4)
             partialActive && isDark -> Color(0xFF261C0E)
@@ -721,6 +792,8 @@ private fun HomeAppsTab(
     )
     val heroTitleColor by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFFFFECED)
+            notActive -> Color(0xFF5F1418)
             fullyActive && isDark -> Color(0xFFF4F8F5)
             fullyActive -> Color(0xFF123821)
             partialActive && isDark -> Color(0xFFFAF4EA)
@@ -732,6 +805,8 @@ private fun HomeAppsTab(
     )
     val heroSubContent by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFFE5B5B9)
+            notActive -> Color(0xFF8C2D32)
             fullyActive && isDark -> Color(0xFFC4D6CA)
             fullyActive -> Color(0xFF41634E)
             partialActive && isDark -> Color(0xFFD6C8B4)
@@ -743,6 +818,8 @@ private fun HomeAppsTab(
     )
     val heroBadgeColor by animateColorAsState(
         targetValue = when {
+            notActive && isDark -> Color(0xFFFF6B73)
+            notActive -> Color(0xFFD93025)
             fullyActive && isDark -> Color(0xFF30C45A)
             fullyActive -> Color(0xFF28A745)
             partialActive && isDark -> Color(0xFFE0A03B)
@@ -753,18 +830,18 @@ private fun HomeAppsTab(
         label = "heroBadgeColor"
     )
     val watermarkScale by animateFloatAsState(
-        targetValue = if (fullyActive) 1.02f else if (partialActive) 0.98f else 0.92f,
+        targetValue = if (fullyActive || notActive) 1.02f else if (partialActive) 0.98f else 0.94f,
         animationSpec = HyperMotion.SnappySpring,
         label = "heroWatermarkScale"
     )
     val watermarkAlpha by animateFloatAsState(
         targetValue = when {
-            fullyActive && isDark -> 0.90f
-            fullyActive -> 0.86f
+            (fullyActive || notActive) && isDark -> 0.90f
+            fullyActive || notActive -> 0.86f
             partialActive && isDark -> 0.86f
             partialActive -> 0.82f
-            !globalEnabled -> 0.48f
-            else -> 0.25f
+            !globalEnabled -> 0.52f
+            else -> 0.55f
         },
         animationSpec = HyperMotion.EffectSpring,
         label = "heroWatermarkAlpha"
@@ -905,7 +982,7 @@ private fun HomeAppsTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero activation card (LSPosed style: left zone refreshes env, right checkmark zone toggles master switch)
+            // Hero activation card (unified title style, 5-state MIUIX watermark icon, dual touch zones)
         item {
             val heroShape = RoundedCornerShape(20.dp)
             Box(
@@ -923,6 +1000,7 @@ private fun HomeAppsTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
+                        .clipToBounds()
                 ) {
                     Column(
                         modifier = Modifier
@@ -937,11 +1015,11 @@ private fun HomeAppsTab(
                         }
                         Text(
                             text = when {
-                                !globalEnabled -> "已停用"
-                                fullyActive -> "已激活"
-                                partialActive -> "部分激活"
+                                !globalEnabled -> "已停用 · 未工作"
                                 env == null -> "检测中"
-                                else -> "未激活"
+                                fullyActive -> "已激活 · 工作中"
+                                partialActive -> "部分激活 · 受限中"
+                                else -> "未激活 · 已停止"
                             },
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
@@ -976,26 +1054,14 @@ private fun HomeAppsTab(
                                 onToggleGlobalEnabled(!globalEnabled)
                             }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(112.dp)
-                                .offset(x = 18.dp, y = 24.dp)
-                                .graphicsLayer {
-                                    scaleX = watermarkScale
-                                    scaleY = watermarkScale
-                                    alpha = watermarkAlpha
-                                }
-                                .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Ok,
-                                contentDescription = if (globalEnabled) "关闭模块总开关" else "开启模块总开关",
-                                tint = heroBadgeColor,
-                                modifier = Modifier.size(60.dp)
-                            )
-                        }
+                        HeroWatermarkIcon(
+                            kind = homeIconKind,
+                            tint = heroBadgeColor,
+                            scale = watermarkScale,
+                            alpha = watermarkAlpha,
+                            contentDescription = if (globalEnabled) "关闭模块总开关" else "开启模块总开关",
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
                     }
                 }
             }
@@ -1409,6 +1475,9 @@ private fun HostAppDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                val exactEnvMatch = remember(packageName, env, verifiedVersion) {
+                    isAppEnvExactMatch(packageName, env, verifiedVersion)
+                }
                 AppDetailHeroCard(
                     globalEnabled = prefs.globalEnabled,
                     appMasterEnabled = appMasterEnabled,
@@ -1416,6 +1485,7 @@ private fun HostAppDetailScreen(
                     env = env,
                     verifiedVersion = verifiedVersion,
                     installedVersion = installedVersion,
+                    exactEnvMatch = exactEnvMatch,
                     diagnostic = scopeDiagnostic,
                     onRefreshEnv = onRefreshEnv,
                     onToggleMaster = onToggleAppMaster
@@ -2155,6 +2225,97 @@ private fun DraggableFloatingNavBar(
 }
 
 @Composable
+private fun HeroWatermarkIcon(
+    kind: HeroIconKind,
+    tint: Color,
+    scale: Float,
+    alpha: Float,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val spinRotation = if (kind == HeroIconKind.LOADING) {
+        val transition = rememberInfiniteTransition(label = "heroLoadingSpin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "heroLoadingAngle"
+        )
+        angle
+    } else 0f
+
+    val containerModifier = modifier
+        .size(112.dp)
+        .offset(x = 18.dp, y = 24.dp)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            this.alpha = alpha
+        }
+
+    when (kind) {
+        HeroIconKind.PARTIAL -> {
+            Box(
+                modifier = containerModifier,
+                contentAlignment = Alignment.Center
+            ) {
+                Symbol(
+                    symbol = MiuixIcons.Symbol.Error1,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(108.dp)
+                )
+            }
+        }
+        HeroIconKind.DISABLED -> {
+            Box(
+                modifier = containerModifier,
+                contentAlignment = Alignment.Center
+            ) {
+                Symbol(
+                    symbol = MiuixIcons.Symbol.Prohibit,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(108.dp)
+                )
+            }
+        }
+        HeroIconKind.OK, HeroIconKind.FAILED, HeroIconKind.LOADING -> {
+            Box(
+                modifier = containerModifier.border(width = 7.dp, color = tint, shape = CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                when (kind) {
+                    HeroIconKind.OK -> Symbol(
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = contentDescription,
+                        tint = tint,
+                        modifier = Modifier.size(60.dp)
+                    )
+                    HeroIconKind.FAILED -> Symbol(
+                        symbol = MiuixIcons.Symbol.Close1,
+                        contentDescription = contentDescription,
+                        tint = tint,
+                        modifier = Modifier.size(58.dp)
+                    )
+                    else -> Symbol(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = contentDescription,
+                        tint = tint,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .graphicsLayer { rotationZ = spinRotation }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AppDetailHeroCard(
     globalEnabled: Boolean,
     appMasterEnabled: Boolean,
@@ -2162,19 +2323,33 @@ private fun AppDetailHeroCard(
     env: EnvironmentStatus?,
     verifiedVersion: String,
     installedVersion: String,
+    exactEnvMatch: Boolean,
     diagnostic: ScopeDiagnostic,
     onRefreshEnv: () -> Unit,
     onToggleMaster: (Boolean) -> Unit
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val masterOff = !globalEnabled || !appMasterEnabled
-    val isFailed = !masterOff && activeCount > 0 && env != null && diagnostic.badgeState == HookBadgeState.FAILED
-    val isActive = !masterOff && activeCount > 0 && env != null && diagnostic.badgeState == HookBadgeState.ACTIVE
+    val isSubOff = !masterOff && activeCount == 0
+    val isLoading = !masterOff && !isSubOff && env == null
+    val isPartial = !masterOff && !isSubOff && env != null && diagnostic.badgeState == HookBadgeState.FAILED && diagnostic.isPartial
+    val isFailed = !masterOff && !isSubOff && env != null && diagnostic.badgeState == HookBadgeState.FAILED && !diagnostic.isPartial
+    val isActive = !masterOff && !isSubOff && env != null && diagnostic.badgeState == HookBadgeState.ACTIVE
+
+    val iconKind = when {
+        masterOff || isSubOff -> HeroIconKind.DISABLED
+        isLoading -> HeroIconKind.LOADING
+        isPartial -> HeroIconKind.PARTIAL
+        isFailed -> HeroIconKind.FAILED
+        else -> HeroIconKind.OK
+    }
 
     val heroContainer by animateColorAsState(
         targetValue = when {
             isFailed && isDark -> Color(0xFF3F1D21)
             isFailed -> Color(0xFFFDECEE)
+            isPartial && isDark -> Color(0xFF362814)
+            isPartial -> Color(0xFFFFF4E2)
             isActive && isDark -> Color(0xFF1B3824)
             isActive -> Color(0xFFE6F4EA)
             isDark -> Color(0x1FFFFFFF)
@@ -2187,6 +2362,8 @@ private fun AppDetailHeroCard(
         targetValue = when {
             isFailed && isDark -> Color(0xFF7D343B)
             isFailed -> Color(0xFFFFFFFF)
+            isPartial && isDark -> Color(0xFF664D26)
+            isPartial -> Color(0xFFFFFFFF)
             isActive && isDark -> Color(0xFF346B45)
             isActive -> Color(0xFFFFFFFF)
             isDark -> Color.White.copy(alpha = 0.16f)
@@ -2199,6 +2376,8 @@ private fun AppDetailHeroCard(
         targetValue = when {
             isFailed && isDark -> Color(0xFF2B1316)
             isFailed -> Color(0xFFF3B8BE)
+            isPartial && isDark -> Color(0xFF261C0E)
+            isPartial -> Color(0xFFE8CFA6)
             isActive && isDark -> Color(0xFF142B1B)
             isActive -> Color(0xFFB9DEC4)
             isDark -> Color.White.copy(alpha = 0.04f)
@@ -2211,6 +2390,8 @@ private fun AppDetailHeroCard(
         targetValue = when {
             isFailed && isDark -> Color(0xFFFFECED)
             isFailed -> Color(0xFF5F1418)
+            isPartial && isDark -> Color(0xFFFAF4EA)
+            isPartial -> Color(0xFF4A3008)
             isActive && isDark -> Color(0xFFF4F8F5)
             isActive -> Color(0xFF123821)
             else -> MiuixTheme.colorScheme.onSurface
@@ -2222,6 +2403,8 @@ private fun AppDetailHeroCard(
         targetValue = when {
             isFailed && isDark -> Color(0xFFE5B5B9)
             isFailed -> Color(0xFF8C2D32)
+            isPartial && isDark -> Color(0xFFD6C8B4)
+            isPartial -> Color(0xFF755A32)
             isActive && isDark -> Color(0xFFC4D6CA)
             isActive -> Color(0xFF41634E)
             else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -2233,6 +2416,8 @@ private fun AppDetailHeroCard(
         targetValue = when {
             isFailed && isDark -> Color(0xFFFF6B73)
             isFailed -> Color(0xFFD93025)
+            isPartial && isDark -> Color(0xFFE0A03B)
+            isPartial -> Color(0xFFC87D14)
             isActive && isDark -> Color(0xFF30C45A)
             isActive -> Color(0xFF28A745)
             else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -2241,26 +2426,35 @@ private fun AppDetailHeroCard(
         label = "detailHeroBadgeColor"
     )
     val watermarkScale by animateFloatAsState(
-        targetValue = if (isActive || isFailed) 1.02f else 0.92f,
+        targetValue = when {
+            isActive || isFailed -> 1.02f
+            isPartial -> 0.98f
+            else -> 0.94f
+        },
         animationSpec = HyperMotion.SnappySpring,
         label = "detailHeroWatermarkScale"
     )
     val watermarkAlpha by animateFloatAsState(
         targetValue = when {
-            isActive && isDark -> 0.90f
-            isActive -> 0.86f
-            isFailed && isDark -> 0.90f
-            isFailed -> 0.86f
-            else -> 0.48f
+            (isActive || isFailed) && isDark -> 0.90f
+            isActive || isFailed -> 0.86f
+            isPartial && isDark -> 0.86f
+            isPartial -> 0.82f
+            else -> 0.52f
         },
         animationSpec = HyperMotion.EffectSpring,
         label = "detailHeroWatermarkAlpha"
     )
 
+    val showGlobalOffNote = !globalEnabled
+    val showDiagnostics = globalEnabled && (isPartial || isFailed) && diagnostic.detailReasons.isNotEmpty()
+    val hasExpandedArea = showGlobalOffNote || showDiagnostics
     val heroShape = RoundedCornerShape(20.dp)
-    Box(
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
             .clip(heroShape)
             .background(heroContainer, heroShape)
             .border(
@@ -2269,10 +2463,12 @@ private fun AppDetailHeroCard(
                 shape = heroShape
             )
     ) {
+        // Upper dual-zone bar (cleanly clipped so large watermark never bleeds into diagnostics below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
+                .clipToBounds()
         ) {
             Column(
                 modifier = Modifier
@@ -2283,13 +2479,15 @@ private fun AppDetailHeroCard(
             ) {
                 Text(
                     text = when {
-                        masterOff -> "已停用"
-                        activeCount == 0 -> "未开启"
-                        env == null -> "检测中"
-                        isFailed -> "Hook 失效"
-                        else -> "已启用"
+                        masterOff -> "已停用 · 未工作"
+                        isSubOff -> "未开启 · 待命中"
+                        isLoading -> "检测中"
+                        isPartial -> "部分功能可用，未适配"
+                        isFailed -> "Hook 失效 · 未工作"
+                        exactEnvMatch -> "完全适配 · 工作中"
+                        else -> "Hook已生效 · 工作中"
                     },
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = heroTitleColor
                 )
@@ -2303,35 +2501,6 @@ private fun AppDetailHeroCard(
                     style = MiuixTheme.textStyles.body2,
                     color = heroSubContent
                 )
-                if (!globalEnabled) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "· 主页全局总开关已关闭，当前全部 Hook 不生效",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = heroSubContent
-                    )
-                } else if (isFailed && diagnostic.detailReasons.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    diagnostic.detailReasons.forEach { reason ->
-                        Text(
-                            text = "· $reason",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = heroSubContent
-                        )
-                    }
-                    if (diagnostic.showObservedScopes) {
-                        val observedText = env.lsposedScopes
-                            ?.takeIf { it.isNotEmpty() }
-                            ?.sorted()
-                            ?.joinToString("、")
-                            ?: "无"
-                        Text(
-                            text = "LSPosed 已勾选：$observedText",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = heroSubContent.copy(alpha = 0.85f)
-                        )
-                    }
-                }
             }
 
             Box(
@@ -2342,25 +2511,59 @@ private fun AppDetailHeroCard(
                         onToggleMaster(!appMasterEnabled)
                     }
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(112.dp)
-                        .offset(x = 18.dp, y = 24.dp)
-                        .graphicsLayer {
-                            scaleX = watermarkScale
-                            scaleY = watermarkScale
-                            alpha = watermarkAlpha
-                        }
-                        .border(width = 7.dp, color = heroBadgeColor, shape = CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Symbol(
-                        symbol = if (isFailed) MiuixIcons.Symbol.Info else MiuixIcons.Symbol.Ok,
-                        contentDescription = if (appMasterEnabled) "关闭此应用增强总开关" else "开启此应用增强总开关",
-                        tint = heroBadgeColor,
-                        modifier = Modifier.size(60.dp)
+                HeroWatermarkIcon(
+                    kind = iconKind,
+                    tint = heroBadgeColor,
+                    scale = watermarkScale,
+                    alpha = watermarkAlpha,
+                    contentDescription = if (appMasterEnabled) "关闭此应用增强总开关" else "开启此应用增强总开关",
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
+
+        // Full-width expandable diagnostics area (only shown when needed)
+        if (hasExpandedArea) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(0.75.dp)
+                    .background(heroSubContent.copy(alpha = if (isDark) 0.18f else 0.14f))
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRefreshEnv)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showGlobalOffNote) {
+                    Text(
+                        text = "· 主页全局总开关已关闭，当前全部 Hook 不生效",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = heroSubContent
                     )
+                } else {
+                    diagnostic.detailReasons.forEach { reason ->
+                        Text(
+                            text = "· $reason",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = heroSubContent
+                        )
+                    }
+                    if (diagnostic.showObservedScopes) {
+                        val observedText = env?.lsposedScopes
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.sorted()
+                            ?.joinToString("、")
+                            ?: "无"
+                        Text(
+                            text = "LSPosed 已勾选：$observedText",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = heroSubContent.copy(alpha = 0.85f)
+                        )
+                    }
                 }
             }
         }
