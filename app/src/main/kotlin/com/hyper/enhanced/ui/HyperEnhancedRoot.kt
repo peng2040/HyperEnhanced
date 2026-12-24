@@ -1631,7 +1631,7 @@ private fun HostAppDetailScreen(
                             )
                             SwitchPreference(
                                 title = "扩展本地音乐播放源",
-                                summary = "自动识别本机音乐播放器并允许设为超级小爱默认播放源，防止被自动重置",
+                                summary = "自动识别本机音乐播放器并允许设为默认播放源，支持防重置与语音点歌播控路由",
                                 checked = prefs.xiaoAiCustomMusicSources,
                                 enabled = xiaoAiEnabled,
                                 onCheckedChange = {
