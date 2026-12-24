@@ -478,12 +478,21 @@ fun HyperEnhancedRoot(
             AnimatedContent(
                 targetState = activeSubRoute,
                 transitionSpec = {
-                    if (targetState != null) {
+                    fun routeDepth(route: String?): Int = when (route) {
+                        null -> 0
+                        "__xiaoai_music_sources__" -> 2
+                        else -> 1
+                    }
+                    val isForward = routeDepth(targetState) >= routeDepth(initialState)
+                    val transform = if (isForward) {
                         (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
                             .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeOut(tween(180)))
                     } else {
                         (slideInHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeIn(tween(220)))
                             .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
+                    }
+                    transform.apply {
+                        targetContentZIndex = if (isForward) 1f else 0f
                     }
                 },
                 label = "subScreenTransition"
