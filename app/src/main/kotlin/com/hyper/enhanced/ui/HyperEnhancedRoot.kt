@@ -56,6 +56,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -73,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -380,6 +383,10 @@ fun HyperEnhancedRoot(
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val homeListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
+    val detailListStates = remember { mutableMapOf<String, LazyListState>() }
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var showThemeSettings by rememberSaveable { mutableStateOf(false) }
     var showXiaoAiMusicSources by rememberSaveable { mutableStateOf(false) }
@@ -497,6 +504,7 @@ fun HyperEnhancedRoot(
                 },
                 label = "subScreenTransition"
             ) { route ->
+                saveableStateHolder.SaveableStateProvider(key = route ?: "__main_tabs__") {
                 when {
                     route == "__theme_settings__" -> {
                         ThemeSettingsScreen(
@@ -513,10 +521,14 @@ fun HyperEnhancedRoot(
                         )
                     }
                     route != null -> {
+                        val detailListState = remember(route) {
+                            detailListStates.getOrPut(route) { LazyListState() }
+                        }
                         HostAppDetailScreen(
                             packageName = route,
                             env = env,
                             prefs = prefs,
+                            listState = detailListState,
                             onBack = {
                                 showXiaoAiMusicSources = false
                                 activeHostPackage = null
@@ -573,6 +585,7 @@ fun HyperEnhancedRoot(
                                             searchQuery = searchQuery,
                                             onSearchQueryChange = { searchQuery = it },
                                             bottomNavPadding = bottomNavPadding,
+                                            listState = homeListState,
                                             onRefreshEnv = {
                                                 haptics.tap()
                                                 onRefreshEnv()
@@ -602,6 +615,7 @@ fun HyperEnhancedRoot(
                                             prefs = prefs,
                                             env = env,
                                             bottomNavPadding = bottomNavPadding,
+                                            listState = settingsListState,
                                             onOpenThemeSettings = {
                                                 haptics.tap()
                                                 activeHostPackage = null
@@ -638,6 +652,7 @@ fun HyperEnhancedRoot(
                             )
                         }
                     }
+                }
                 }
             }
             }
@@ -741,6 +756,7 @@ private fun HomeAppsTab(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     bottomNavPadding: androidx.compose.ui.unit.Dp,
+    listState: LazyListState = rememberLazyListState(),
     onRefreshEnv: () -> Unit,
     onToggleGlobalEnabled: (Boolean) -> Unit,
     onOpenHostApp: (String) -> Unit,
@@ -1003,6 +1019,7 @@ private fun HomeAppsTab(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -1319,6 +1336,7 @@ private fun HostAppDetailScreen(
     packageName: String,
     env: EnvironmentStatus?,
     prefs: ModulePreferences,
+    listState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit,
     onRefreshEnv: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
@@ -1498,6 +1516,7 @@ private fun HostAppDetailScreen(
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -1833,6 +1852,7 @@ private fun SettingsTab(
     prefs: ModulePreferences,
     env: EnvironmentStatus?,
     bottomNavPadding: androidx.compose.ui.unit.Dp,
+    listState: LazyListState = rememberLazyListState(),
     onOpenThemeSettings: () -> Unit,
     onGrantPermissionsRoot: () -> Unit
 ) {
@@ -1866,6 +1886,7 @@ private fun SettingsTab(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
