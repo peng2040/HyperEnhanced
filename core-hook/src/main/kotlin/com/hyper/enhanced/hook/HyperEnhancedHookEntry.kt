@@ -34,6 +34,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 class HyperEnhancedHookEntry : XposedModule() {
 
     private data class BeanCache(val mtime: Long, val length: Long, val bean: Any)
+    private data class HostConfigCacheEntry(
+        val exists: Boolean,
+        val mtime: Long,
+        val length: Long,
+        val json: JSONObject
+    )
+
+    private val hostConfigCache = ConcurrentHashMap<String, HostConfigCacheEntry>()
 
     private val hookedWebViewMethods = ConcurrentHashMap.newKeySet<String>()
     private val bridgedWebViews = Collections.synchronizedMap(WeakHashMap<WebView, Boolean>())
@@ -575,6 +583,11 @@ class HyperEnhancedHookEntry : XposedModule() {
     // region XiaoAi Course Schedule Hooks
 
     private fun installXiaoAiHooks(param: XposedModuleInterface.PackageReadyParam) {
+        val processName = runCatching { android.app.Application.getProcessName() }.getOrNull()
+        if (!processName.isNullOrBlank() && processName != PKG_XIAOAI) {
+            logInfo("Skipping XiaoAi hooks in secondary process: $processName")
+            return
+        }
         val classLoader = param.classLoader
         val config = loadHostConfig(PKG_XIAOAI)
         val reviveAcademic = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")
@@ -1523,10 +1536,20 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun loadHostConfig(packageName: String): JSONObject {
         val file = File("/data/data/$packageName/files/$HOOK_CONFIG_FILENAME")
-        if (!file.exists() || !file.canRead()) return JSONObject()
-        return runCatching {
-            JSONObject(file.readText(Charsets.UTF_8))
-        }.getOrDefault(JSONObject())
+        val exists = file.exists() && file.canRead()
+        val mtime = if (exists) file.lastModified() else -1L
+        val length = if (exists) file.length() else -1L
+        val cached = hostConfigCache[packageName]
+        if (cached != null && cached.exists == exists && cached.mtime == mtime && cached.length == length) {
+            return cached.json
+        }
+        val parsed = if (exists) {
+            runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrDefault(JSONObject())
+        } else {
+            JSONObject()
+        }
+        hostConfigCache[packageName] = HostConfigCacheEntry(exists, mtime, length, parsed)
+        return parsed
     }
 
     companion object {

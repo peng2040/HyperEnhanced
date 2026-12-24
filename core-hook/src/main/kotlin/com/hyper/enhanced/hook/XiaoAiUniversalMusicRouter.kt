@@ -5,8 +5,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -14,14 +16,27 @@ import android.view.KeyEvent
 import com.hyper.enhanced.xiaoai.MusicPlayRequest
 import com.hyper.enhanced.xiaoai.XiaoAiMusicQueryExtractor
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal class XiaoAiUniversalMusicRouter(
     private val logInfo: (String) -> Unit,
     private val logError: (String, Throwable?) -> Unit
 ) {
 
-    private val dispatchExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "he-xiaoai-music-router").apply { isDaemon = true }
+    @Volatile
+    private var hostClassLoader: ClassLoader? = null
+
+    fun attachHostClassLoader(classLoader: ClassLoader) {
+        hostClassLoader = classLoader
+    }
+
+    private val threadCounter = AtomicInteger(1)
+    private val dispatchSeq = AtomicLong(0L)
+    private val dispatchExecutor = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "he-xiaoai-music-router-${threadCounter.getAndIncrement()}").apply {
+            isDaemon = true
+        }
     }
 
     fun playQuery(context: Context, targetPkg: String, request: MusicPlayRequest): Boolean {
@@ -31,11 +46,13 @@ internal class XiaoAiUniversalMusicRouter(
         if (searchQuery.isBlank()) {
             return resumeOrStart(appCtx, targetPkg)
         }
+        val mySeq = dispatchSeq.incrementAndGet()
         val extras = buildSearchExtras(request, searchQuery)
 
         // Strategy 1: Hot MediaSession playFromSearch (background, zero foreground interruption)
         val activeController = findActiveMediaController(appCtx, targetPkg)
         if (activeController != null) {
+            val beforeSig = capturePlaybackSignature(activeController)
             val sent = runCatching {
                 activeController.transportControls.playFromSearch(searchQuery, extras)
                 logInfo("Dispatched playFromSearch to active session $targetPkg: q=$searchQuery")
@@ -43,48 +60,26 @@ internal class XiaoAiUniversalMusicRouter(
             }.onFailure { t ->
                 logError("Active session playFromSearch failed ($targetPkg): ${t.message}", t)
             }.getOrDefault(false)
-            if (sent) return true
+            if (sent) {
+                dispatchExecutor.execute {
+                    verifyHotSessionOrFallback(appCtx, targetPkg, searchQuery, extras, beforeSig, mySeq)
+                }
+                return true
+            }
         }
 
         // Strategy 2: Standard MEDIA_PLAY_FROM_SEARCH Activity
-        val pm = appCtx.packageManager
-        val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-            setPackage(targetPkg)
-            putExtras(extras)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val canResolveSearchActivity = runCatching {
-            pm.resolveActivity(searchIntent, 0) != null
-        }.getOrDefault(false)
-        if (canResolveSearchActivity) {
-            val launched = runCatching {
-                appCtx.startActivity(searchIntent)
-                logInfo("Launched MEDIA_PLAY_FROM_SEARCH activity for $targetPkg: q=$searchQuery")
-                true
-            }.onFailure { t ->
-                logError("Failed to start MEDIA_PLAY_FROM_SEARCH ($targetPkg): ${t.message}", t)
-            }.getOrDefault(false)
-            if (launched) return true
+        if (tryStartSearchActivity(appCtx, targetPkg, extras, searchQuery)) {
+            return true
         }
 
-        // Strategy 3: Cold launch target app (ensures Flutter/Media3 engine boots), then wait for MediaSession
-        val launchIntent = runCatching { pm.getLaunchIntentForPackage(targetPkg) }.getOrNull()
-        if (launchIntent == null) {
-            logError("No launch intent found for $targetPkg", null)
+        // Strategy 3: Cold launch target app (ensures Flutter/Media3 engine boots), then wait & retry playFromSearch
+        if (!coldLaunchTargetApp(appCtx, targetPkg)) {
             return false
         }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val started = runCatching {
-            appCtx.startActivity(launchIntent)
-            true
-        }.onFailure { t ->
-            logError("Failed to cold-launch $targetPkg: ${t.message}", t)
-        }.getOrDefault(false)
-        if (!started) return false
-
-        logInfo("Cold-launched $targetPkg; scheduling playFromSearch once MediaSession is ready: q=$searchQuery")
+        logInfo("Cold-launched $targetPkg; scheduling playFromSearch with retry: q=$searchQuery")
         dispatchExecutor.execute {
-            waitAndSendPlayFromSearch(appCtx, targetPkg, searchQuery, extras)
+            waitAndDeliverPlayFromSearch(appCtx, targetPkg, searchQuery, extras, mySeq)
         }
         return true
     }
@@ -92,6 +87,7 @@ internal class XiaoAiUniversalMusicRouter(
     fun resumeOrStart(context: Context, targetPkg: String): Boolean {
         val appCtx = context.applicationContext ?: context
         unmuteMusicStream(appCtx)
+        val mySeq = dispatchSeq.incrementAndGet()
 
         // 1. Active session direct play
         val activeController = findActiveMediaController(appCtx, targetPkg)
@@ -106,66 +102,194 @@ internal class XiaoAiUniversalMusicRouter(
             if (sent) return true
         }
 
-        // 2. Targeted ACTION_MEDIA_BUTTON receiver (works headless for MD3music)
+        // 2. Targeted ACTION_MEDIA_BUTTON receiver (works headless for MD3music) with fallback launch check
         if (sendMediaPlayKeyToPackage(appCtx, targetPkg)) {
             logInfo("Dispatched KEYCODE_MEDIA_PLAY broadcast to $targetPkg")
+            dispatchExecutor.execute {
+                if (!sleepInterruptibly(1500L, mySeq)) return@execute
+                if (findActiveMediaController(appCtx, targetPkg) != null) return@execute
+                logInfo("MEDIA_PLAY broadcast did not bring up active session for $targetPkg; falling back to launch")
+                if (!coldLaunchTargetApp(appCtx, targetPkg)) return@execute
+                waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
+            }
             return true
         }
 
         // 3. Fallback: launch app and nudge play() once MediaSession appears
-        val launchIntent = runCatching { appCtx.packageManager.getLaunchIntentForPackage(targetPkg) }.getOrNull()
-            ?: return false
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val started = runCatching {
-            appCtx.startActivity(launchIntent)
-            true
-        }.onFailure { t ->
-            logError("Failed to launch $targetPkg for resume: ${t.message}", t)
-        }.getOrDefault(false)
-        if (!started) return false
-
+        if (!coldLaunchTargetApp(appCtx, targetPkg)) {
+            return false
+        }
         dispatchExecutor.execute {
-            val deadline = SystemClock.elapsedRealtime() + 4000L
-            while (SystemClock.elapsedRealtime() < deadline) {
-                val controller = findActiveMediaController(appCtx, targetPkg)
-                if (controller != null) {
-                    runCatching { Thread.sleep(400L) }
-                    runCatching { controller.transportControls.play() }
-                    return@execute
-                }
-                runCatching { Thread.sleep(250L) }
-            }
+            waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
         }
         return true
     }
 
-    private fun waitAndSendPlayFromSearch(
+    private fun waitAndPlayActiveSession(appCtx: Context, targetPkg: String, mySeq: Long) {
+        val deadline = SystemClock.elapsedRealtime() + 4000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (dispatchSeq.get() != mySeq) return
+            val controller = findActiveMediaController(appCtx, targetPkg)
+            if (controller != null) {
+                if (!sleepInterruptibly(400L, mySeq)) return
+                runCatching { controller.transportControls.play() }
+                return
+            }
+            if (!sleepInterruptibly(250L, mySeq)) return
+        }
+    }
+
+    private fun verifyHotSessionOrFallback(
         appCtx: Context,
         targetPkg: String,
         searchQuery: String,
-        extras: Bundle
+        extras: Bundle,
+        beforeSig: String,
+        mySeq: Long
     ) {
-        val deadline = SystemClock.elapsedRealtime() + 6000L
+        if (!sleepInterruptibly(1600L, mySeq)) return
+        val refreshed = findActiveMediaController(appCtx, targetPkg)
+        if (isPlaybackProgressing(beforeSig, refreshed)) {
+            return
+        }
+        logInfo("Hot playFromSearch showed no state change for $targetPkg; falling back to foreground dispatch")
+        if (tryStartSearchActivity(appCtx, targetPkg, extras, searchQuery)) {
+            return
+        }
+        if (coldLaunchTargetApp(appCtx, targetPkg)) {
+            waitAndDeliverPlayFromSearch(appCtx, targetPkg, searchQuery, extras, mySeq)
+        }
+    }
+
+    private fun waitAndDeliverPlayFromSearch(
+        appCtx: Context,
+        targetPkg: String,
+        searchQuery: String,
+        extras: Bundle,
+        mySeq: Long
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + 9000L
         while (SystemClock.elapsedRealtime() < deadline) {
+            if (dispatchSeq.get() != mySeq) return
             val controller = findActiveMediaController(appCtx, targetPkg)
             if (controller != null) {
-                // Allow Flutter/MethodChannel handlers a brief settle window after session registration
-                runCatching { Thread.sleep(600L) }
-                val ok = runCatching {
+                // Allow Flutter/MethodChannel handlers to finish registering after MediaSession appears
+                if (!sleepInterruptibly(800L, mySeq)) return
+                repeat(3) { attempt ->
+                    if (dispatchSeq.get() != mySeq) return
                     val refreshed = findActiveMediaController(appCtx, targetPkg) ?: controller
-                    refreshed.transportControls.playFromSearch(searchQuery, extras)
-                    logInfo("Delivered deferred playFromSearch to $targetPkg: q=$searchQuery")
-                    true
-                }.onFailure { t ->
-                    logError("Deferred playFromSearch failed ($targetPkg): ${t.message}", t)
-                }.getOrDefault(false)
-                if (ok) return
+                    val beforeSig = capturePlaybackSignature(refreshed)
+                    val sent = runCatching {
+                        refreshed.transportControls.playFromSearch(searchQuery, extras)
+                        logInfo("Delivered playFromSearch (attempt=${attempt + 1}) to $targetPkg: q=$searchQuery")
+                        true
+                    }.onFailure { t ->
+                        logError("playFromSearch attempt ${attempt + 1} failed ($targetPkg): ${t.message}", t)
+                    }.getOrDefault(false)
+                    if (sent) {
+                        if (!sleepInterruptibly(1400L, mySeq)) return
+                        val after = findActiveMediaController(appCtx, targetPkg) ?: refreshed
+                        if (isPlaybackProgressing(beforeSig, after)) {
+                            return
+                        }
+                    } else {
+                        if (!sleepInterruptibly(600L, mySeq)) return
+                    }
+                }
+                logInfo("playFromSearch retries exhausted without confirmed playback change for $targetPkg")
+                return
             }
-            runCatching { Thread.sleep(250L) }
+            if (!sleepInterruptibly(250L, mySeq)) return
         }
-        // Final fallback for simple local players without MediaSession search support
-        sendMediaPlayKeyToPackage(appCtx, targetPkg)
-        logInfo("MediaSession wait timed out for $targetPkg; sent fallback MEDIA_PLAY key")
+        // Do NOT send KEYCODE_MEDIA_PLAY on timeout: that would play an unrelated previous track
+        logInfo("MediaSession wait timed out for $targetPkg; aborted without playing stale track")
+    }
+
+    private fun tryStartSearchActivity(
+        appCtx: Context,
+        targetPkg: String,
+        extras: Bundle,
+        searchQuery: String
+    ): Boolean {
+        val pm = appCtx.packageManager
+        val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(targetPkg)
+            putExtras(extras)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val canResolve = runCatching { pm.resolveActivity(searchIntent, 0) != null }.getOrDefault(false)
+        if (!canResolve) return false
+        val started = startActivitySafely(appCtx, searchIntent)
+        if (started) {
+            logInfo("Launched MEDIA_PLAY_FROM_SEARCH activity for $targetPkg: q=$searchQuery")
+        }
+        return started
+    }
+
+    private fun coldLaunchTargetApp(appCtx: Context, targetPkg: String): Boolean {
+        val launchIntent = runCatching { appCtx.packageManager.getLaunchIntentForPackage(targetPkg) }.getOrNull()
+        if (launchIntent == null) {
+            logError("No launch intent found for $targetPkg", null)
+            return false
+        }
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return startActivitySafely(appCtx, launchIntent)
+    }
+
+    private fun startActivitySafely(appCtx: Context, intent: Intent): Boolean {
+        val cl = hostClassLoader
+        if (cl != null) {
+            val wrappedOk = runCatching {
+                val wrapperCls = cl.loadClass("com.xiaomi.voiceassistant.instruction.utils.IntentUtilsWrapper")
+                val method = wrapperCls.getDeclaredMethod(
+                    "startActivitySafely",
+                    Intent::class.java,
+                    Boolean::class.javaPrimitiveType
+                ).apply { isAccessible = true }
+                method.invoke(null, intent, false)
+                true
+            }.getOrDefault(false)
+            if (wrappedOk) return true
+        }
+        return runCatching {
+            appCtx.startActivity(intent)
+            true
+        }.onFailure { t ->
+            logError("Failed to start activity safely (${intent.`package`}): ${t.message}", t)
+        }.getOrDefault(false)
+    }
+
+    private fun sleepInterruptibly(delayMs: Long, mySeq: Long): Boolean {
+        var remaining = delayMs
+        while (remaining > 0L) {
+            if (dispatchSeq.get() != mySeq) return false
+            val step = remaining.coerceAtMost(150L)
+            runCatching { Thread.sleep(step) }
+            remaining -= step
+        }
+        return dispatchSeq.get() == mySeq
+    }
+
+    private fun capturePlaybackSignature(controller: MediaController?): String {
+        if (controller == null) return "none"
+        val state = controller.playbackState
+        val metadata = controller.metadata
+        val sCode = state?.state ?: -1
+        val updateTs = state?.lastPositionUpdateTime ?: 0L
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        return "$sCode|$updateTs|$title|$artist"
+    }
+
+    private fun isPlaybackProgressing(beforeSig: String, controller: MediaController?): Boolean {
+        if (controller == null) return false
+        val stateCode = controller.playbackState?.state ?: -1
+        if (stateCode == PlaybackState.STATE_PLAYING || stateCode == PlaybackState.STATE_BUFFERING) {
+            if (beforeSig == "none" || !beforeSig.startsWith("$stateCode|")) {
+                return true
+            }
+        }
+        return capturePlaybackSignature(controller) != beforeSig
     }
 
     private fun findActiveMediaController(context: Context, targetPkg: String): MediaController? {

@@ -168,6 +168,37 @@ object XiaoAiMusicSourceScanner {
         )
     }
 
+    fun isSinglePackageAutoDetectedMusicApp(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank() || packageName == XiaoAiMusicSourcePolicy.SMART_PACKAGE) return false
+        if (packageName in XiaoAiMusicSourcePolicy.OFFICIAL_MUSIC_PACKAGES) return false
+        if (packageName in XiaoAiMusicSourcePolicy.EXCLUDED_SYSTEM_PACKAGES) return false
+        val pm = context.packageManager
+        val ai = runCatching { pm.getPackageInfo(packageName, 0) }.getOrNull()?.applicationInfo ?: return false
+        val hasMedia3 = runCatching {
+            pm.queryIntentServices(Intent(ACTION_MEDIA3_SESSION_SERVICE).setPackage(packageName), 0).isNotEmpty()
+        }.getOrDefault(false)
+        if (hasMedia3) return true
+        val hasMediaBrowser = runCatching {
+            pm.queryIntentServices(Intent(ACTION_MEDIA_BROWSER_SERVICE).setPackage(packageName), 0).isNotEmpty()
+        }.getOrDefault(false)
+        if (hasMediaBrowser) return true
+        val hasAppMusic = runCatching {
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).setPackage(packageName),
+                0
+            ).isNotEmpty()
+        }.getOrDefault(false)
+        if (hasAppMusic) return true
+        val hasPlayFromSearch = runCatching {
+            pm.queryIntentActivities(
+                Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(packageName),
+                0
+            ).isNotEmpty()
+        }.getOrDefault(false)
+        if (hasPlayFromSearch) return true
+        return !isPureSystemApp(ai.flags) && ai.category == ApplicationInfo.CATEGORY_AUDIO
+    }
+
     private fun queryLaunchableApps(pm: PackageManager): LinkedHashMap<String, RawAppInfo> {
         val map = LinkedHashMap<String, RawAppInfo>()
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

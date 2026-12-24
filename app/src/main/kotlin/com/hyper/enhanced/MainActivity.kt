@@ -23,6 +23,7 @@ import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperEnhancedRoot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
+            var hostSyncJob by remember { mutableStateOf<Job?>(null) }
 
             fun showFeedback(message: String, isError: Boolean = false) {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
@@ -128,8 +130,11 @@ class MainActivity : ComponentActivity() {
                     prefs = updated
                     repo.savePreferences(updated)
                     if (hookChanged) {
-                        HyperEnhancedApp.appScope.launch {
-                            val synced = repo.syncHookConfigToHosts(updated)
+                        hostSyncJob?.cancel()
+                        hostSyncJob = HyperEnhancedApp.appScope.launch {
+                            delay(250L)
+                            val latest = repo.loadPreferences()
+                            val synced = repo.syncHookConfigToHosts(latest)
                             withContext(Dispatchers.Main) {
                                 if (synced) {
                                     showFeedback("设置已保存并同步到宿主，重启对应应用生效")

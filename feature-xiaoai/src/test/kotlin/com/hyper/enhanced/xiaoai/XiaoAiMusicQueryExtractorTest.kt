@@ -45,6 +45,18 @@ class XiaoAiMusicQueryExtractorTest {
             "",
             XiaoAiMusicQueryExtractor.buildSearchQuery(MusicPlayRequest())
         )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.buildSearchQuery(MusicPlayRequest(rawQuery = "放首歌"))
+        )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.buildSearchQuery(MusicPlayRequest(rawQuery = "  随便放点音乐  "))
+        )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.buildSearchQuery(MusicPlayRequest(rawQuery = "Play Music"))
+        )
     }
 
     @Test
@@ -111,5 +123,50 @@ class XiaoAiMusicQueryExtractorTest {
         assertTrue(
             XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(md3, md3, true)
         )
+    }
+
+    @Test
+    fun isExplicitOtherCpSpecified_ignoresNeutralAndDefaultCustomApp() {
+        val md3 = "com.md3music.md3music"
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified(null, md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("", md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("smart", md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("intelligent_select", md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("default", md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("MD3music", md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified(md3, md3, "MD3music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("unknown_cp", md3, "MD3music"))
+
+        assertTrue(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("qq", md3, "MD3music"))
+        assertTrue(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("xiaowei", md3, "MD3music"))
+        assertTrue(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("com.tencent.qqmusic", md3, "MD3music"))
+        assertTrue(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("com.spotify.music", md3, "MD3music"))
+    }
+
+    @Test
+    fun ensurePlayInstructionInSearchResponse_injectsWhenMissingAndPreservesExisting() {
+        val md3 = "com.md3music.md3music"
+        val fallback = MusicPlayRequest(song = "晴天", artist = "周杰伦", album = "叶惠美")
+
+        val existing = """{"mediaType":"music","playInstruction":{"version":"1.0","mediaType":"music","packageName":"com.tencent.qqmusic","items":[]}}"""
+        assertEquals(
+            existing,
+            XiaoAiMusicQueryExtractor.ensurePlayInstructionInSearchResponse(existing, md3, fallback)
+        )
+
+        val emptySearch = """{"mediaType":"music","searchResult":{"data":{"musics":[]}}}"""
+        val patched = XiaoAiMusicQueryExtractor.ensurePlayInstructionInSearchResponse(emptySearch, md3, fallback)
+        assertNotNull(patched)
+        assertTrue(patched!!.contains("\"searchResult\""))
+        assertTrue(patched.contains("\"playInstruction\""))
+
+        val instructionStart = patched.indexOf("\"playInstruction\":") + "\"playInstruction\":".length
+        val instructionJson = patched.substring(instructionStart, patched.lastIndexOf('}'))
+        val reparsed = XiaoAiMusicQueryExtractor.parseMusicPlayInstructionJson(instructionJson)
+        assertNotNull(reparsed)
+        assertEquals(md3, reparsed!!.requestedPackage)
+        assertEquals("晴天", reparsed.song)
+        assertEquals("周杰伦", reparsed.artist)
+        assertEquals("叶惠美", reparsed.album)
     }
 }

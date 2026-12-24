@@ -384,30 +384,28 @@ fun HyperEnhancedRoot(
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val saveableStateHolder = rememberSaveableStateHolder()
-    val homeListState = rememberLazyListState()
-    val settingsListState = rememberLazyListState()
-    val detailListStates = remember { mutableMapOf<String, LazyListState>() }
-    var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showThemeSettings by rememberSaveable { mutableStateOf(false) }
-    var showXiaoAiMusicSources by rememberSaveable { mutableStateOf(false) }
+    var subRouteStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var prevRoute by remember { mutableStateOf<String?>(null) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val activeSubRoute = when {
-        showThemeSettings -> "__theme_settings__"
-        showXiaoAiMusicSources -> "__xiaoai_music_sources__"
-        activeHostPackage != null -> activeHostPackage
-        else -> null
-    }
+    val activeSubRoute = subRouteStack.lastOrNull()
     val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
 
-    // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
-    BackHandler(enabled = showXiaoAiMusicSources) {
-        showXiaoAiMusicSources = false
+    LaunchedEffect(activeSubRoute, subRouteStack) {
+        val popped = prevRoute
+        prevRoute = activeSubRoute
+        if (popped != null && popped != activeSubRoute && popped !in subRouteStack) {
+            kotlinx.coroutines.delay(320L)
+            if (popped !in subRouteStack) {
+                saveableStateHolder.removeState(popped)
+            }
+        }
     }
-    BackHandler(enabled = !showXiaoAiMusicSources && (showThemeSettings || activeHostPackage != null)) {
-        showThemeSettings = false
-        activeHostPackage = null
+
+    // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
+    BackHandler(enabled = subRouteStack.isNotEmpty()) {
+        subRouteStack = subRouteStack.dropLast(1)
     }
     BackHandler(enabled = activeSubRoute == null && isOnHomeTab && searchQuery.isNotEmpty()) {
         searchQuery = ""
@@ -509,30 +507,23 @@ fun HyperEnhancedRoot(
                     route == "__theme_settings__" -> {
                         ThemeSettingsScreen(
                             prefs = prefs,
-                            onBack = { showThemeSettings = false },
+                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
                             onUpdatePrefs = onUpdatePrefs
                         )
                     }
                     route == "__xiaoai_music_sources__" -> {
                         XiaoAiMusicSourcesScreen(
                             prefs = prefs,
-                            onBack = { showXiaoAiMusicSources = false },
+                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
                             onUpdatePrefs = onUpdatePrefs
                         )
                     }
                     route != null -> {
-                        val detailListState = remember(route) {
-                            detailListStates.getOrPut(route) { LazyListState() }
-                        }
                         HostAppDetailScreen(
                             packageName = route,
                             env = env,
                             prefs = prefs,
-                            listState = detailListState,
-                            onBack = {
-                                showXiaoAiMusicSources = false
-                                activeHostPackage = null
-                            },
+                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
                             onRefreshEnv = {
                                 haptics.tap()
                                 onRefreshEnv()
@@ -540,7 +531,9 @@ fun HyperEnhancedRoot(
                             onUpdatePrefs = onUpdatePrefs,
                             onOpenXiaoAiMusicSources = {
                                 haptics.tap()
-                                showXiaoAiMusicSources = true
+                                if ("__xiaoai_music_sources__" !in subRouteStack) {
+                                    subRouteStack = subRouteStack + "__xiaoai_music_sources__"
+                                }
                             },
                             onConfirmRestartApp = { pkg, name ->
                                 haptics.confirm()
@@ -585,7 +578,6 @@ fun HyperEnhancedRoot(
                                             searchQuery = searchQuery,
                                             onSearchQueryChange = { searchQuery = it },
                                             bottomNavPadding = bottomNavPadding,
-                                            listState = homeListState,
                                             onRefreshEnv = {
                                                 haptics.tap()
                                                 onRefreshEnv()
@@ -595,8 +587,7 @@ fun HyperEnhancedRoot(
                                                 onUpdatePrefs(prefs.copy(globalEnabled = enabled))
                                             },
                                             onOpenHostApp = { pkg ->
-                                                showThemeSettings = false
-                                                activeHostPackage = pkg
+                                                subRouteStack = listOf(pkg)
                                             },
                                             onRestartRegularScopes = {
                                                 haptics.confirm()
@@ -615,11 +606,9 @@ fun HyperEnhancedRoot(
                                             prefs = prefs,
                                             env = env,
                                             bottomNavPadding = bottomNavPadding,
-                                            listState = settingsListState,
                                             onOpenThemeSettings = {
                                                 haptics.tap()
-                                                activeHostPackage = null
-                                                showThemeSettings = true
+                                                subRouteStack = listOf("__theme_settings__")
                                             },
                                             onGrantPermissionsRoot = {
                                                 haptics.confirm()
@@ -1640,8 +1629,17 @@ private fun HostAppDetailScreen(
                     }
                     item { SmallTitle(text = "音乐播放源增强") }
                     item {
-                        val includeCount = prefs.xiaoAiMusicIncludePackages.size
-                        val excludeCount = prefs.xiaoAiMusicExcludePackages.size
+                        val pm = LocalContext.current.packageManager
+                        val includeCount = remember(prefs.xiaoAiMusicIncludePackages) {
+                            prefs.xiaoAiMusicIncludePackages.count { pkg ->
+                                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                            }
+                        }
+                        val excludeCount = remember(prefs.xiaoAiMusicExcludePackages) {
+                            prefs.xiaoAiMusicExcludePackages.count { pkg ->
+                                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                            }
+                        }
                         val manageSummary = if (includeCount == 0 && excludeCount == 0) {
                             "已自动识别本机音乐应用，可手动补充或排除"
                         } else {
@@ -1945,13 +1943,18 @@ private fun SettingsTab(
     }
 }
 
+private val appIconMemoryCache = android.util.LruCache<String, ImageBitmap>(128)
+
 @Composable
 internal fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
     val context = LocalContext.current
     val density = LocalDensity.current
     val targetPx = with(density) { 42.dp.roundToPx().coerceIn(96, 256) }
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = packageName, key2 = targetPx) {
-        value = withContext(Dispatchers.IO) {
+    val cacheKey = "$packageName@$targetPx"
+    val cached = remember(cacheKey) { appIconMemoryCache.get(cacheKey) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = cacheKey) {
+        if (value != null) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val drawable = context.packageManager.getApplicationIcon(packageName)
                 val bitmap = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
@@ -1960,6 +1963,10 @@ internal fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
                 drawable.draw(canvas)
                 bitmap.asImageBitmap()
             }.getOrNull()
+        }
+        if (loaded != null) {
+            appIconMemoryCache.put(cacheKey, loaded)
+            value = loaded
         }
     }
     return bitmap

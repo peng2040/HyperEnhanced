@@ -1,23 +1,31 @@
 package com.hyper.enhanced.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -27,11 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,8 +79,13 @@ fun XiaoAiMusicSourcesScreen(
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = searchQuery.isNotEmpty()) {
+        searchQuery = ""
+    }
 
     val appsState by produceState<List<LocalMusicAppCandidate>?>(initialValue = null, key1 = context) {
         value = withContext(Dispatchers.IO) {
@@ -78,6 +93,19 @@ fun XiaoAiMusicSourcesScreen(
                 .getOrDefault(emptyList())
         }
     }
+
+    // Silently prune redundant include entries for apps that have become auto-detected
+    LaunchedEffect(appsState) {
+        val scanned = appsState ?: return@LaunchedEffect
+        val autoSet = scanned.asSequence().filter { it.autoDetected }.map { it.packageName }.toSet()
+        val cleanedInclude = prefs.xiaoAiMusicIncludePackages - autoSet
+        if (cleanedInclude.size != prefs.xiaoAiMusicIncludePackages.size) {
+            onUpdatePrefs(prefs.copy(xiaoAiMusicIncludePackages = cleanedInclude))
+        }
+    }
+
+    val hasManualOverrides =
+        prefs.xiaoAiMusicIncludePackages.isNotEmpty() || prefs.xiaoAiMusicExcludePackages.isNotEmpty()
 
     val normalizedQuery = searchQuery.trim().lowercase()
     val filteredAutoApps = remember(appsState, normalizedQuery) {
@@ -88,14 +116,24 @@ fun XiaoAiMusicSourcesScreen(
                 it.packageName.lowercase().contains(normalizedQuery)
         }
     }
-    val filteredOtherApps = remember(appsState, normalizedQuery) {
+    val filteredOtherApps = remember(appsState, normalizedQuery, prefs.xiaoAiMusicIncludePackages) {
         val list = appsState.orEmpty().filter { !it.autoDetected }
-        if (normalizedQuery.isEmpty()) list
+        val matched = if (normalizedQuery.isEmpty()) list
         else list.filter {
             it.label.lowercase().contains(normalizedQuery) ||
                 it.packageName.lowercase().contains(normalizedQuery)
         }
+        matched.sortedWith(
+            compareByDescending<LocalMusicAppCandidate> { it.packageName in prefs.xiaoAiMusicIncludePackages }
+                .thenBy { it.label.lowercase() }
+                .thenBy { it.packageName }
+        )
     }
+
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val groupedFillColor = if (isDark) Color(0x1FFFFFFF) else Color(0xFFFFFFFF)
+    val groupedDividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
+    val groupedBorderColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0x0E000000)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -114,11 +152,18 @@ fun XiaoAiMusicSourcesScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showResetDialog = true }) {
+                        IconButton(
+                            onClick = { showResetDialog = true },
+                            enabled = hasManualOverrides
+                        ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
                                 contentDescription = "恢复默认识别名单",
-                                tint = MiuixTheme.colorScheme.onBackground,
+                                tint = if (hasManualOverrides) {
+                                    MiuixTheme.colorScheme.onBackground
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                },
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -127,18 +172,19 @@ fun XiaoAiMusicSourcesScreen(
             }
         ) { paddingValues ->
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
                     top = paddingValues.calculateTopPadding() + 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                )
             ) {
-                item {
+                item(key = "intro") {
                     HyperCeilerCard(
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(16.dp)
@@ -149,9 +195,10 @@ fun XiaoAiMusicSourcesScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item {
+                item(key = "search") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,10 +244,11 @@ fun XiaoAiMusicSourcesScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
                 if (appsState == null) {
-                    item {
+                    item(key = "loading") {
                         HyperCeilerCard(
                             modifier = Modifier.fillMaxWidth(),
                             insideMargin = PaddingValues(16.dp)
@@ -213,8 +261,10 @@ fun XiaoAiMusicSourcesScreen(
                         }
                     }
                 } else {
-                    item { SmallTitle(text = "已自动识别的音乐应用") }
-                    item {
+                    item(key = "auto_title") {
+                        SmallTitle(text = "已自动识别的音乐应用 · ${filteredAutoApps.size}")
+                    }
+                    item(key = "auto_card") {
                         HyperCeilerCard(
                             modifier = Modifier.fillMaxWidth(),
                             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
@@ -237,7 +287,7 @@ fun XiaoAiMusicSourcesScreen(
                                         MusicSourceAppRow(
                                             candidate = app,
                                             checked = checked,
-                                            onCheckedChange = { enable ->
+                                            onToggleWithHaptics = { enable ->
                                                 haptics.tick()
                                                 val nextExclude = if (enable) {
                                                     prefs.xiaoAiMusicExcludePackages - app.packageName
@@ -256,11 +306,14 @@ fun XiaoAiMusicSourcesScreen(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
 
-                    item { SmallTitle(text = "其他已安装应用") }
+                    item(key = "other_title") {
+                        SmallTitle(text = "其他已安装应用 · ${filteredOtherApps.size}")
+                    }
                     if (filteredOtherApps.isEmpty()) {
-                        item {
+                        item(key = "other_empty") {
                             HyperCeilerCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 insideMargin = PaddingValues(16.dp)
@@ -273,19 +326,50 @@ fun XiaoAiMusicSourcesScreen(
                             }
                         }
                     } else {
-                        items(
+                        val lastIdx = filteredOtherApps.lastIndex
+                        itemsIndexed(
                             items = filteredOtherApps,
-                            key = { it.packageName }
-                        ) { app ->
+                            key = { _, app -> app.packageName }
+                        ) { index, app ->
+                            val isFirst = index == 0
+                            val isLast = index == lastIdx
+                            val shape = RoundedCornerShape(
+                                topStart = if (isFirst) 16.dp else 0.dp,
+                                topEnd = if (isFirst) 16.dp else 0.dp,
+                                bottomStart = if (isLast) 16.dp else 0.dp,
+                                bottomEnd = if (isLast) 16.dp else 0.dp
+                            )
                             val checked = app.packageName in prefs.xiaoAiMusicIncludePackages
-                            HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                            val topBorderBrush = Brush.verticalGradient(
+                                colors = if (isDark) {
+                                    listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
+                                } else {
+                                    listOf(Color.White.copy(alpha = 0.90f), Color(0x0E000000))
+                                }
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(groupedFillColor, shape)
+                                    .then(
+                                        if (isFirst && isLast) {
+                                            Modifier.border(0.75.dp, topBorderBrush, shape)
+                                        } else {
+                                            Modifier.border(0.5.dp, groupedBorderColor, shape)
+                                        }
+                                    )
+                                    .padding(
+                                        start = 14.dp,
+                                        end = 14.dp,
+                                        top = if (isFirst) 6.dp else 0.dp,
+                                        bottom = if (isLast) 6.dp else 0.dp
+                                    )
                             ) {
                                 MusicSourceAppRow(
                                     candidate = app,
                                     checked = checked,
-                                    onCheckedChange = { enable ->
+                                    onToggleWithHaptics = { enable ->
                                         haptics.tick()
                                         val nextInclude = if (enable) {
                                             prefs.xiaoAiMusicIncludePackages + app.packageName
@@ -300,6 +384,15 @@ fun XiaoAiMusicSourcesScreen(
                                         )
                                     }
                                 )
+                                if (!isLast) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 56.dp, end = 4.dp)
+                                            .height(0.5.dp)
+                                            .background(groupedDividerColor)
+                                    )
+                                }
                             }
                         }
                     }
@@ -346,7 +439,7 @@ fun XiaoAiMusicSourcesScreen(
 private fun MusicSourceAppRow(
     candidate: LocalMusicAppCandidate,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onToggleWithHaptics: (Boolean) -> Unit
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
@@ -354,8 +447,12 @@ private fun MusicSourceAppRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onCheckedChange(!checked) }
+            .clip(RoundedCornerShape(12.dp))
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onToggleWithHaptics
+            )
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -405,7 +502,7 @@ private fun MusicSourceAppRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }

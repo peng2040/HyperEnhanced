@@ -19,6 +19,9 @@ import org.luckypray.dexkit.query.matchers.MethodsMatcher
 import java.io.File
 import java.lang.reflect.Method
 import java.util.ArrayList
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 internal data class HookInstallSummary(
     val attempted: Int,
@@ -48,7 +51,16 @@ internal class XiaoAiMusicSourceHookCoordinator(
         val musicUtilClass: Class<*>? = null
     )
 
+    private data class SupportCacheEntry(
+        val supported: Boolean,
+        val configSignature: Int,
+        val timestampMs: Long
+    )
+
     private val protectingDefaultReset = ThreadLocal.withInitial { false }
+    private val interceptedAutoPlayOps =
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
+    private val supportAppCache = ConcurrentHashMap<String, SupportCacheEntry>()
     private val router = XiaoAiUniversalMusicRouter(logInfo = logInfo, logError = logError)
 
     @Volatile
@@ -68,6 +80,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
         }
 
         val classLoader = param.classLoader
+        router.attachHostClassLoader(classLoader)
         var attempted = 0
         var succeeded = 0
         val errors = ArrayList<String>()
@@ -157,7 +170,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         return@intercept chain.proceed()
                     }
                     val defaultPkg = runCatching { getDefaultPkg.invoke(null) as? String }.getOrNull()
-                    if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg)) {
+                    if (!isCustomPackageAllowed(liveCfg, defaultPkg)) {
                         return@intercept chain.proceed()
                     }
                     val ctx = resolveApplicationContext() ?: return@intercept chain.proceed()
@@ -173,7 +186,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         return@intercept chain.proceed()
                     }
                     val defaultPkg = runCatching { getDefaultPkg.invoke(null) as? String }.getOrNull()
-                    val shouldProtect = if (XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg)) {
+                    val shouldProtect = if (isCustomPackageAllowed(liveCfg, defaultPkg)) {
                         val ctx = resolveApplicationContext()
                         ctx != null && isPackageInstalled(ctx, defaultPkg!!)
                     } else {
@@ -187,7 +200,11 @@ internal class XiaoAiMusicSourceHookCoordinator(
                     try {
                         chain.proceed()
                     } finally {
-                        protectingDefaultReset.set(prev)
+                        if (prev) {
+                            protectingDefaultReset.set(true)
+                        } else {
+                            protectingDefaultReset.remove()
+                        }
                     }
                 }
 
@@ -208,7 +225,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
             }.isSuccess
             if (helperOk) succeeded++
 
-            // Optional helper hook: record last search intent for LLM tool routing
+            // Optional helper hooks: record LLM search intent + inject fallback playInstruction when missing
             resolved.searchCompanionClass?.let { searchCls ->
                 runCatching {
                     val buildReq = findBuildRequestJsonMethod(searchCls) ?: return@runCatching
@@ -221,6 +238,14 @@ internal class XiaoAiMusicSourceHookCoordinator(
                             val keyword = chain.getArg(4) as? String
                             val tag = chain.getArg(5) as? String
                             val specifiedCp = chain.getArg(6) as? String
+                            val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
+                            val defaultLabel = if (XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg)) {
+                                resolveApplicationContext()?.let { ctx ->
+                                    XiaoAiMusicSourceScanner.loadSingleCustomApp(ctx, defaultPkg!!)?.label
+                                }
+                            } else {
+                                null
+                            }
                             val req = MusicPlayRequest(
                                 song = song.orEmpty(),
                                 artist = artist.orEmpty(),
@@ -229,7 +254,11 @@ internal class XiaoAiMusicSourceHookCoordinator(
                             )
                             lastSearchContext = CachedSearchContext(
                                 request = req,
-                                explicitCpSpecified = !specifiedCp.isNullOrBlank(),
+                                explicitCpSpecified = XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified(
+                                    specifiedCp = specifiedCp,
+                                    defaultCustomPkg = defaultPkg,
+                                    defaultCustomLabel = defaultLabel
+                                ),
                                 timestampMs = System.currentTimeMillis()
                             )
                         }
@@ -238,6 +267,39 @@ internal class XiaoAiMusicSourceHookCoordinator(
                     logInfo("Hooked ${searchCls.name}.buildRequestJson")
                 }.onFailure { t ->
                     logError("Optional search context hook failed: ${t.message}", t)
+                }
+
+                runCatching {
+                    val outerSearchCls = searchCls.enclosingClass ?: return@runCatching
+                    val searchMethod = outerSearchCls.getDeclaredMethod("search", String::class.java)
+                        .apply { isAccessible = true }
+                    module.hook(searchMethod).intercept { chain ->
+                        val original = chain.proceed() as? String
+                        val liveCfg = loadConfig()
+                        if (!isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
+                            return@intercept original
+                        }
+                        val recent = getFreshSearchContext() ?: return@intercept original
+                        if (recent.explicitCpSpecified || !recent.request.hasSearchIntent()) {
+                            return@intercept original
+                        }
+                        val ctx = resolveApplicationContext() ?: return@intercept original
+                        val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
+                            ?: return@intercept original
+                        if (!isCustomPackageAllowed(liveCfg, defaultPkg) ||
+                            !isPackageInstalled(ctx, defaultPkg!!)
+                        ) {
+                            return@intercept original
+                        }
+                        XiaoAiMusicQueryExtractor.ensurePlayInstructionInSearchResponse(
+                            responseJson = original,
+                            defaultCustomPkg = defaultPkg,
+                            fallbackRequest = recent.request
+                        )
+                    }
+                    logInfo("Hooked ${outerSearchCls.name}.search")
+                }.onFailure { t ->
+                    logError("Optional search response fallback hook failed: ${t.message}", t)
                 }
             }
 
@@ -262,7 +324,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
                     val ctx = resolveApplicationContext() ?: return@intercept chain.proceed()
                     val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
                         ?: return@intercept chain.proceed()
-                    if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg) ||
+                    if (!isCustomPackageAllowed(liveCfg, defaultPkg) ||
                         !isPackageInstalled(ctx, defaultPkg)
                     ) {
                         return@intercept chain.proceed()
@@ -300,7 +362,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
             }.isSuccess
             if (mediaToolOk) succeeded++
 
-            // 4. Hook Channel B: Classic AutoPlayOperation.onProcessOp
+            // 4. Hook Channel B: Classic AutoPlayOperation (onCreateOp skips official bind + onProcessOp routes)
             attempted++
             val autoPlayOk = runCatching {
                 val opClass = resolved.autoPlayOpClass
@@ -308,38 +370,79 @@ internal class XiaoAiMusicSourceHookCoordinator(
                 val onProcessMethod = findOnProcessOpMethod(opClass)
                     ?: throw IllegalStateException("未定位到 AutoPlayOperation.onProcessOp")
 
+                findOnCreateOpMethod(opClass)?.let { onCreateMethod ->
+                    module.hook(onCreateMethod).intercept { chain ->
+                        val liveCfg = loadConfig()
+                        if (!isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
+                            return@intercept chain.proceed()
+                        }
+                        val ctx = resolveApplicationContext() ?: return@intercept chain.proceed()
+                        val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
+                            ?: return@intercept chain.proceed()
+                        if (!isCustomPackageAllowed(liveCfg, defaultPkg) ||
+                            !isPackageInstalled(ctx, defaultPkg)
+                        ) {
+                            return@intercept chain.proceed()
+                        }
+                        val opObj = chain.thisObject ?: return@intercept chain.proceed()
+                        val requestedPkg = extractRequestedPackageFromAutoPlayOp(opObj)
+                        val reqInstalled = requestedPkg.isNotBlank() && isPackageInstalled(ctx, requestedPkg)
+                        val explicitOtherOfficial =
+                            requestedPkg in XiaoAiMusicSourcePolicy.OFFICIAL_MUSIC_PACKAGES &&
+                                requestedPkg != "com.miui.player"
+                        if (XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                                requestedPkg = requestedPkg,
+                                defaultCustomPkg = defaultPkg,
+                                isRequestedPkgInstalled = reqInstalled,
+                                explicitCpSpecified = explicitOtherOfficial
+                            )
+                        ) {
+                            interceptedAutoPlayOps.add(opObj)
+                            return@intercept null
+                        }
+                        chain.proceed()
+                    }
+                    logInfo("Hooked ${opClass.name}.onCreateOp (AutoPlay)")
+                }
+
                 module.hook(onProcessMethod).intercept { chain ->
                     val liveCfg = loadConfig()
+                    val opObj = chain.thisObject ?: return@intercept chain.proceed()
+                    val preIntercepted = interceptedAutoPlayOps.remove(opObj)
                     if (!isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
                         return@intercept chain.proceed()
                     }
                     val ctx = resolveApplicationContext() ?: return@intercept chain.proceed()
                     val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
                         ?: return@intercept chain.proceed()
-                    if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg) ||
+                    if (!isCustomPackageAllowed(liveCfg, defaultPkg) ||
                         !isPackageInstalled(ctx, defaultPkg)
                     ) {
                         return@intercept chain.proceed()
                     }
-                    val opObj = chain.thisObject ?: return@intercept chain.proceed()
                     val requestedPkg = extractRequestedPackageFromAutoPlayOp(opObj)
-                    val recentSearch = getFreshSearchContext()
-                    val reqInstalled = requestedPkg.isNotBlank() && isPackageInstalled(ctx, requestedPkg)
-                    if (!XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
-                            requestedPkg = requestedPkg,
-                            defaultCustomPkg = defaultPkg,
-                            isRequestedPkgInstalled = reqInstalled,
-                            explicitCpSpecified = recentSearch?.explicitCpSpecified == true
-                        )
-                    ) {
-                        return@intercept chain.proceed()
+                    if (!preIntercepted) {
+                        val reqInstalled = requestedPkg.isNotBlank() && isPackageInstalled(ctx, requestedPkg)
+                        val explicitOtherOfficial =
+                            requestedPkg in XiaoAiMusicSourcePolicy.OFFICIAL_MUSIC_PACKAGES &&
+                                requestedPkg != "com.miui.player"
+                        if (!XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                                requestedPkg = requestedPkg,
+                                defaultCustomPkg = defaultPkg,
+                                isRequestedPkgInstalled = reqInstalled,
+                                explicitCpSpecified = explicitOtherOfficial
+                            )
+                        ) {
+                            return@intercept chain.proceed()
+                        }
                     }
+                    // Classic NLU path must never merge LLM lastSearchContext to prevent cross-channel bleed
                     val opRequest = extractMusicRequestFromAutoPlayOp(opObj, requestedPkg)
-                    val merged = mergeWithSearchContext(opRequest, recentSearch?.request)
                     val dispatched = runCatching {
-                        router.playQuery(ctx, defaultPkg, merged)
+                        router.playQuery(ctx, defaultPkg, opRequest)
                     }.getOrDefault(false)
                     if (dispatched) {
+                        notifyPlayingInFullDuplex(classLoader)
                         notifyOperationSuccess(opObj)
                         return@intercept true
                     }
@@ -376,12 +479,12 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
                         msm != null && !msm.getActiveSessions(null).isNullOrEmpty()
                     }.getOrDefault(false)
-                    if (hasActiveSession) {
+                    if (hasActiveSession || isBuiltinAudioPlayerInited(classLoader)) {
                         return@intercept chain.proceed()
                     }
                     val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
                         ?: return@intercept chain.proceed()
-                    if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultPkg) ||
+                    if (!isCustomPackageAllowed(liveCfg, defaultPkg) ||
                         !isPackageInstalled(ctx, defaultPkg)
                     ) {
                         return@intercept chain.proceed()
@@ -390,6 +493,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         router.resumeOrStart(ctx, defaultPkg)
                     }.getOrDefault(false)
                     if (dispatched) {
+                        notifyPlayingInFullDuplex(classLoader)
                         notifyOperationSuccess(opObj)
                         return@intercept true
                     }
@@ -422,17 +526,24 @@ internal class XiaoAiMusicSourceHookCoordinator(
                     if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(pkg)) return@intercept false
                     val ctx = resolveApplicationContext() ?: return@intercept false
                     if (!isPackageInstalled(ctx, pkg)) return@intercept false
-                    val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
-                    if (pkg == defaultPkg) return@intercept true
                     val includePkgs = readPackageSet(liveCfg, KEY_INCLUDE_PACKAGES)
                     val excludePkgs = readPackageSet(liveCfg, KEY_EXCLUDE_PACKAGES)
                     if (pkg in excludePkgs) return@intercept false
+                    val defaultPkg = readCurrentDefaultMusicPackage(getDefaultPkgMethod)
+                    if (pkg == defaultPkg) return@intercept true
                     if (pkg in includePkgs) return@intercept true
-                    XiaoAiMusicSourceScanner.scanEffectiveCustomMusicApps(
-                        context = ctx,
-                        includePackages = includePkgs,
-                        excludePackages = excludePkgs
-                    ).any { it.packageName == pkg }
+                    val cfgSig = 31 * includePkgs.hashCode() + excludePkgs.hashCode()
+                    val now = System.currentTimeMillis()
+                    val cached = supportAppCache[pkg]
+                    if (cached != null &&
+                        cached.configSignature == cfgSig &&
+                        now - cached.timestampMs <= SUPPORT_CACHE_TTL_MS
+                    ) {
+                        return@intercept cached.supported
+                    }
+                    val detected = XiaoAiMusicSourceScanner.isSinglePackageAutoDetectedMusicApp(ctx, pkg)
+                    supportAppCache[pkg] = SupportCacheEntry(detected, cfgSig, now)
+                    detected
                 }
                 logInfo("Hooked ${utilClass.name}.isSupportMusicApp")
             }.onFailure { t ->
@@ -495,6 +606,28 @@ internal class XiaoAiMusicSourceHookCoordinator(
     }
 
     private fun extractMusicRequestFromAutoPlayOp(opObj: Any, requestedPkg: String): MusicPlayRequest {
+        // 1. Prefer reading directly from Instruction<AudioPlayer.PlayApp>.payload.audioItems (available even when onCreateOp skipped)
+        val fromPayload = readOperationInstruction(opObj)?.let { instruction ->
+            runCatching {
+                val payload = instruction.javaClass.getMethod("getPayload").invoke(instruction) ?: return@runCatching null
+                val audioItems = payload.javaClass.getMethod("getAudioItems").invoke(payload) as? List<*>
+                val first = audioItems?.firstOrNull() ?: return@runCatching null
+                val song = invokeStringGetterUnwrappingOptional(first, "getAudioName")
+                val artist = invokeStringGetterUnwrappingOptional(first, "getArtistName")
+                val album = invokeStringGetterUnwrappingOptional(first, "getAlbumName")
+                MusicPlayRequest(
+                    song = song,
+                    artist = artist,
+                    album = album,
+                    requestedPackage = requestedPkg
+                )
+            }.getOrNull()
+        }
+        if (fromPayload != null && fromPayload.hasSearchIntent()) {
+            return fromPayload
+        }
+
+        // 2. Fallback: read converted MusicItem list field
         val musicItem = runCatching {
             for (field in opObj.javaClass.declaredFields) {
                 if (!List::class.java.isAssignableFrom(field.type)) continue
@@ -521,13 +654,64 @@ internal class XiaoAiMusicSourceHookCoordinator(
         )
     }
 
+    private fun invokeStringGetterUnwrappingOptional(target: Any, name: String): String {
+        return runCatching {
+            val raw = findMethodInHierarchy(target.javaClass, name)?.invoke(target) ?: return ""
+            when (raw) {
+                is String -> raw.trim()
+                else -> {
+                    val isPresent = runCatching {
+                        raw.javaClass.getMethod("isPresent").invoke(raw) as? Boolean
+                    }.getOrNull()
+                    if (isPresent == true) {
+                        (raw.javaClass.getMethod("get").invoke(raw) as? String)?.trim().orEmpty()
+                    } else if (isPresent == false) {
+                        ""
+                    } else {
+                        ""
+                    }
+                }
+            }
+        }.getOrDefault("")
+    }
+
+    private fun notifyPlayingInFullDuplex(classLoader: ClassLoader) {
+        runCatching {
+            val y7Class = classLoader.loadClass("com.xiaomi.voiceassistant.y7")
+            val bridge = y7Class.getDeclaredMethod("getUiManagerBridge").apply { isAccessible = true }.invoke(null)
+                ?: return
+            findMethodInHierarchy(bridge.javaClass, "playingInFullDuplex", Boolean::class.javaPrimitiveType!!)
+                ?.invoke(bridge, true)
+        }
+    }
+
     private fun invokeStringGetter(target: Any, name: String): String {
         return runCatching {
             (findMethodInHierarchy(target.javaClass, name)?.invoke(target) as? String)?.trim().orEmpty()
         }.getOrDefault("")
     }
 
+    private fun isCustomPackageAllowed(config: JSONObject, pkg: String?): Boolean {
+        if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(pkg)) return false
+        return pkg !in readPackageSet(config, KEY_EXCLUDE_PACKAGES)
+    }
+
+    private fun isBuiltinAudioPlayerInited(classLoader: ClassLoader): Boolean {
+        return runCatching {
+            val playerCls = classLoader.loadClass("r51.c")
+            val instance = playerCls.getDeclaredMethod("getInstance").apply { isAccessible = true }.invoke(null)
+                ?: return false
+            (findMethodInHierarchy(instance.javaClass, "isPlayerInited")?.invoke(instance) as? Boolean) ?: false
+        }.getOrDefault(false)
+    }
+
     private fun readOperationInstruction(opObj: Any): Any? {
+        // 1. Prefer stable unobfuscated BaseOperation.getInstruction()
+        runCatching {
+            findMethodInHierarchy(opObj.javaClass, "getInstruction")?.invoke(opObj)
+        }.getOrNull()?.let { return it }
+
+        // 2. Fallback to field "a" for compatibility
         var cls: Class<*>? = opObj.javaClass
         while (cls != null && cls != Any::class.java) {
             val f = runCatching { cls.getDeclaredField("a").apply { isAccessible = true } }.getOrNull()
@@ -548,6 +732,24 @@ internal class XiaoAiMusicSourceHookCoordinator(
     }
 
     private fun notifyOperationSuccess(opObj: Any) {
+        // 1. Prefer stable unobfuscated BaseOperation.getOpExecProcedure()
+        val fromGetter = runCatching {
+            findMethodInHierarchy(opObj.javaClass, "getOpExecProcedure")?.invoke(opObj)
+        }.getOrNull()
+        if (fromGetter != null) {
+            val ok = runCatching {
+                val m = findMethodInHierarchy(fromGetter.javaClass, "success")
+                if (m != null) {
+                    m.invoke(fromGetter)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (ok) return
+        }
+
+        // 2. Fallback to field "f"
         var cls: Class<*>? = opObj.javaClass
         while (cls != null && cls != Any::class.java) {
             val callback = runCatching {
@@ -575,6 +777,14 @@ internal class XiaoAiMusicSourceHookCoordinator(
             m.name == "buildRequestJson" &&
                 m.parameterTypes.size == 7 &&
                 m.parameterTypes.all { it == String::class.java }
+        }?.apply { isAccessible = true }
+    }
+
+    private fun findOnCreateOpMethod(clazz: Class<*>): Method? {
+        return clazz.declaredMethods.firstOrNull { m ->
+            m.name == "onCreateOp" &&
+                m.parameterTypes.size == 1 &&
+                m.returnType == Void.TYPE
         }?.apply { isAccessible = true }
     }
 
@@ -770,7 +980,9 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         autoPlay = findFirstVerifiedClass(
                             bridge,
                             classLoader,
-                            ClassMatcher.create().usingStrings("AutoPlayOperation"),
+                            ClassMatcher.create()
+                                .superClass(BASE_OPERATION_CLASS)
+                                .usingStrings("AutoPlayOperation"),
                             ::verifyAutoPlayOpClass
                         )
                     }
@@ -778,7 +990,9 @@ internal class XiaoAiMusicSourceHookCoordinator(
                         playback = findFirstVerifiedClass(
                             bridge,
                             classLoader,
-                            ClassMatcher.create().usingStrings("PlaybackControllerOperation"),
+                            ClassMatcher.create()
+                                .superClass(BASE_OPERATION_CLASS)
+                                .usingStrings("PlaybackControllerOperation"),
                             ::verifyPlaybackOpClass
                         )
                     }
@@ -858,12 +1072,23 @@ internal class XiaoAiMusicSourceHookCoordinator(
     private fun verifySearchCompanionClass(clazz: Class<*>): Boolean =
         findBuildRequestJsonMethod(clazz) != null
 
+    private fun inheritsFrom(clazz: Class<*>, targetName: String): Boolean {
+        var cur: Class<*>? = clazz.superclass
+        while (cur != null && cur != Any::class.java) {
+            if (cur.name == targetName) return true
+            cur = cur.superclass
+        }
+        return false
+    }
+
     private fun verifyAutoPlayOpClass(clazz: Class<*>): Boolean =
-        findOnProcessOpMethod(clazz) != null &&
+        inheritsFrom(clazz, BASE_OPERATION_CLASS) &&
+            findOnProcessOpMethod(clazz) != null &&
             clazz.declaredMethods.any { it.name == "getOpName" }
 
     private fun verifyPlaybackOpClass(clazz: Class<*>): Boolean =
-        findOnProcessOpMethod(clazz) != null &&
+        inheritsFrom(clazz, BASE_OPERATION_CLASS) &&
+            findOnProcessOpMethod(clazz) != null &&
             clazz.declaredMethods.any { it.name == "getOpName" }
 
     private fun verifyMusicUtilClass(clazz: Class<*>): Boolean = runCatching {
@@ -890,6 +1115,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
     ) {
         runCatching {
             val file = File(DEXKIT_CACHE_PATH)
+            val tmpFile = File("$DEXKIT_CACHE_PATH.tmp")
             file.parentFile?.mkdirs()
             val payload = JSONObject()
                 .put("key", cacheKey)
@@ -899,7 +1125,11 @@ internal class XiaoAiMusicSourceHookCoordinator(
                 .put("playbackOpClass", playback.orEmpty())
                 .put("musicUtilClass", musicUtil.orEmpty())
                 .toString()
-            file.writeText(payload, Charsets.UTF_8)
+            tmpFile.writeText(payload, Charsets.UTF_8)
+            if (!tmpFile.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmpFile.delete()
+            }
         }
     }
 
@@ -911,6 +1141,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
         private const val KEY_EXCLUDE_PACKAGES = "xiaoAiMusicExcludePackages"
 
         private const val SEARCH_CONTEXT_TTL_MS = 20_000L
+        private const val SUPPORT_CACHE_TTL_MS = 30_000L
 
         private const val MUSIC_SETTING_FRAGMENT_CLASS =
             "com.xiaomi.voiceassistant.settings.MusicSettingActivity\$a"
@@ -922,6 +1153,8 @@ internal class XiaoAiMusicSourceHookCoordinator(
             "com.xiaomi.voiceassist.mediatool.provider.MusicPlayProvider"
         private const val PLAY_RESULT_DTO_CLASS =
             "com.xiaomi.voiceassist.mediatool.model.PlayResultDto"
+        private const val BASE_OPERATION_CLASS =
+            "com.xiaomi.voiceassistant.instruction.base.BaseOperation"
 
         private const val FAST_PATH_HELPER_CLASS = "zy1.a"
         private const val FAST_PATH_SEARCH_CLASS = "y61.e\$a"

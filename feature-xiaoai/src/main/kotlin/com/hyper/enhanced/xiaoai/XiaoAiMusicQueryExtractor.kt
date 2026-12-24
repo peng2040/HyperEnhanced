@@ -1,12 +1,16 @@
 package com.hyper.enhanced.xiaoai
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 data class MusicPlayRequest(
     val song: String = "",
@@ -23,6 +27,122 @@ object XiaoAiMusicQueryExtractor {
 
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
+    private val OFFICIAL_CP_ALIASES: Set<String> = setOf(
+        "miui",
+        "xiaomi",
+        "xiaomi_music",
+        "qqlite",
+        "xiaowei",
+        "qq",
+        "qq_music",
+        "qqmusic",
+        "wangyiyun",
+        "netease",
+        "netease_music",
+        "kugou",
+        "kugou_music",
+        "kuwo",
+        "kuwo_music"
+    )
+
+    private val NEUTRAL_CP_VALUES: Set<String> = setOf(
+        "smart",
+        "intelligent_select",
+        "auto",
+        "default",
+        "none",
+        "null"
+    )
+
+    private val GENERIC_PLAY_PHRASES: Set<String> = setOf(
+        "放首歌",
+        "放一首歌",
+        "放点歌",
+        "放点音乐",
+        "播放音乐",
+        "放音乐",
+        "听歌",
+        "听音乐",
+        "听首歌",
+        "随便放首歌",
+        "随便放点歌",
+        "随便放点音乐",
+        "随便听听",
+        "随便放一首歌",
+        "来首歌",
+        "来一首歌",
+        "来点音乐",
+        "继续播放",
+        "播放歌曲",
+        "play music",
+        "play some music",
+        "play a song"
+    )
+
+    fun isExplicitOtherCpSpecified(
+        specifiedCp: String?,
+        defaultCustomPkg: String?,
+        defaultCustomLabel: String? = null
+    ): Boolean {
+        val raw = cleanSegment(specifiedCp.orEmpty())
+        if (raw.isEmpty()) return false
+        val lower = raw.lowercase()
+        if (lower in NEUTRAL_CP_VALUES) return false
+        if (!defaultCustomPkg.isNullOrBlank() && raw.equals(defaultCustomPkg.trim(), ignoreCase = true)) {
+            return false
+        }
+        if (!defaultCustomLabel.isNullOrBlank() && raw.equals(defaultCustomLabel.trim(), ignoreCase = true)) {
+            return false
+        }
+        if (lower in OFFICIAL_CP_ALIASES) return true
+        if (raw in XiaoAiMusicSourcePolicy.OFFICIAL_MUSIC_PACKAGES) return true
+        if (raw.contains('.')) return true
+        return false
+    }
+
+    fun ensurePlayInstructionInSearchResponse(
+        responseJson: String?,
+        defaultCustomPkg: String,
+        fallbackRequest: MusicPlayRequest?
+    ): String? {
+        if (!XiaoAiMusicSourcePolicy.isCustomMusicPackage(defaultCustomPkg)) return responseJson
+        if (fallbackRequest == null || !fallbackRequest.hasSearchIntent()) return responseJson
+        val rootMap = LinkedHashMap<String, JsonElement>()
+        if (!responseJson.isNullOrBlank()) {
+            val parsedObj = runCatching { jsonParser.parseToJsonElement(responseJson).jsonObject }.getOrNull()
+            if (parsedObj != null) {
+                val existing = parsedObj["playInstruction"]
+                if (existing is JsonObject && existing.isNotEmpty()) {
+                    return responseJson
+                }
+                rootMap.putAll(parsedObj)
+            }
+        }
+        if (!rootMap.containsKey("mediaType")) {
+            rootMap["mediaType"] = jsonParser.parseToJsonElement("\"music\"")
+        }
+        val query = buildSearchQuery(fallbackRequest)
+        val songName = fallbackRequest.song.ifBlank { query }
+        val playInstruction = buildJsonObject {
+            put("version", "1.0")
+            put("action", "play_list")
+            put("mediaType", "music")
+            put("packageName", defaultCustomPkg)
+            put("playIndex", 0)
+            put("query", query)
+            put("items", buildJsonArray {
+                add(buildJsonObject {
+                    put("song_id", "he_local_0")
+                    put("audio_name", songName)
+                    put("artist_name", fallbackRequest.artist)
+                    put("album_name", fallbackRequest.album)
+                })
+            })
+        }
+        rootMap["playInstruction"] = playInstruction
+        return JsonObject(rootMap).toString()
+    }
+
     fun buildSearchQuery(request: MusicPlayRequest): String {
         val song = cleanSegment(request.song)
         val artist = cleanSegment(request.artist)
@@ -36,6 +156,7 @@ object XiaoAiMusicQueryExtractor {
             song.isNotEmpty() -> song
             artist.isNotEmpty() -> artist
             album.isNotEmpty() -> album
+            raw.lowercase() in GENERIC_PLAY_PHRASES -> ""
             else -> raw
         }
     }
