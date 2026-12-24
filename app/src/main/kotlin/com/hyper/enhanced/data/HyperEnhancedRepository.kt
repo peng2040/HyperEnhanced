@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class AppThemeMode {
@@ -56,6 +57,10 @@ data class ModulePreferences(
     val calendarInjectExport: Boolean = true,
     val xiaoAiReviveAcademicImport: Boolean = true,
     val xiaoAiTakeoverCourseReminder: Boolean = true,
+    val xiaoAiHideMusicAds: Boolean = true,
+    val xiaoAiCustomMusicSources: Boolean = true,
+    val xiaoAiMusicIncludePackages: Set<String> = emptySet(),
+    val xiaoAiMusicExcludePackages: Set<String> = emptySet(),
     val deskClockInjectAlarmControl: Boolean = true,
     val passkeySystemServer: Boolean = true,
     val passkeySettings: Boolean = true,
@@ -105,6 +110,10 @@ class HyperEnhancedRepository(private val context: Context) {
             calendarInjectExport = prefs.getBoolean("cal_inject_export", true),
             xiaoAiReviveAcademicImport = prefs.getBoolean("xiaoai_revive_academic_import", true),
             xiaoAiTakeoverCourseReminder = prefs.getBoolean("xiaoai_takeover_course_reminder", true),
+            xiaoAiHideMusicAds = prefs.getBoolean("xiaoai_hide_music_ads", true),
+            xiaoAiCustomMusicSources = prefs.getBoolean("xiaoai_custom_music_sources", true),
+            xiaoAiMusicIncludePackages = prefs.getStringSet("xiaoai_music_include_pkgs", null)?.toSet() ?: emptySet(),
+            xiaoAiMusicExcludePackages = prefs.getStringSet("xiaoai_music_exclude_pkgs", null)?.toSet() ?: emptySet(),
             deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true),
             passkeySystemServer = prefs.getBoolean("passkey_system_server", true),
             passkeySettings = prefs.getBoolean("passkey_settings", true),
@@ -137,6 +146,10 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("cal_inject_export", updated.calendarInjectExport)
             .putBoolean("xiaoai_revive_academic_import", updated.xiaoAiReviveAcademicImport)
             .putBoolean("xiaoai_takeover_course_reminder", updated.xiaoAiTakeoverCourseReminder)
+            .putBoolean("xiaoai_hide_music_ads", updated.xiaoAiHideMusicAds)
+            .putBoolean("xiaoai_custom_music_sources", updated.xiaoAiCustomMusicSources)
+            .putStringSet("xiaoai_music_include_pkgs", HashSet(updated.xiaoAiMusicIncludePackages))
+            .putStringSet("xiaoai_music_exclude_pkgs", HashSet(updated.xiaoAiMusicExcludePackages))
             .putBoolean("deskclock_inject_alarm_control", updated.deskClockInjectAlarmControl)
             .putBoolean("passkey_system_server", updated.passkeySystemServer)
             .putBoolean("passkey_settings", updated.passkeySettings)
@@ -176,6 +189,10 @@ class HyperEnhancedRepository(private val context: Context) {
             old.calendarInjectExport != new.calendarInjectExport ||
             old.xiaoAiReviveAcademicImport != new.xiaoAiReviveAcademicImport ||
             old.xiaoAiTakeoverCourseReminder != new.xiaoAiTakeoverCourseReminder ||
+            old.xiaoAiHideMusicAds != new.xiaoAiHideMusicAds ||
+            old.xiaoAiCustomMusicSources != new.xiaoAiCustomMusicSources ||
+            old.xiaoAiMusicIncludePackages != new.xiaoAiMusicIncludePackages ||
+            old.xiaoAiMusicExcludePackages != new.xiaoAiMusicExcludePackages ||
             old.deskClockInjectAlarmControl != new.deskClockInjectAlarmControl ||
             old.passkeySystemServer != new.passkeySystemServer ||
             old.passkeySettings != new.passkeySettings ||
@@ -200,6 +217,10 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("calendarInjectExport", calOk && updated.calendarInjectExport)
             .put("xiaoAiReviveAcademicImport", xiaoAiOk && updated.xiaoAiReviveAcademicImport)
             .put("xiaoAiTakeoverCourseReminder", xiaoAiOk && updated.xiaoAiTakeoverCourseReminder)
+            .put("xiaoAiHideMusicAds", xiaoAiOk && updated.xiaoAiHideMusicAds)
+            .put("xiaoAiCustomMusicSources", xiaoAiOk && updated.xiaoAiCustomMusicSources)
+            .put("xiaoAiMusicIncludePackages", JSONArray(updated.xiaoAiMusicIncludePackages.sorted()))
+            .put("xiaoAiMusicExcludePackages", JSONArray(updated.xiaoAiMusicExcludePackages.sorted()))
             .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
             .put(PasskeyConstants.KEY_SYSTEM_SERVER, passkeyOk && updated.passkeySystemServer)
             .put(PasskeyConstants.KEY_SETTINGS, passkeyOk && updated.passkeySettings)

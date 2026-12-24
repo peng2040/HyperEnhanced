@@ -52,6 +52,15 @@ class HyperEnhancedHookEntry : XposedModule() {
     private var beanCache: BeanCache? = null
 
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
+    private val xiaoAiMusicCoordinator by lazy {
+        XiaoAiMusicSourceHookCoordinator(
+            module = this,
+            loadConfig = { loadHostConfig(PKG_XIAOAI) },
+            isEffectiveEnabled = { cfg, master, sub -> isEffectiveEnabled(cfg, master, sub) },
+            logInfo = { msg -> logInfo(msg) },
+            logError = { msg, tr -> logError(msg, tr) }
+        )
+    }
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         runCatching {
@@ -66,7 +75,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (!param.isFirstPackage) return
         when (param.packageName) {
-            PKG_XIAOAI -> installXiaoAiHooks(param.classLoader)
+            PKG_XIAOAI -> installXiaoAiHooks(param)
             PKG_CALENDAR -> installCalendarHooks(param.classLoader)
             PKG_DESKCLOCK -> installDeskClockHooks(param.classLoader)
             PasskeyConstants.PKG_SETTINGS,
@@ -565,38 +574,56 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     // region XiaoAi Course Schedule Hooks
 
-    private fun installXiaoAiHooks(classLoader: ClassLoader) {
+    private fun installXiaoAiHooks(param: XposedModuleInterface.PackageReadyParam) {
+        val classLoader = param.classLoader
         val config = loadHostConfig(PKG_XIAOAI)
         val reviveAcademic = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")
         val takeoverReminder = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiTakeoverCourseReminder")
-        if (!reviveAcademic && !takeoverReminder) {
+        val hideMusicAds = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiHideMusicAds")
+        val customMusicSources = isEffectiveEnabled(config, "xiaoAiMasterEnabled", "xiaoAiCustomMusicSources")
+        if (!reviveAcademic && !takeoverReminder && !hideMusicAds && !customMusicSources) {
             logInfo("XiaoAi hooks disabled by config, skipping registration")
             writeHookStatus(PKG_XIAOAI, ok = true)
             return
         }
-        logInfo("Installing HyperEnhanced hooks in $PKG_XIAOAI (reviveAcademic=$reviveAcademic, takeoverReminder=$takeoverReminder)")
-        val courseResult = if (reviveAcademic) {
+        logInfo(
+            "Installing HyperEnhanced hooks in $PKG_XIAOAI " +
+                "(reviveAcademic=$reviveAcademic, takeoverReminder=$takeoverReminder, " +
+                "hideMusicAds=$hideMusicAds, customMusicSources=$customMusicSources)"
+        )
+        var attempted = 0
+        var succeeded = 0
+        val errors = ArrayList<String>()
+
+        if (reviveAcademic) {
             installXiaoAiResumeReloadHook()
-            installCourseBeanHooks(classLoader)
-        } else {
-            true to null
-        }
-        val (webViewOk, webViewErr) = installXiaoAiWebViewHooks()
-        val (ok, partial, err) = if (reviveAcademic) {
-            val (courseOk, courseErr) = courseResult
-            when {
-                courseOk && webViewOk -> Triple(true, false, null)
-                courseOk || webViewOk -> Triple(
-                    true,
-                    true,
-                    if (!courseOk) "CourseBean 注入失败：${courseErr ?: "未知原因"}"
-                    else "WebView 注入失败：${webViewErr ?: "未知原因"}"
-                )
-                else -> Triple(false, false, webViewErr ?: courseErr ?: "XiaoAi hooks failed")
+            attempted++
+            val (courseOk, courseErr) = installCourseBeanHooks(classLoader)
+            if (courseOk) {
+                succeeded++
+            } else {
+                errors.add("CourseBean 注入失败：${courseErr ?: "未知原因"}")
             }
-        } else {
-            Triple(webViewOk, false, webViewErr)
         }
+        if (reviveAcademic || takeoverReminder) {
+            attempted++
+            val (webViewOk, webViewErr) = installXiaoAiWebViewHooks()
+            if (webViewOk) {
+                succeeded++
+            } else {
+                errors.add("WebView 注入失败：${webViewErr ?: "未知原因"}")
+            }
+        }
+        if (hideMusicAds || customMusicSources) {
+            val musicSummary = xiaoAiMusicCoordinator.install(param, config)
+            attempted += musicSummary.attempted
+            succeeded += musicSummary.succeeded
+            errors.addAll(musicSummary.errors)
+        }
+
+        val ok = attempted == 0 || succeeded > 0
+        val partial = succeeded in 1 until attempted
+        val err = errors.takeIf { it.isNotEmpty() }?.joinToString("；")
         writeHookStatus(PKG_XIAOAI, ok = ok, partial = partial, error = err)
     }
 
@@ -1444,10 +1471,15 @@ class HyperEnhancedHookEntry : XposedModule() {
         }
     }
 
-    private fun logError(msg: String, t: Throwable) {
+    private fun logError(msg: String, t: Throwable? = null) {
         runCatching {
-            Log.e(TAG, msg, t)
-            log(Log.ERROR, TAG, msg, t)
+            if (t != null) {
+                Log.e(TAG, msg, t)
+                log(Log.ERROR, TAG, msg, t)
+            } else {
+                Log.e(TAG, msg)
+                log(Log.ERROR, TAG, msg)
+            }
         }
     }
 

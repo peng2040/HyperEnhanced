@@ -382,18 +382,23 @@ fun HyperEnhancedRoot(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var activeHostPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var showThemeSettings by rememberSaveable { mutableStateOf(false) }
+    var showXiaoAiMusicSources by rememberSaveable { mutableStateOf(false) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val activeSubRoute = when {
         showThemeSettings -> "__theme_settings__"
+        showXiaoAiMusicSources -> "__xiaoai_music_sources__"
         activeHostPackage != null -> activeHostPackage
         else -> null
     }
     val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
 
     // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
-    BackHandler(enabled = showThemeSettings || activeHostPackage != null) {
+    BackHandler(enabled = showXiaoAiMusicSources) {
+        showXiaoAiMusicSources = false
+    }
+    BackHandler(enabled = !showXiaoAiMusicSources && (showThemeSettings || activeHostPackage != null)) {
         showThemeSettings = false
         activeHostPackage = null
     }
@@ -427,7 +432,9 @@ fun HyperEnhancedRoot(
             val xiaoAi = if (prefs.xiaoAiMasterEnabled) {
                 listOf(
                     prefs.xiaoAiReviveAcademicImport,
-                    prefs.xiaoAiTakeoverCourseReminder
+                    prefs.xiaoAiTakeoverCourseReminder,
+                    prefs.xiaoAiHideMusicAds,
+                    prefs.xiaoAiCustomMusicSources
                 ).count { it }
             } else 0
             val clock = if (prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
@@ -489,17 +496,31 @@ fun HyperEnhancedRoot(
                             onUpdatePrefs = onUpdatePrefs
                         )
                     }
+                    route == "__xiaoai_music_sources__" -> {
+                        XiaoAiMusicSourcesScreen(
+                            prefs = prefs,
+                            onBack = { showXiaoAiMusicSources = false },
+                            onUpdatePrefs = onUpdatePrefs
+                        )
+                    }
                     route != null -> {
                         HostAppDetailScreen(
                             packageName = route,
                             env = env,
                             prefs = prefs,
-                            onBack = { activeHostPackage = null },
+                            onBack = {
+                                showXiaoAiMusicSources = false
+                                activeHostPackage = null
+                            },
                             onRefreshEnv = {
                                 haptics.tap()
                                 onRefreshEnv()
                             },
                             onUpdatePrefs = onUpdatePrefs,
+                            onOpenXiaoAiMusicSources = {
+                                haptics.tap()
+                                showXiaoAiMusicSources = true
+                            },
                             onConfirmRestartApp = { pkg, name ->
                                 haptics.confirm()
                                 onRestartHostApp(pkg, name)
@@ -857,7 +878,9 @@ private fun HomeAppsTab(
     val xiaoAiActive = if (globalEnabled && prefs.xiaoAiMasterEnabled) {
         listOf(
             prefs.xiaoAiReviveAcademicImport,
-            prefs.xiaoAiTakeoverCourseReminder
+            prefs.xiaoAiTakeoverCourseReminder,
+            prefs.xiaoAiHideMusicAds,
+            prefs.xiaoAiCustomMusicSources
         ).count { it }
     } else 0
     val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
@@ -899,8 +922,8 @@ private fun HomeAppsTab(
                 verifiedVersion = "HyperOS 4",
                 installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
                 installed = xiaoAiInstalled,
-                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时",
-                badgeText = "$xiaoAiActive/2",
+                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时 音乐 音乐播放源 播放源 去广告 推广 md3music 本地音乐",
+                badgeText = "$xiaoAiActive/4",
                 badgeState = xiaoAiDiag.badgeState,
                 failureSummary = xiaoAiDiag.shortSummary
             ),
@@ -1290,6 +1313,7 @@ private fun HostAppDetailScreen(
     onBack: () -> Unit,
     onRefreshEnv: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit,
+    onOpenXiaoAiMusicSources: () -> Unit = {},
     onConfirmRestartApp: (String, String) -> Unit,
     onConfirmRestartPackages: (List<String>, String) -> Unit
 ) {
@@ -1377,7 +1401,9 @@ private fun HostAppDetailScreen(
         HyperOsEnvironment.PKG_XIAOAI -> if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) {
             listOf(
                 prefs.xiaoAiReviveAcademicImport,
-                prefs.xiaoAiTakeoverCourseReminder
+                prefs.xiaoAiTakeoverCourseReminder,
+                prefs.xiaoAiHideMusicAds,
+                prefs.xiaoAiCustomMusicSources
             ).count { it }
         } else 0
         HyperOsEnvironment.KEY_PASSKEY_GROUP -> if (prefs.globalEnabled && prefs.passkeyMasterEnabled) {
@@ -1581,6 +1607,42 @@ private fun HostAppDetailScreen(
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(xiaoAiTakeoverCourseReminder = it))
                                 }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "音乐播放源增强") }
+                    item {
+                        val includeCount = prefs.xiaoAiMusicIncludePackages.size
+                        val excludeCount = prefs.xiaoAiMusicExcludePackages.size
+                        val manageSummary = if (includeCount == 0 && excludeCount == 0) {
+                            "已自动识别本机音乐应用，可手动补充或排除"
+                        } else {
+                            "已手动补充 $includeCount 项 · 排除 $excludeCount 项"
+                        }
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "屏蔽可选音乐服务推广",
+                                summary = "隐藏「更多可选音乐服务」中未安装应用的广告推荐卡片与曝光追踪",
+                                checked = prefs.xiaoAiHideMusicAds,
+                                enabled = xiaoAiEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(xiaoAiHideMusicAds = it))
+                                }
+                            )
+                            SwitchPreference(
+                                title = "扩展本地音乐播放源",
+                                summary = "自动识别本机音乐播放器并允许设为超级小爱默认播放源，防止被自动重置",
+                                checked = prefs.xiaoAiCustomMusicSources,
+                                enabled = xiaoAiEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(xiaoAiCustomMusicSources = it))
+                                }
+                            )
+                            ArrowPreference(
+                                title = "管理本地音乐播放源",
+                                summary = manageSummary,
+                                enabled = xiaoAiEnabled && prefs.xiaoAiCustomMusicSources,
+                                onClick = onOpenXiaoAiMusicSources
                             )
                         }
                     }
@@ -1854,7 +1916,7 @@ private fun SettingsTab(
 }
 
 @Composable
-private fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
+internal fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
     val context = LocalContext.current
     val density = LocalDensity.current
     val targetPx = with(density) { 42.dp.roundToPx().coerceIn(96, 256) }

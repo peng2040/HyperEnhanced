@@ -20,6 +20,8 @@ android {
 dependencies {
     compileOnly(libs.libxposed.api)
     implementation(project(":feature-passkey"))
+    implementation(project(":feature-xiaoai"))
+    implementation(libs.dexkit)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }
