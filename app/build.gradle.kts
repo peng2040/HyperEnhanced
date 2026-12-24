@@ -1,8 +1,33 @@
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val publicKeystorePropsFile = rootProject.file("keystore.properties")
+val publicKeystoreProps = Properties().apply {
+    if (publicKeystorePropsFile.exists()) {
+        publicKeystorePropsFile.inputStream().use { load(it) }
+    }
+}
+val publicStorePath = System.getenv("HYPER_KEYSTORE_PATH")
+    ?: publicKeystoreProps.getProperty("storeFile")
+val publicStorePassword = System.getenv("HYPER_KEYSTORE_PASSWORD")
+    ?: publicKeystoreProps.getProperty("storePassword")
+val publicKeyAlias = System.getenv("HYPER_KEYSTORE_ALIAS")
+    ?: publicKeystoreProps.getProperty("keyAlias")
+val publicKeyPassword = System.getenv("HYPER_KEY_PASSWORD")
+    ?: publicKeystoreProps.getProperty("keyPassword")
+
+val publicStoreFile = publicStorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
+val hasPublicKeystore = publicStoreFile != null &&
+    publicStoreFile.exists() &&
+    !publicStorePassword.isNullOrBlank() &&
+    !publicKeyAlias.isNullOrBlank() &&
+    !publicKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.hyper.enhanced"
@@ -19,21 +44,53 @@ android {
         }
     }
 
+    if (hasPublicKeystore) {
+        signingConfigs {
+            create("publicRelease") {
+                storeFile = publicStoreFile
+                storePassword = publicStorePassword
+                keyAlias = publicKeyAlias
+                keyPassword = publicKeyPassword
+            }
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("debug") {
+            buildConfigField("String", "BUILD_CHANNEL", "\"debug\"")
+            buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
+        }
+        getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign with debug key when no custom release keystore is provided so APK is directly installable
+            // Internal baseline template; use privateStable / publicStable for actual distribution
             signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "BUILD_CHANNEL", "\"release\"")
+            buildConfigField("boolean", "IS_PRIVATE_BUILD", "false")
+        }
+        create("privateStable") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "BUILD_CHANNEL", "\"private\"")
+            buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
+        }
+        create("publicStable") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            signingConfig = if (hasPublicKeystore) signingConfigs.getByName("publicRelease") else null
+            buildConfigField("String", "BUILD_CHANNEL", "\"public\"")
+            buildConfigField("boolean", "IS_PRIVATE_BUILD", "false")
         }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -93,6 +150,17 @@ tasks.configureEach {
 
 val apksOutputDir = rootProject.layout.projectDirectory.dir("APKS")
 
+val verifyPublicSigningConfigured = tasks.register("verifyPublicSigningConfigured") {
+    doFirst {
+        if (!hasPublicKeystore) {
+            throw GradleException(
+                "未配置 Public Stable 独立签名私钥！请参考 keystore.properties.example 创建 keystore.properties，" +
+                    "或设置环境变量 HYPER_KEYSTORE_PATH / HYPER_KEYSTORE_PASSWORD / HYPER_KEYSTORE_ALIAS / HYPER_KEY_PASSWORD。"
+            )
+        }
+    }
+}
+
 val copyDebugApkToApks = tasks.register<Copy>("copyDebugApkToApks") {
     from(layout.buildDirectory.dir("outputs/apk/debug")) {
         include("*.apk")
@@ -109,11 +177,37 @@ val copyReleaseApkToApks = tasks.register<Copy>("copyReleaseApkToApks") {
     rename { "HyperEnhanced-release.apk" }
 }
 
+val copyPrivateStableApkToApks = tasks.register<Copy>("copyPrivateStableApkToApks") {
+    from(layout.buildDirectory.dir("outputs/apk/privateStable")) {
+        include("*.apk")
+    }
+    into(apksOutputDir)
+    rename { "HyperEnhanced-private-stable.apk" }
+}
+
+val copyPublicStableApkToApks = tasks.register<Copy>("copyPublicStableApkToApks") {
+    from(layout.buildDirectory.dir("outputs/apk/publicStable")) {
+        include("*.apk")
+    }
+    into(apksOutputDir)
+    rename { "HyperEnhanced-public-stable.apk" }
+}
+
 tasks.configureEach {
     if (name == "assembleDebug") {
         finalizedBy(copyDebugApkToApks)
     }
     if (name == "assembleRelease") {
         finalizedBy(copyReleaseApkToApks)
+    }
+    if (name == "assemblePrivateStable") {
+        finalizedBy(copyPrivateStableApkToApks)
+    }
+    if (name == "assemblePublicStable") {
+        dependsOn(verifyPublicSigningConfigured)
+        finalizedBy(copyPublicStableApkToApks)
+    }
+    if (name == "packagePublicStable") {
+        dependsOn(verifyPublicSigningConfigured)
     }
 }

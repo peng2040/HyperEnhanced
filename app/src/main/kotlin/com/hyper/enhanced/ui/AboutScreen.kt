@@ -57,6 +57,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hyper.enhanced.BuildConfig
 import com.hyper.enhanced.R
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -273,13 +274,17 @@ fun AboutScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val versionBadgeText = if (
-                    appVersion.contains("RC", ignoreCase = true) ||
-                    appVersion.contains("beta", ignoreCase = true)
-                ) {
-                    "v$appVersion"
-                } else {
-                    "v$appVersion | Release"
+                val versionBadgeText = when (BuildConfig.BUILD_CHANNEL) {
+                    "private" -> "v$appVersion | Private"
+                    "debug" -> "v$appVersion | Debug"
+                    else -> if (
+                        appVersion.contains("RC", ignoreCase = true) ||
+                        appVersion.contains("beta", ignoreCase = true)
+                    ) {
+                        "v$appVersion"
+                    } else {
+                        "v$appVersion | Release"
+                    }
                 }
                 Text(
                     text = versionBadgeText,

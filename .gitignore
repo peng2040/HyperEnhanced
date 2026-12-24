@@ -12,3 +12,7 @@ APKS/
 Thumbs.db
 **/bin/
 gradle/gradle-daemon-jvm.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12

@@ -63,8 +63,14 @@ HyperEnhanced/
 ## 构建与测试
 
 ```powershell
-# 运行全模块单元测试并编译 Release APK（产物位于 APKS/HyperEnhanced-release.apk）
-.\gradlew.bat :core-ics:test :feature-calendar:testDebugUnitTest :feature-xiaoai:testDebugUnitTest :feature-reminder:testDebugUnitTest :app:assembleRelease --no-daemon
+# 运行全模块单元测试
+.\gradlew.bat :core-ics:test :feature-calendar:testDebugUnitTest :feature-xiaoai:testDebugUnitTest :feature-reminder:testDebugUnitTest --no-daemon
+
+# 个人自用稳定版（沿用本机 debug 签名，产物位于 APKS/HyperEnhanced-private-stable.apk）
+.\gradlew.bat :app:assemblePrivateStable --no-daemon
+
+# 对外公开稳定版（先参考 keystore.properties.example 配置独立私钥，产物位于 APKS/HyperEnhanced-public-stable.apk）
+.\gradlew.bat :app:assemblePublicStable --no-daemon
 ```
 
 ## 相关文档
