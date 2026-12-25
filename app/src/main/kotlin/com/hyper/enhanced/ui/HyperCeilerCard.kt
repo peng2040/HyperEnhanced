@@ -14,26 +14,23 @@
 package com.hyper.enhanced.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchColors
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
@@ -52,66 +49,36 @@ fun HyperCeilerCard(
     style: HyperCardSurfaceStyle = HyperCardSurfaceStyle.Standard,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val shape = RoundedCornerShape(cornerRadius)
-
-    val fillColor = when {
-        isDark -> Color(0x1FFFFFFF)
-        style == HyperCardSurfaceStyle.Frosted -> Color(0x99FFFFFF)
-        else -> Color(0xFFFFFFFF)
+    val colors = if (style == HyperCardSurfaceStyle.Frosted) {
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        CardDefaults.defaultColors(
+            color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.76f else 0.82f)
+        )
+    } else {
+        CardDefaults.defaultColors()
     }
 
-    val borderWidth = if (!isDark && style == HyperCardSurfaceStyle.Frosted) 1.dp else 0.75.dp
-    val borderBrush = Brush.verticalGradient(
-        colors = when {
-            isDark -> listOf(
-                Color.White.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.04f)
-            )
-            style == HyperCardSurfaceStyle.Frosted -> listOf(
-                Color(0xCCFFFFFF),
-                Color(0x29FFFFFF)
-            )
-            else -> listOf(
-                Color.White.copy(alpha = 0.90f),
-                Color(0x0E000000)
-            )
-        }
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(fillColor, shape)
-            .border(width = borderWidth, brush = borderBrush, shape = shape)
-            .padding(insideMargin),
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = cornerRadius,
+        insideMargin = insideMargin,
+        colors = colors,
         content = content
     )
 }
 
 @Composable
 fun Modifier.hyperCeilerInputSurface(cornerRadius: Dp = 14.dp): Modifier {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val shape = RoundedCornerShape(cornerRadius)
-    val fillColor = if (isDark) Color(0x19FFFFFF) else Color(0xFFFFFFFF)
-    val borderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.90f), Color(0x12000000))
-        }
-    )
     return this
         .clip(shape)
-        .background(fillColor, shape)
-        .border(width = 0.75.dp, brush = borderBrush, shape = shape)
+        .background(MiuixTheme.colorScheme.surfaceContainerHigh, shape)
 }
 
 val HyperSwitchPreferenceInsideMargin = PaddingValues(
     start = 16.dp,
     top = 16.dp,
-    end = 28.dp,
+    end = 24.dp,
     bottom = 16.dp
 )
 

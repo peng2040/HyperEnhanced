@@ -6,10 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,22 +17,21 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -42,21 +39,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,43 +59,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.fastRoundToInt
 import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.fanqie.FanqieConstants
@@ -112,15 +99,19 @@ import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.motion.springPressClickable
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.basic.Badge
+import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
+import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -294,6 +285,16 @@ internal fun buildRelatedSettings(
         )
     }
     return links.values.toList()
+}
+
+private val CompactSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
+
+@Composable
+private fun HyperSmallTitle(text: String) {
+    SmallTitle(
+        text = text,
+        insideMargin = CompactSmallTitleMargin
+    )
 }
 
 private data class HyperNavTab(
@@ -670,7 +671,7 @@ fun HyperEnhancedRoot(
                     }
                     val navBackdrop = rememberLayerBackdrop()
                     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val bottomNavPadding = navBarInset + 92.dp
+                    val bottomNavPadding = navBarInset + 72.dp
                     val isAboutActiveProvider = remember(pagerState) {
                         { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
                     }
@@ -689,6 +690,7 @@ fun HyperEnhancedRoot(
                         Box(modifier = pagerContainerModifier) {
                             HorizontalPager(
                                 state = pagerState,
+                                userScrollEnabled = false,
                                 modifier = Modifier.fillMaxSize(),
                                 beyondViewportPageCount = 2
                             ) { tab ->
@@ -746,14 +748,15 @@ fun HyperEnhancedRoot(
                             }
                         }
 
-                        DraggableFloatingNavBar(
+                        HyperBottomNavigationBar(
                             items = navItems,
-                            pagerState = pagerState,
+                            selectedIndex = pagerState.currentPage,
                             homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
                             backdrop = navBackdrop,
                             enableBlur = prefs.enableBlur,
                             onSelect = { targetIndex ->
                                 if (targetIndex != pagerState.currentPage) {
+                                    haptics.tick()
                                     coroutineScope.launch {
                                         pagerState.animateScrollToPage(targetIndex)
                                     }
@@ -812,7 +815,7 @@ fun HyperEnhancedRoot(
 
             val feedbackBottomOffset = when {
                 showOnboarding -> 92.dp
-                isOnRootRoute -> 84.dp
+                isOnRootRoute -> 72.dp
                 else -> 24.dp
             }
             HyperFeedbackPillOverlay(
@@ -1326,8 +1329,6 @@ private fun HomeAppsTab(
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = bottomNavPadding
             ),
@@ -1339,6 +1340,7 @@ private fun HomeAppsTab(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
                     .clip(heroShape)
                     .background(heroContainer, heroShape)
                     .border(
@@ -1423,6 +1425,7 @@ private fun HomeAppsTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
                     .hyperCeilerInputSurface(cornerRadius = 24.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1470,7 +1473,9 @@ private fun HomeAppsTab(
         if (filteredSystemApps.isEmpty() && filteredThirdPartyApps.isEmpty()) {
             item {
                 HyperCeilerCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -1483,10 +1488,12 @@ private fun HomeAppsTab(
             }
         } else {
             if (filteredSystemApps.isNotEmpty()) {
-                item { SmallTitle(text = "系统应用与框架") }
+                item { HyperSmallTitle(text = "系统应用与框架") }
                 item {
                     HyperCeilerCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1501,10 +1508,12 @@ private fun HomeAppsTab(
                 }
             }
             if (filteredThirdPartyApps.isNotEmpty()) {
-                item { SmallTitle(text = "第三方应用") }
+                item { HyperSmallTitle(text = "第三方应用") }
                 item {
                     HyperCeilerCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1943,8 +1952,6 @@ private fun HostAppDetailScreen(
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
                 top = paddingValues.calculateTopPadding() + 8.dp,
                 bottom = paddingValues.calculateBottomPadding() + 28.dp
             ),
@@ -1976,7 +1983,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item(key = "system_passkey_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1995,9 +2004,13 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "通行密钥增强") }
+                    item { HyperSmallTitle(text = "通行密钥增强") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "系统框架通行密钥修复",
                                 summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
@@ -2023,7 +2036,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneHyperHelperInstalled == true) {
                         item(key = "settings_hyperhelper_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2045,7 +2060,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item(key = "settings_passkey_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2064,9 +2081,13 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "系统设置优化") }
+                    item { HyperSmallTitle(text = "系统设置优化") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "显示 Google 设置",
                                 summary = "在国行 HyperOS 设置首页恢复「Google 服务与偏好设置」入口，重启设置生效",
@@ -2087,10 +2108,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2106,7 +2129,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item(key = "security_passkey_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2125,9 +2150,13 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "通行密钥防重置保护") }
+                    item { HyperSmallTitle(text = "通行密钥防重置保护") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "拦截静默重置自动填充服务",
                                 summary = "阻止手机管家在开机或后台静默重置自动填充与凭据管理服务",
@@ -2139,10 +2168,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2158,7 +2189,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneHyperPasskeyInstalled == true) {
                         item(key = "scanner_passkey_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2177,9 +2210,13 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "通行密钥扫码增强") }
+                    item { HyperSmallTitle(text = "通行密钥扫码增强") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "阻止劫持 FIDO / Passkey 二维码",
                                 summary = "扫描跨设备通行密钥二维码时交由系统与 GMS 正确处理",
@@ -2191,10 +2228,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2207,9 +2246,13 @@ private fun HostAppDetailScreen(
                 }
                 HyperOsEnvironment.PKG_CALENDAR -> {
                     val calEnabled = prefs.globalEnabled && prefs.calendarMasterEnabled
-                    item { SmallTitle(text = "设置页注入项") }
+                    item { HyperSmallTitle(text = "设置页注入项") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "注入「.ics 文件导入」",
                                 summary = "在小米日历设置页使用原生 Picker 选择 .ics 文件并导入为独立合订集",
@@ -2239,9 +2282,13 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "导入默认行为") }
+                    item { HyperSmallTitle(text = "导入默认行为") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "同名合订集覆盖更新",
                                 summary = "关闭后将保留旧日程并以追加模式写入",
@@ -2258,10 +2305,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2274,9 +2323,13 @@ private fun HostAppDetailScreen(
                 }
                 HyperOsEnvironment.PKG_XIAOAI -> {
                     val xiaoAiEnabled = prefs.globalEnabled && prefs.xiaoAiMasterEnabled
-                    item { SmallTitle(text = "小爱课程表增强") }
+                    item { HyperSmallTitle(text = "小爱课程表增强") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "「教务网站导入」原地复活",
                                 summary = "接管小爱课程表设置页已下线的教务导入按钮，直接唤起 .ics 课表导入弹窗",
@@ -2297,7 +2350,7 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "音乐播放源增强") }
+                    item { HyperSmallTitle(text = "音乐播放源增强") }
                     item {
                         val pm = LocalContext.current.packageManager
                         val musicOverrideCounts by produceState(
@@ -2321,7 +2374,11 @@ private fun HostAppDetailScreen(
                         } else {
                             "已手动补充 $includeCount 项 · 排除 $excludeCount 项"
                         }
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "屏蔽可选音乐服务推广",
                                 summary = "隐藏「更多可选音乐服务」中未安装应用的广告推荐卡片与曝光追踪",
@@ -2348,10 +2405,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "云端多课表特性") }
+                    item { HyperSmallTitle(text = "云端多课表特性") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2367,7 +2426,9 @@ private fun HostAppDetailScreen(
                     if (env?.standaloneFanqieHookInstalled == true) {
                         item(key = "fanqie_standalone_conflict_card") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2386,9 +2447,13 @@ private fun HostAppDetailScreen(
                             }
                         }
                     }
-                    item { SmallTitle(text = "去广告与增强") }
+                    item { HyperSmallTitle(text = "去广告与增强") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "去除被动广告",
                                 summary = "拦截开屏、阅读器、听书与短剧推广广告，保留主动触发的激励/金币广告",
@@ -2427,10 +2492,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2465,9 +2532,13 @@ private fun HostAppDetailScreen(
                 }
                 HyperOsEnvironment.PKG_DESKCLOCK -> {
                     val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled
-                    item { SmallTitle(text = "设置页注入项") }
+                    item { HyperSmallTitle(text = "设置页注入项") }
                     item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
                             HyperSwitchPreference(
                                 title = "注入「课表闹钟与上课倒计时」总控",
                                 summary = "在小米时钟设置页注入防呆入口，随时查看或关闭早课/午休闹钟与实时上课倒计时",
@@ -2479,10 +2550,12 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
-                    item { SmallTitle(text = "说明") }
+                    item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2496,7 +2569,9 @@ private fun HostAppDetailScreen(
                 else -> {
                     item(key = "unknown_package_card") {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -2511,10 +2586,14 @@ private fun HostAppDetailScreen(
 
             if (relatedLinks.isNotEmpty()) {
                 item(key = "related_settings_title") {
-                    SmallTitle(text = "在查找其他设置吗？")
+                    HyperSmallTitle(text = "在查找其他设置吗？")
                 }
                 item(key = "related_settings_card") {
-                    HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
                         relatedLinks.forEach { link ->
                             ArrowPreference(
                                 title = link.title,
@@ -2633,17 +2712,19 @@ private fun SettingsTab(
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = bottomNavPadding
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { SmallTitle(text = "主题") }
+            item { HyperSmallTitle(text = "主题") }
 
             item {
-                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
                     ArrowPreference(
                         title = "主题设置",
                         summary = themeSummary,
@@ -2726,9 +2807,9 @@ internal fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
 }
 
 @Composable
-private fun DraggableFloatingNavBar(
+private fun HyperBottomNavigationBar(
     items: List<HyperNavTab>,
-    pagerState: PagerState,
+    selectedIndex: Int,
     homeBadgeCount: Int,
     backdrop: LayerBackdrop,
     enableBlur: Boolean,
@@ -2736,343 +2817,128 @@ private fun DraggableFloatingNavBar(
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
-    val haptics = rememberHyperHaptics()
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val horizontalInsetPx = with(density) { 6.dp.toPx() }
-    val onSelectState by rememberUpdatedState(onSelect)
-    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
-    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
-
-    val barWidthPx = remember { mutableIntStateOf(0) }
-    val dragging = remember { mutableStateOf(false) }
-    val previewIndex = remember { mutableIntStateOf(-1) }
-    val left = remember { Animatable(0f) }
-    val right = remember { Animatable(0f) }
-    var settleGen by remember { mutableIntStateOf(0) }
-    var programmaticTarget by remember { mutableStateOf<Int?>(null) }
-
-    fun animateIndicator(
-        newLeft: Float,
-        newRight: Float,
-        leftSpring: SpringSpec<Float> = if (newLeft <= left.value) HyperMotion.NavIndicatorLead else HyperMotion.NavIndicatorTrail,
-        rightSpring: SpringSpec<Float> = if (newLeft > left.value) HyperMotion.NavIndicatorLead else HyperMotion.NavIndicatorTrail
-    ) {
-        if (left.targetValue == newLeft && right.targetValue == newRight) return
-        scope.launch { left.animateTo(newLeft, leftSpring) }
-        scope.launch { right.animateTo(newRight, rightSpring) }
-    }
-
-    // Single collector tracks HorizontalPager progress smoothly with zero recomposition per frame
-    LaunchedEffect(pagerState, items.size) {
-        snapshotFlow {
-            Triple(
-                pagerState.currentPage + pagerState.currentPageOffsetFraction,
-                pagerState.isScrollInProgress,
-                barWidthPx.intValue
-            )
-        }.collect { (posRaw, pagerBusy, widthInt) ->
-            val target = programmaticTarget
-            if (target != null && !pagerBusy && pagerState.currentPage == target) {
-                programmaticTarget = null
-            }
-            if (dragging.value || programmaticTarget != null || !pagerBusy) return@collect
-            val w = widthInt.toFloat()
-            if (w <= horizontalInsetPx * 2f) return@collect
-            val slotW = (w - horizontalInsetPx * 2f) / items.size
-            val pos = posRaw.coerceIn(0f, items.lastIndex.toFloat())
-            val l = horizontalInsetPx + pos * slotW
-            left.snapTo(l)
-            right.snapTo(l + slotW)
-        }
-    }
-
-    // Settle capsule cleanly whenever drag or pager scrolling ends
-    LaunchedEffect(selectedIndex, settleGen, items.size, pagerState) {
-        snapshotFlow { Triple(barWidthPx.intValue, dragging.value, pagerState.isScrollInProgress) }
-            .collectLatest { (currentW, isDrag, pagerBusy) ->
-                if (isDrag) return@collectLatest
-                if (pagerBusy && programmaticTarget == null) return@collectLatest
-                val w = currentW.toFloat()
-                if (w <= horizontalInsetPx * 2f) return@collectLatest
-                val slotW = (w - horizontalInsetPx * 2f) / items.size
-                val targetIndex = programmaticTarget ?: selectedIndex
-                val targetL = horizontalInsetPx + targetIndex * slotW
-                val targetR = targetL + slotW
-                if (right.value <= left.value) {
-                    left.snapTo(targetL)
-                    right.snapTo(targetR)
-                } else {
-                    animateIndicator(targetL, targetR)
-                }
-            }
-    }
-
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val navTint = when {
-        enableBlur && isDark -> Color(0xA6141416)
-        enableBlur -> Color(0xB8F5F5F7)
-        isDark -> Color(0xEB1A1A1C)
-        else -> Color(0xF2FFFFFF)
+    val blurTint = MiuixTheme.colorScheme.surface.copy(alpha = if (isDark) 0.78f else 0.82f)
+    val navBlurColors = remember(blurTint) {
+        BlurColors(blendColors = listOf(BlendColorEntry(color = blurTint)))
     }
-    val navBorderBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colors = if (isDark) {
-                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.08f))
+    val barModifier = if (enableBlur) {
+        modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RectangleShape },
+            effects = {
+                textureBlurEffect(blurRadiusX = 24f, colors = navBlurColors)
             }
         )
+    } else {
+        modifier
     }
-    val indicatorColor by animateColorAsState(
-        targetValue = when {
-            isDark && dragging.value -> Color.White.copy(alpha = 0.18f)
-            isDark -> Color.White.copy(alpha = 0.13f)
-            dragging.value -> Color.Black.copy(alpha = 0.10f)
-            else -> Color.Black.copy(alpha = 0.06f)
-        },
-        animationSpec = tween(150),
-        label = "navIndicatorColor"
-    )
-    val navBlurColors = remember(navTint) {
-        BlurColors(blendColors = listOf(BlendColorEntry(color = navTint)))
-    }
-    val navShape = RoundedCornerShape(30.dp)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+    NavigationBar(
+        modifier = barModifier,
+        color = if (enableBlur) Color.Transparent else MiuixTheme.colorScheme.surface,
+        showDivider = true,
+        defaultWindowInsetsPadding = true,
+        mode = NavigationBarDisplayMode.IconAndText
     ) {
-        val outerSurfaceModifier = if (enableBlur) {
-            Modifier
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { navShape },
-                    effects = {
-                        textureBlurEffect(blurRadiusX = 24f, colors = navBlurColors)
-                    }
-                )
-                .clip(navShape)
-                .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
-        } else {
-            Modifier
-                .clip(navShape)
-                .background(navTint, navShape)
-                .border(width = 0.75.dp, brush = navBorderBrush, shape = navShape)
-        }
-
-        Box(
-            modifier = Modifier
-                .widthIn(min = 248.dp, max = 336.dp)
-                .fillMaxWidth(0.78f)
-                .height(60.dp)
-                .shadow(
-                    elevation = 10.dp,
-                    shape = navShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
-                )
-                .then(outerSurfaceModifier)
-                .onSizeChanged { barWidthPx.intValue = it.width }
-                .pointerInput(items.size, horizontalInsetPx, layoutDirection) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val w = size.width.toFloat()
-                        if (w <= horizontalInsetPx * 2f) return@awaitEachGesture
-                        val slotW = (w - horizontalInsetPx * 2f) / items.size
-                        val isRtl = layoutDirection == LayoutDirection.Rtl
-                        fun logicalX(x: Float): Float = if (isRtl) w - x else x
-                        fun indexAt(lx: Float): Int = ((lx - horizontalInsetPx) / slotW)
-                            .toInt()
-                            .coerceIn(0, items.lastIndex)
-
-                        val downX = logicalX(down.position.x)
-                        var curIdx = indexAt(downX)
-                        previewIndex.intValue = curIdx
-                        dragging.value = true
-                        programmaticTarget = null
-                        val initL = horizontalInsetPx + curIdx * slotW
-                        animateIndicator(initL, initL + slotW)
-                        var grabOffset = Float.NaN
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.isConsumed) break
-                                if (!change.pressed) {
-                                    if (change.changedToUp()) {
-                                        val finalIdx = indexAt(logicalX(change.position.x))
-                                        if (finalIdx != currentSelectedIndex) {
-                                            haptics.tick()
-                                            programmaticTarget = finalIdx
-                                        }
-                                        onSelectState(finalIdx)
-                                        change.consume()
-                                    }
-                                    break
-                                }
-                                val curX = logicalX(change.position.x)
-                                if (grabOffset.isNaN()) {
-                                    if (abs(curX - downX) < viewConfiguration.touchSlop) {
-                                        val hoverIdx = indexAt(curX)
-                                        if (hoverIdx != curIdx) {
-                                            curIdx = hoverIdx
-                                            previewIndex.intValue = hoverIdx
-                                            haptics.tick()
-                                        }
-                                        continue
-                                    }
-                                    grabOffset = downX - initL
-                                }
-                                val minL = horizontalInsetPx
-                                val maxL = (w - horizontalInsetPx - slotW).coerceAtLeast(minL)
-                                val targetL = (curX - grabOffset).coerceIn(minL, maxL)
-                                val rawDelta = change.position.x - change.previousPosition.x
-                                val delta = if (isRtl) -rawDelta else rawDelta
-                                val stretch = (delta * 0.28f).coerceIn(-12f, 12f)
-                                val stretchedL = (targetL + minOf(0f, stretch)).coerceAtLeast(minL)
-                                val stretchedR = (targetL + slotW + maxOf(0f, stretch)).coerceAtMost(w - horizontalInsetPx)
-                                animateIndicator(
-                                    newLeft = stretchedL,
-                                    newRight = stretchedR,
-                                    leftSpring = HyperMotion.NavDragFollow,
-                                    rightSpring = HyperMotion.NavDragFollow
-                                )
-                                val nextIdx = indexAt(curX)
-                                if (nextIdx != curIdx) {
-                                    curIdx = nextIdx
-                                    previewIndex.intValue = nextIdx
-                                    haptics.tick()
-                                }
-                                change.consume()
-                            }
-                        } finally {
-                            previewIndex.intValue = -1
-                            dragging.value = false
-                            settleGen++
-                        }
-                    }
-                }
-        ) {
-            // Continuous sliding capsule indicator
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 5.dp)
-                    .layout { measurable, constraints ->
-                        val fallbackSlotW = ((constraints.maxWidth - horizontalInsetPx * 2f) / items.size).coerceAtLeast(0f)
-                        val l = if (right.value <= left.value) {
-                            horizontalInsetPx + selectedIndex * fallbackSlotW
-                        } else {
-                            left.value
-                        }
-                        val r = if (right.value <= left.value) {
-                            l + fallbackSlotW
-                        } else {
-                            right.value
-                        }
-                        val start = l.fastRoundToInt().coerceIn(0, constraints.maxWidth)
-                        val width = (r.fastRoundToInt() - start).coerceIn(0, constraints.maxWidth - start)
-                        val placeable = measurable.measure(
-                            constraints.copy(minWidth = width, maxWidth = width)
-                        )
-                        layout(constraints.maxWidth, placeable.height) {
-                            placeable.placeRelative(IntOffset(start, 0))
-                        }
-                    }
-                    .clip(RoundedCornerShape(25.dp))
-                    .background(indicatorColor)
+        val baseContentColor = MiuixTheme.colorScheme.onSurfaceContainer
+        val unselectedColor = baseContentColor.copy(alpha = baseContentColor.alpha * NavigationBarDefaults.UnselectedAlpha)
+        items.forEachIndexed { idx, item ->
+            val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+            HyperSymbolNavBarItem(
+                selected = idx == selectedIndex,
+                onClick = { onSelect(idx) },
+                symbol = item.symbol,
+                label = item.label,
+                badgeCount = badgeCount,
+                selectedColor = baseContentColor,
+                unselectedColor = unselectedColor,
+                selectedPressedAlpha = NavigationBarDefaults.SelectedPressedAlpha,
+                unselectedPressedAlpha = NavigationBarDefaults.UnselectedPressedAlpha
             )
+        }
+    }
+}
 
-            // Foreground icon + label slots
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val activeHighlight = if (previewIndex.intValue >= 0) previewIndex.intValue else selectedIndex
-                items.forEachIndexed { idx, item ->
-                    val highlighted = idx == activeHighlight
-                    val contentColor by animateColorAsState(
-                        targetValue = when {
-                            highlighted -> MiuixTheme.colorScheme.primary
-                            isDark -> Color.White.copy(alpha = 0.86f)
-                            else -> Color(0xFF1C1C1E).copy(alpha = 0.72f)
-                        },
-                        animationSpec = tween(150),
-                        label = "navItemFg"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (highlighted) 1.06f else 0.96f,
-                        animationSpec = HyperMotion.PressUp,
-                        label = "navIconScale"
-                    )
-                    val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+@Composable
+private fun RowScope.HyperSymbolNavBarItem(
+    selected: Boolean,
+    onClick: () -> Unit,
+    symbol: VariableSymbol,
+    label: String,
+    badgeCount: Int,
+    selectedColor: Color,
+    unselectedColor: Color,
+    selectedPressedAlpha: Float,
+    unselectedPressedAlpha: Float
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val tint = when {
+        isPressed && selected -> selectedColor.copy(alpha = selectedColor.alpha * selectedPressedAlpha)
+        isPressed -> unselectedColor.copy(alpha = unselectedColor.alpha * unselectedPressedAlpha)
+        selected -> selectedColor
+        else -> unselectedColor
+    }
+    val fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Symbol(
-                                symbol = item.symbol,
-                                contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+    Column(
+        modifier = Modifier
+            .height(NavigationBarDefaults.ItemHeight)
+            .weight(1f)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+                interactionSource = interactionSource,
+                indication = null
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top
+    ) {
+        Box(
+            modifier = Modifier.padding(top = NavigationBarDefaults.IconTopPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            if (badgeCount > 0) {
+                BadgedBox(
+                    badge = {
+                        Badge(
+                            containerColor = MiuixTheme.colorScheme.primary,
+                            contentColor = MiuixTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                maxLines = 1
                             )
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = badgeCount > 0,
-                                enter = scaleIn(HyperMotion.SnappySpring) + fadeIn(tween(180)),
-                                exit = scaleOut(HyperMotion.SnappySpring) + fadeOut(tween(150)),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 11.dp, y = (-5).dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = 17.dp)
-                                        .widthIn(min = 17.dp)
-                                        .clip(CircleShape)
-                                        .background(MiuixTheme.colorScheme.primary)
-                                        .padding(horizontal = 4.5.dp, vertical = 1.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                        fontSize = 10.sp,
-                                        lineHeight = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        color = MiuixTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            style = MiuixTheme.textStyles.footnote2,
-                            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                            color = contentColor,
-                            maxLines = 1
-                        )
                     }
+                ) {
+                    Symbol(
+                        symbol = symbol,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
+            } else {
+                Symbol(
+                    symbol = symbol,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
+        Text(
+            modifier = Modifier.padding(bottom = NavigationBarDefaults.BottomPadding),
+            text = label,
+            color = tint,
+            textAlign = TextAlign.Center,
+            fontSize = NavigationBarDefaults.LabelFontSize,
+            fontWeight = fontWeight,
+            maxLines = 1
+        )
     }
 }
 
@@ -3307,6 +3173,7 @@ private fun AppDetailHeroCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
             .clip(heroShape)
             .background(heroContainer, heroShape)

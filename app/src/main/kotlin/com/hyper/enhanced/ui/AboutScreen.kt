@@ -61,6 +61,7 @@ import com.hyper.enhanced.BuildConfig
 import com.hyper.enhanced.R
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -338,24 +339,22 @@ fun AboutScreen(
         }
 
         val sectionLabelColor = if (isDark) Color.White.copy(alpha = 0.68f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+        val compactSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
         // Layer 2: Continuous pixel-accurate scrolling cards gliding cleanly over the fixed Hero
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
                 .padding(bottom = bottomNavPadding + 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Spacer(modifier = Modifier.height(heroAreaHeight))
 
-            Text(
+            SmallTitle(
                 text = "整合模块",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = sectionLabelColor,
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+                textColor = sectionLabelColor,
+                insideMargin = compactSmallTitleMargin
             )
             AboutGlassCard(
                 items = INTEGRATED_MODULES,
@@ -365,12 +364,10 @@ fun AboutScreen(
                 }
             )
 
-            Text(
+            SmallTitle(
                 text = "引用",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = sectionLabelColor,
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+                textColor = sectionLabelColor,
+                insideMargin = compactSmallTitleMargin
             )
             AboutGlassCard(
                 items = OPEN_SOURCE_REFERENCES,
@@ -380,14 +377,13 @@ fun AboutScreen(
                 }
             )
 
-            Text(
+            SmallTitle(
                 text = "其他",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = sectionLabelColor,
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+                textColor = sectionLabelColor,
+                insideMargin = compactSmallTitleMargin
             )
             HyperCeilerCard(
+                modifier = Modifier.padding(horizontal = 12.dp),
                 style = HyperCardSurfaceStyle.Frosted
             ) {
                 ArrowPreference(
@@ -509,7 +505,7 @@ fun AboutScreen(
                         "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
-                        "• MIUIX、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
+                        "• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -531,6 +527,7 @@ private fun AboutGlassCard(
     onClick: (AboutCreditItem) -> Unit
 ) {
     HyperCeilerCard(
+        modifier = Modifier.padding(horizontal = 12.dp),
         style = HyperCardSurfaceStyle.Frosted
     ) {
         Column {

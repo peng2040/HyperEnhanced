@@ -3,7 +3,6 @@ package com.hyper.enhanced.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -134,9 +132,9 @@ fun XiaoAiMusicSourcesScreen(
     }
 
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val groupedFillColor = if (isDark) Color(0x1FFFFFFF) else Color(0xFFFFFFFF)
+    val groupedFillColor = MiuixTheme.colorScheme.surfaceContainer
     val groupedDividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
-    val groupedBorderColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0x0E000000)
+    val smallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -181,15 +179,15 @@ fun XiaoAiMusicSourcesScreen(
                     .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
                     top = paddingValues.calculateTopPadding() + 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
                 )
             ) {
                 item(key = "intro") {
                     HyperCeilerCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         insideMargin = PaddingValues(16.dp)
                     ) {
                         Text(
@@ -205,6 +203,7 @@ fun XiaoAiMusicSourcesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
                             .hyperCeilerInputSurface(cornerRadius = 24.dp)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -253,7 +252,9 @@ fun XiaoAiMusicSourcesScreen(
                 if (appsState == null) {
                     item(key = "loading") {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
@@ -265,11 +266,16 @@ fun XiaoAiMusicSourcesScreen(
                     }
                 } else {
                     item(key = "auto_title") {
-                        SmallTitle(text = "已自动识别的音乐应用 · ${filteredAutoApps.size}")
+                        SmallTitle(
+                            text = "已自动识别的音乐应用 · ${filteredAutoApps.size}",
+                            insideMargin = smallTitleMargin
+                        )
                     }
                     item(key = "auto_card") {
                         HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
                             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             if (filteredAutoApps.isEmpty()) {
@@ -312,12 +318,17 @@ fun XiaoAiMusicSourcesScreen(
                     }
 
                     item(key = "other_title") {
-                        SmallTitle(text = "其他已安装应用 · ${filteredOtherApps.size}")
+                        SmallTitle(
+                            text = "其他已安装应用 · ${filteredOtherApps.size}",
+                            insideMargin = smallTitleMargin
+                        )
                     }
                     if (filteredOtherApps.isEmpty()) {
                         item(key = "other_empty") {
                             HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Text(
@@ -342,25 +353,12 @@ fun XiaoAiMusicSourcesScreen(
                                 bottomEnd = if (isLast) 16.dp else 0.dp
                             )
                             val checked = app.packageName in prefs.xiaoAiMusicIncludePackages
-                            val topBorderBrush = Brush.verticalGradient(
-                                colors = if (isDark) {
-                                    listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
-                                } else {
-                                    listOf(Color.White.copy(alpha = 0.90f), Color(0x0E000000))
-                                }
-                            )
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
                                     .clip(shape)
                                     .background(groupedFillColor, shape)
-                                    .then(
-                                        if (isFirst && isLast) {
-                                            Modifier.border(0.75.dp, topBorderBrush, shape)
-                                        } else {
-                                            Modifier.border(0.5.dp, groupedBorderColor, shape)
-                                        }
-                                    )
                                     .padding(
                                         start = 14.dp,
                                         end = 14.dp,

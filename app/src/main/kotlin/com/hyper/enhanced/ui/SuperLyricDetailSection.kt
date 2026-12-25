@@ -77,6 +77,7 @@ data class SuperLyricApiAppInfo(
 )
 
 private val LOG_LEVEL_LABELS = listOf("Info", "Warn", "Error", "Debug")
+private val SuperLyricSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
 suspend fun probeSuperLyricService(): SuperLyricServiceProbe = withContext(Dispatchers.IO) {
     runCatching {
@@ -184,7 +185,9 @@ fun LazyListScope.superLyricSystemDetailItems(
     if (env?.standaloneSuperLyricInstalled == true) {
         item(key = "superlyric_conflict_card") {
             HyperCeilerCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 insideMargin = PaddingValues(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -205,7 +208,7 @@ fun LazyListScope.superLyricSystemDetailItems(
     }
 
     item(key = "superlyric_core_title") {
-        SmallTitle(text = "超级歌词服务与诊断")
+        SmallTitle(text = "超级歌词服务与诊断", insideMargin = SuperLyricSmallTitleMargin)
     }
 
     item(key = "superlyric_core_card") {
@@ -220,7 +223,7 @@ fun LazyListScope.superLyricSystemDetailItems(
 
     if (apiApps.isNotEmpty()) {
         item(key = "superlyric_api_apps_title") {
-            SmallTitle(text = "API 生态应用")
+            SmallTitle(text = "API 生态应用", insideMargin = SuperLyricSmallTitleMargin)
         }
         item(key = "superlyric_api_apps_card") {
             SuperLyricApiEcosystemCard(apps = apiApps)
@@ -228,7 +231,7 @@ fun LazyListScope.superLyricSystemDetailItems(
     }
 
     item(key = "superlyric_maint_title") {
-        SmallTitle(text = "超级歌词维护与调试")
+        SmallTitle(text = "超级歌词维护与调试", insideMargin = SuperLyricSmallTitleMargin)
     }
 
     item(key = "superlyric_maint_card") {
@@ -246,7 +249,9 @@ fun LazyListScope.superLyricSystemDetailItems(
 
     item(key = "superlyric_note_card") {
         HyperCeilerCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             insideMargin = PaddingValues(16.dp)
         ) {
             Text(
@@ -271,7 +276,9 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     if (!systemServiceActive) {
         item(key = "superlyric_system_inactive_card") {
             HyperCeilerCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 insideMargin = PaddingValues(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -293,7 +300,9 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     if (standaloneInstalled) {
         item(key = "superlyric_music_conflict_card") {
             HyperCeilerCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 insideMargin = PaddingValues(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -314,11 +323,15 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     }
 
     item(key = "superlyric_music_switch_title") {
-        SmallTitle(text = "超级歌词适配")
+        SmallTitle(text = "超级歌词适配", insideMargin = SuperLyricSmallTitleMargin)
     }
 
     item(key = "superlyric_music_switch_card") {
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCeilerCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        ) {
             HyperSwitchPreference(
                 title = "启用超级歌词适配",
                 summary = "获取方式：${spec.acquireMode.label}（修改后重启${spec.displayName}生效）",
@@ -330,12 +343,14 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     }
 
     item(key = "superlyric_music_note_title") {
-        SmallTitle(text = "说明")
+        SmallTitle(text = "说明", insideMargin = SuperLyricSmallTitleMargin)
     }
 
     item(key = "superlyric_music_note_card") {
         HyperCeilerCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             insideMargin = PaddingValues(16.dp)
         ) {
             Text(
@@ -378,7 +393,11 @@ private fun SuperLyricCoreServiceCard(
         probe = probeSuperLyricService()
     }
 
-    HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+    HyperCeilerCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+    ) {
         HyperSwitchPreference(
             title = "系统歌词服务（system）",
             summary = "在 system_server 注册 super_lyric.v4 与 3.x 服务，供 HyperLyric 等接收端连接（修改后需冷重启）",
@@ -417,6 +436,7 @@ private fun SuperLyricUninstalledReferenceCard(
     HyperCeilerCard(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -502,7 +522,9 @@ private fun SuperLyricUninstalledReferenceCard(
 @Composable
 private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppInfo>) {
     HyperCeilerCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -582,7 +604,11 @@ private fun SuperLyricMaintenanceCard(
     var showLogLevelDialog by remember { mutableStateOf(false) }
     val currentLevelLabel = LOG_LEVEL_LABELS.getOrElse(prefs.superLyricLogLevel) { "Info" }
 
-    HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+    HyperCeilerCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+    ) {
         ArrowPreference(
             title = "日志等级",
             summary = "当前：$currentLevelLabel（Debug 构建默认输出全部日志）",

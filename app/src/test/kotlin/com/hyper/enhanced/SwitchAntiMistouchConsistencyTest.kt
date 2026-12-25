@@ -24,7 +24,7 @@ class SwitchAntiMistouchConsistencyTest {
         val start = HyperSwitchPreferenceInsideMargin.calculateLeftPadding(LayoutDirection.Ltr)
         val end = HyperSwitchPreferenceInsideMargin.calculateRightPadding(LayoutDirection.Ltr)
         assertEquals(16.dp, start)
-        assertEquals(28.dp, end)
+        assertEquals(24.dp, end)
         assertTrue("Right margin should be at least 24.dp", end >= 24.dp)
     }
 

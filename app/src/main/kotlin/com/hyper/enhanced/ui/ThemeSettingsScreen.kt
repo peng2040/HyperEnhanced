@@ -52,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val UI_SCALE_STEPS = listOf(85, 90, 95, 100, 105, 110)
+private val ThemeSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
 @Composable
 fun ThemeSettingsScreen(
@@ -97,8 +98,6 @@ fun ThemeSettingsScreen(
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = innerPadding.calculateBottomPadding() + 28.dp
             ),
@@ -109,6 +108,7 @@ fun ThemeSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
                         .padding(top = 4.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -137,7 +137,11 @@ fun ThemeSettingsScreen(
 
             // Follow system & Monet toggles
             item {
-                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
                     HyperSwitchPreference(
                         title = "跟随系统",
                         checked = prefs.themeMode == AppThemeMode.SYSTEM,
@@ -161,12 +165,16 @@ fun ThemeSettingsScreen(
             }
 
             // Interface section: Blur & UI Scale
-            item { SmallTitle(text = "界面") }
+            item { SmallTitle(text = "界面", insideMargin = ThemeSmallTitleMargin) }
             item {
-                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
                     HyperSwitchPreference(
                         title = "模糊",
-                        summary = "启用悬浮底栏的实时毛玻璃模糊效果",
+                        summary = "启用导航栏的实时毛玻璃模糊效果",
                         checked = prefs.enableBlur,
                         onCheckedChange = { enabled ->
                             onUpdatePrefs(prefs.copy(enableBlur = enabled))
@@ -255,9 +263,13 @@ fun ThemeSettingsScreen(
             }
 
             // Navigation section
-            item { SmallTitle(text = "导航") }
+            item { SmallTitle(text = "导航", insideMargin = ThemeSmallTitleMargin) }
             item {
-                HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
                     HyperSwitchPreference(
                         title = "导航栏角标",
                         summary = "在导航栏显示已启用增强项的数量",
