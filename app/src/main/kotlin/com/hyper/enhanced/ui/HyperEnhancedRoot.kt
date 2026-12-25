@@ -3,7 +3,6 @@ package com.hyper.enhanced.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -22,11 +21,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +71,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -120,6 +115,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -154,12 +150,48 @@ import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
+import top.yukonga.miuix.kmp.nav.core.NavBackStack
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+
+@Serializable
+internal sealed interface HyperRoute : NavKey {
+    @Serializable
+    data object Main : HyperRoute
+
+    @Serializable
+    data class HostApp(val packageName: String) : HyperRoute
+
+    @Serializable
+    data object ThemeSettings : HyperRoute
+
+    @Serializable
+    data object XiaoAiMusicSources : HyperRoute
+}
+
+internal fun NavBackStack.pushUnique(route: HyperRoute) {
+    if (route !in this) {
+        add(route)
+    }
+}
+
+internal fun NavBackStack.popSafe() {
+    if (size > 1) {
+        removeAt(lastIndex)
+    }
+}
 
 private data class HyperNavTab(
     val label: String,
@@ -389,38 +421,12 @@ fun HyperEnhancedRoot(
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
-    val saveableStateHolder = rememberSaveableStateHolder()
-    var subRouteStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    var prevRoute by remember { mutableStateOf<String?>(null) }
+    val navBackStack = rememberNavBackStack<HyperRoute>(HyperRoute.Main)
+    val isOnRootRoute by remember(navBackStack) { derivedStateOf { navBackStack.size <= 1 } }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val activeSubRoute = subRouteStack.lastOrNull()
     val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
-
-    LaunchedEffect(activeSubRoute, subRouteStack) {
-        val popped = prevRoute
-        prevRoute = activeSubRoute
-        if (popped != null && popped != activeSubRoute && popped !in subRouteStack) {
-            kotlinx.coroutines.delay(320L)
-            if (popped !in subRouteStack) {
-                saveableStateHolder.removeState(popped)
-            }
-        }
-    }
-
-    // Android predictive back / gesture navigation adaptation (no redundant haptics on back)
-    BackHandler(enabled = subRouteStack.isNotEmpty()) {
-        subRouteStack = subRouteStack.dropLast(1)
-    }
-    BackHandler(enabled = activeSubRoute == null && isOnHomeTab && searchQuery.isNotEmpty()) {
-        searchQuery = ""
-    }
-    BackHandler(enabled = activeSubRoute == null && !isOnHomeTab) {
-        coroutineScope.launch {
-            pagerState.animateScrollToPage(0)
-        }
-    }
 
     val navItems = remember {
         listOf(
@@ -493,180 +499,184 @@ fun HyperEnhancedRoot(
                     }
                 )
             } else {
-            AnimatedContent(
-                targetState = activeSubRoute,
-                transitionSpec = {
-                    fun routeDepth(route: String?): Int = when (route) {
-                        null -> 0
-                        "__xiaoai_music_sources__" -> 2
-                        else -> 1
+            val navCornerRadius = rememberNavSystemCornerRadius()
+            val navBackdropColor = MiuixTheme.colorScheme.background
+            val navEffects = remember(navCornerRadius, navBackdropColor) {
+                NavDisplayEffects(
+                    enableCornerClip = true,
+                    cornerClipRadius = navCornerRadius,
+                    cornerClipMode = NavCornerClipMode.Leading,
+                    dimAmount = 0.5f,
+                    blockInputDuringTransition = false,
+                    backdropColor = navBackdropColor
+                )
+            }
+            val swipeBackDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                NavSwipeDirection.RightToLeft
+            } else {
+                NavSwipeDirection.LeftToRight
+            }
+            NavDisplay(
+                backStack = navBackStack,
+                modifier = Modifier.fillMaxSize(),
+                onBack = { navBackStack.popSafe() },
+                transition = NavTransitions.MiuixDefault,
+                effects = navEffects
+            ) {
+                entry<HyperRoute.Main>(swipeDismiss = NavSwipeDirection.None) {
+                    BackHandler(enabled = isOnHomeTab && searchQuery.isNotEmpty()) {
+                        searchQuery = ""
                     }
-                    val isForward = routeDepth(targetState) >= routeDepth(initialState)
-                    val transform = if (isForward) {
-                        (slideInHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeIn(tween(220)))
-                            .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeOut(tween(180)))
-                    } else {
-                        (slideInHorizontally(HyperMotion.SpatialSpring) { -it / 6 } + fadeIn(tween(220)))
-                            .togetherWith(slideOutHorizontally(HyperMotion.SpatialSpring) { it / 5 } + fadeOut(tween(180)))
-                    }
-                    transform.apply {
-                        targetContentZIndex = if (isForward) 1f else 0f
-                    }
-                },
-                label = "subScreenTransition"
-            ) { route ->
-                saveableStateHolder.SaveableStateProvider(key = route ?: "__main_tabs__") {
-                when {
-                    route == "__theme_settings__" -> {
-                        ThemeSettingsScreen(
-                            prefs = prefs,
-                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
-                            onUpdatePrefs = onUpdatePrefs
-                        )
-                    }
-                    route == "__xiaoai_music_sources__" -> {
-                        XiaoAiMusicSourcesScreen(
-                            prefs = prefs,
-                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
-                            onUpdatePrefs = onUpdatePrefs
-                        )
-                    }
-                    route != null -> {
-                        HostAppDetailScreen(
-                            packageName = route,
-                            env = env,
-                            prefs = prefs,
-                            onBack = { subRouteStack = subRouteStack.dropLast(1) },
-                            onRefreshEnv = {
-                                haptics.tap()
-                                onRefreshEnv()
-                            },
-                            onUpdatePrefs = onUpdatePrefs,
-                            onShowFeedback = onShowFeedback,
-                            onRebootDevice = {
-                                haptics.confirm()
-                                onRebootDevice()
-                            },
-                            onOpenXiaoAiMusicSources = {
-                                haptics.tap()
-                                if ("__xiaoai_music_sources__" !in subRouteStack) {
-                                    subRouteStack = subRouteStack + "__xiaoai_music_sources__"
-                                }
-                            },
-                            onConfirmRestartApp = { pkg, name ->
-                                haptics.confirm()
-                                onRestartHostApp(pkg, name)
-                            },
-                            onConfirmRestartPackages = { pkgs, label ->
-                                haptics.confirm()
-                                onRestartHostPackages(pkgs, label)
-                            }
-                        )
-                    }
-                    else -> {
-                        val navBackdrop = rememberLayerBackdrop()
-                        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        val bottomNavPadding = navBarInset + 92.dp
-                        val isAboutActiveProvider = remember(pagerState) {
-                            { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                    BackHandler(enabled = !isOnHomeTab) {
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(0)
                         }
-                        Box(
-                            modifier = Modifier
+                    }
+                    val navBackdrop = rememberLayerBackdrop()
+                    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val bottomNavPadding = navBarInset + 92.dp
+                    val isAboutActiveProvider = remember(pagerState) {
+                        { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MiuixTheme.colorScheme.background)
+                    ) {
+                        val pagerContainerModifier = if (prefs.enableBlur) {
+                            Modifier
                                 .fillMaxSize()
-                                .background(MiuixTheme.colorScheme.background)
-                        ) {
-                            val pagerContainerModifier = if (prefs.enableBlur) {
-                                Modifier
-                                    .fillMaxSize()
-                                    .layerBackdrop(navBackdrop)
-                            } else {
-                                Modifier.fillMaxSize()
-                            }
-                            Box(modifier = pagerContainerModifier) {
-                                HorizontalPager(
-                                    state = pagerState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    beyondViewportPageCount = 2
-                                ) { tab ->
-                                    when (tab) {
-                                        0 -> HomeAppsTab(
-                                            env = env,
-                                            lsposedFramework = lsposedFramework,
-                                            prefs = prefs,
-                                            searchQuery = searchQuery,
-                                            onSearchQueryChange = { searchQuery = it },
-                                            bottomNavPadding = bottomNavPadding,
-                                            onRefreshEnv = {
-                                                haptics.tap()
-                                                onRefreshEnv()
-                                            },
-                                            onToggleGlobalEnabled = { enabled ->
-                                                haptics.tick()
-                                                onUpdatePrefs(prefs.copy(globalEnabled = enabled))
-                                            },
-                                            onOpenHostApp = { pkg ->
-                                                subRouteStack = listOf(pkg)
-                                            },
-                                            onRestartRegularScopes = {
-                                                haptics.confirm()
-                                                onRestartRegularScopes()
-                                            },
-                                            onRestartSystemUi = {
-                                                haptics.confirm()
-                                                onRestartSystemUi()
-                                            },
-                                            onRebootDevice = {
-                                                haptics.confirm()
-                                                onRebootDevice()
-                                            }
-                                        )
-                                        1 -> SettingsTab(
-                                            prefs = prefs,
-                                            env = env,
-                                            bottomNavPadding = bottomNavPadding,
-                                            onOpenThemeSettings = {
-                                                haptics.tap()
-                                                subRouteStack = listOf("__theme_settings__")
-                                            },
-                                            onGrantPermissionsRoot = {
-                                                haptics.confirm()
-                                                onGrantPermissionsRoot()
-                                            }
-                                        )
-                                        else -> AboutScreen(
-                                            isActiveTabProvider = isAboutActiveProvider,
-                                            bottomNavPadding = bottomNavPadding,
-                                            onOpenOnboarding = { replayOnboarding = true }
-                                        )
-                                    }
+                                .layerBackdrop(navBackdrop)
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+                        Box(modifier = pagerContainerModifier) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                beyondViewportPageCount = 2
+                            ) { tab ->
+                                when (tab) {
+                                    0 -> HomeAppsTab(
+                                        env = env,
+                                        lsposedFramework = lsposedFramework,
+                                        prefs = prefs,
+                                        searchQuery = searchQuery,
+                                        onSearchQueryChange = { searchQuery = it },
+                                        bottomNavPadding = bottomNavPadding,
+                                        onRefreshEnv = {
+                                            haptics.tap()
+                                            onRefreshEnv()
+                                        },
+                                        onToggleGlobalEnabled = { enabled ->
+                                            haptics.tick()
+                                            onUpdatePrefs(prefs.copy(globalEnabled = enabled))
+                                        },
+                                        onOpenHostApp = { pkg ->
+                                            navBackStack.pushUnique(HyperRoute.HostApp(pkg))
+                                        },
+                                        onRestartRegularScopes = {
+                                            haptics.confirm()
+                                            onRestartRegularScopes()
+                                        },
+                                        onRestartSystemUi = {
+                                            haptics.confirm()
+                                            onRestartSystemUi()
+                                        },
+                                        onRebootDevice = {
+                                            haptics.confirm()
+                                            onRebootDevice()
+                                        }
+                                    )
+                                    1 -> SettingsTab(
+                                        prefs = prefs,
+                                        env = env,
+                                        bottomNavPadding = bottomNavPadding,
+                                        onOpenThemeSettings = {
+                                            haptics.tap()
+                                            navBackStack.pushUnique(HyperRoute.ThemeSettings)
+                                        },
+                                        onGrantPermissionsRoot = {
+                                            haptics.confirm()
+                                            onGrantPermissionsRoot()
+                                        }
+                                    )
+                                    else -> AboutScreen(
+                                        isActiveTabProvider = isAboutActiveProvider,
+                                        bottomNavPadding = bottomNavPadding,
+                                        onOpenOnboarding = { replayOnboarding = true }
+                                    )
                                 }
                             }
-
-                            DraggableFloatingNavBar(
-                                items = navItems,
-                                pagerState = pagerState,
-                                homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
-                                backdrop = navBackdrop,
-                                enableBlur = prefs.enableBlur,
-                                onSelect = { targetIndex ->
-                                    if (targetIndex != pagerState.currentPage) {
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(targetIndex)
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
                         }
+
+                        DraggableFloatingNavBar(
+                            items = navItems,
+                            pagerState = pagerState,
+                            homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
+                            backdrop = navBackdrop,
+                            enableBlur = prefs.enableBlur,
+                            onSelect = { targetIndex ->
+                                if (targetIndex != pagerState.currentPage) {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(targetIndex)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
                     }
                 }
+                entry<HyperRoute.HostApp>(swipeDismiss = swipeBackDirection) { route ->
+                    HostAppDetailScreen(
+                        packageName = route.packageName,
+                        env = env,
+                        prefs = prefs,
+                        onBack = { navBackStack.popSafe() },
+                        onRefreshEnv = {
+                            haptics.tap()
+                            onRefreshEnv()
+                        },
+                        onUpdatePrefs = onUpdatePrefs,
+                        onShowFeedback = onShowFeedback,
+                        onRebootDevice = {
+                            haptics.confirm()
+                            onRebootDevice()
+                        },
+                        onOpenXiaoAiMusicSources = {
+                            haptics.tap()
+                            navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
+                        },
+                        onConfirmRestartApp = { pkg, name ->
+                            haptics.confirm()
+                            onRestartHostApp(pkg, name)
+                        },
+                        onConfirmRestartPackages = { pkgs, label ->
+                            haptics.confirm()
+                            onRestartHostPackages(pkgs, label)
+                        }
+                    )
+                }
+                entry<HyperRoute.ThemeSettings>(swipeDismiss = swipeBackDirection) {
+                    ThemeSettingsScreen(
+                        prefs = prefs,
+                        onBack = { navBackStack.popSafe() },
+                        onUpdatePrefs = onUpdatePrefs
+                    )
+                }
+                entry<HyperRoute.XiaoAiMusicSources>(swipeDismiss = swipeBackDirection) {
+                    XiaoAiMusicSourcesScreen(
+                        prefs = prefs,
+                        onBack = { navBackStack.popSafe() },
+                        onUpdatePrefs = onUpdatePrefs
+                    )
                 }
             }
             }
 
             val feedbackBottomOffset = when {
                 showOnboarding -> 92.dp
-                activeSubRoute == null -> 84.dp
+                isOnRootRoute -> 84.dp
                 else -> 24.dp
             }
             HyperFeedbackPillOverlay(
@@ -1842,16 +1852,22 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "音乐播放源增强") }
                     item {
                         val pm = LocalContext.current.packageManager
-                        val includeCount = remember(prefs.xiaoAiMusicIncludePackages) {
-                            prefs.xiaoAiMusicIncludePackages.count { pkg ->
-                                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                        val musicOverrideCounts by produceState(
+                            initialValue = 0 to 0,
+                            key1 = prefs.xiaoAiMusicIncludePackages,
+                            key2 = prefs.xiaoAiMusicExcludePackages
+                        ) {
+                            value = withContext(Dispatchers.IO) {
+                                val inc = prefs.xiaoAiMusicIncludePackages.count { pkg ->
+                                    runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                                }
+                                val exc = prefs.xiaoAiMusicExcludePackages.count { pkg ->
+                                    runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                                }
+                                inc to exc
                             }
                         }
-                        val excludeCount = remember(prefs.xiaoAiMusicExcludePackages) {
-                            prefs.xiaoAiMusicExcludePackages.count { pkg ->
-                                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
-                            }
-                        }
+                        val (includeCount, excludeCount) = musicOverrideCounts
                         val manageSummary = if (includeCount == 0 && excludeCount == 0) {
                             "已自动识别本机音乐应用，可手动补充或排除"
                         } else {
