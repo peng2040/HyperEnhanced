@@ -8,6 +8,7 @@ local.properties
 *.hprof
 captures/
 APKS/
+references/
 .DS_Store
 Thumbs.db
 **/bin/
