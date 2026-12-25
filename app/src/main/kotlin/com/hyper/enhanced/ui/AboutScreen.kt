@@ -93,6 +93,11 @@ private val INTEGRATED_MODULES = listOf(
         title = "Hyper Helper",
         summary = "HowieHChen | Settings Google Entry · AGPL-3.0",
         url = "https://github.com/HowieHChen/XiaomiHelper"
+    ),
+    AboutCreditItem(
+        title = "FanqieHook",
+        summary = "afwfv | 番茄小说去广告 · MIT",
+        url = "https://github.com/afwfv/FanqieHook"
     )
 )
 

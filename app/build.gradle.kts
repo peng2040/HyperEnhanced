@@ -112,6 +112,7 @@ dependencies {
     implementation(project(":feature-reminder"))
     implementation(project(":feature-passkey"))
     implementation(project(":feature-superlyric"))
+    implementation(project(":feature-fanqie"))
 
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)

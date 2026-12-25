@@ -9,7 +9,13 @@ plugins {
 subprojects {
     tasks.configureEach {
         if (name.startsWith("check") && name.endsWith("AarMetadata")) {
-            enabled = false
+            val projPath = project.path
+            val needsSkip = projPath == ":app" ||
+                projPath == ":core-hook" ||
+                projPath.startsWith(":feature-superlyric")
+            if (needsSkip) {
+                enabled = false
+            }
         }
     }
 }

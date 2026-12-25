@@ -26,6 +26,10 @@ data class EnvironmentStatus(
     val standaloneSuperLyricVersion: String = "",
     val standaloneHyperHelperInstalled: Boolean = false,
     val standaloneHyperHelperVersion: String = "",
+    val fanqieInstalled: Boolean = false,
+    val fanqieVersion: String = "",
+    val standaloneFanqieHookInstalled: Boolean = false,
+    val standaloneFanqieHookVersion: String = "",
     val installedSuperLyricMusicVersions: Map<String, String> = emptyMap(),
     val lsposedScopes: Set<String>? = null,
     val scopeHookHealth: Map<String, Boolean> = emptyMap(),
@@ -52,6 +56,8 @@ object HyperOsEnvironment {
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
     const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
     const val PKG_HYPERHELPER_STANDALONE = "dev.lackluster.mihelper"
+    const val PKG_FANQIE = "com.dragon.read"
+    const val PKG_FANQIE_STANDALONE = "dev.operit.fanqiehook"
     const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
     const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
     const val KEY_SETTINGS_HEALTH = "settings:google"
@@ -100,6 +106,8 @@ object HyperOsEnvironment {
         val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
         val standaloneSuperLyricVer = getVersionLabel(pm, PKG_SUPERLYRIC_STANDALONE)
         val standaloneHyperHelperVer = getVersionLabel(pm, PKG_HYPERHELPER_STANDALONE)
+        val fanqieVer = getVersionLabel(pm, PKG_FANQIE)
+        val standaloneFanqieVer = getVersionLabel(pm, PKG_FANQIE_STANDALONE)
         val installedMusicVersions = buildMap {
             for (pkg in SUPERLYRIC_MUSIC_PACKAGES) {
                 val ver = getVersionLabel(pm, pkg)
@@ -127,6 +135,10 @@ object HyperOsEnvironment {
             standaloneSuperLyricVersion = standaloneSuperLyricVer,
             standaloneHyperHelperInstalled = standaloneHyperHelperVer.isNotEmpty(),
             standaloneHyperHelperVersion = standaloneHyperHelperVer,
+            fanqieInstalled = fanqieVer.isNotEmpty(),
+            fanqieVersion = fanqieVer,
+            standaloneFanqieHookInstalled = standaloneFanqieVer.isNotEmpty(),
+            standaloneFanqieHookVersion = standaloneFanqieVer,
             installedSuperLyricMusicVersions = installedMusicVersions,
             lsposedScopes = lsposedScopes,
             scopeHookHealth = healthSnapshot.health,
@@ -165,6 +177,7 @@ object HyperOsEnvironment {
             "  read_status \"$KEY_SETTINGS_HEALTH\" \"/data/data/com.android.settings/files/hyper_enhanced_settings_status.json\"",
             "fi",
             "read_status \"$KEY_SUPERLYRIC_SYSTEM_HEALTH\" \"/data/system/hyper_enhanced/superlyric_status.json\"",
+            "read_status \"com.dragon.read\" \"/data/data/com.dragon.read/files/hyper_enhanced_hook_status.json\"",
             *SUPERLYRIC_MUSIC_PACKAGES.map { pkg ->
                 "read_status \"$pkg\" \"/data/data/$pkg/files/hyper_enhanced_hook_status.json\""
             }.toTypedArray()

@@ -21,6 +21,7 @@ dependencies {
     compileOnly(libs.libxposed.api)
     implementation(project(":feature-passkey"))
     implementation(project(":feature-superlyric"))
+    implementation(project(":feature-fanqie"))
     implementation(project(":feature-xiaoai"))
     implementation(libs.dexkit)
     implementation(libs.kotlinx.serialization.json)

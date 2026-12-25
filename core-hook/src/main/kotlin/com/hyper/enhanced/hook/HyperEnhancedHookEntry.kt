@@ -13,6 +13,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.hyper.enhanced.fanqie.FanqieConstants
+import com.hyper.enhanced.fanqie.FanqieHookCoordinator
 import com.hyper.enhanced.passkey.PasskeyConstants
 import com.hyper.enhanced.passkey.PasskeyHookCoordinator
 import com.hyper.enhanced.superlyric.SuperLyricHookCoordinator
@@ -67,6 +69,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
     private val settingsGoogleHook by lazy { SettingsGoogleEntryHook(this) }
     private val superLyricCoordinator by lazy { SuperLyricHookCoordinator(this) }
+    private val fanqieCoordinator by lazy { FanqieHookCoordinator(this) }
     private val xiaoAiMusicCoordinator by lazy {
         XiaoAiMusicSourceHookCoordinator(
             module = this,
@@ -105,6 +108,7 @@ class HyperEnhancedHookEntry : XposedModule() {
             }
             PasskeyConstants.PKG_SECURITY_CENTER,
             PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param)
+            FanqieConstants.PKG_FANQIE -> fanqieCoordinator.onPackageReady(param, loadedProcessName)
         }
     }
 

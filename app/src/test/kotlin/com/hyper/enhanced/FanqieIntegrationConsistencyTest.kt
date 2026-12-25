@@ -1,0 +1,42 @@
+package com.hyper.enhanced
+
+import com.hyper.enhanced.fanqie.FanqieConstants
+import com.hyper.enhanced.root.HyperOsEnvironment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class FanqieIntegrationConsistencyTest {
+
+    private fun resolveAppMainDir(): File {
+        val candidates = listOf(
+            File("src/main"),
+            File("app/src/main")
+        )
+        return candidates.firstOrNull { it.isDirectory }
+            ?: error("Cannot locate app/src/main from CWD: ${File(".").absolutePath}")
+    }
+
+    @Test
+    fun coreRootAndFanqieConstantsStayInSync() {
+        assertEquals(FanqieConstants.PKG_FANQIE, HyperOsEnvironment.PKG_FANQIE)
+        assertEquals(FanqieConstants.PKG_STANDALONE, HyperOsEnvironment.PKG_FANQIE_STANDALONE)
+    }
+
+    @Test
+    fun scopeListIncludesFanqieOnlyAndExcludesHongguo() {
+        val scopeFile = File(resolveAppMainDir(), "resources/META-INF/xposed/scope.list")
+        val scopes = scopeFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        assertTrue("scope.list must contain com.dragon.read", "com.dragon.read" in scopes)
+        assertFalse("scope.list must not contain com.phoenix.read", "com.phoenix.read" in scopes)
+    }
+
+    @Test
+    fun manifestQueriesDeclareFanqieAndStandaloneModule() {
+        val manifest = File(resolveAppMainDir(), "AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("""<package android:name="com.dragon.read" />"""))
+        assertTrue(manifest.contains("""<package android:name="dev.operit.fanqiehook" />"""))
+    }
+}

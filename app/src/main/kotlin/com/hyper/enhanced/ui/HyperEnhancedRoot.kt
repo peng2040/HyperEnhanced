@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastRoundToInt
 import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.ModulePreferences
+import com.hyper.enhanced.fanqie.FanqieConstants
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
@@ -209,7 +210,7 @@ private enum class PowerMenuAction(
         title = "重启常规作用域",
         summary = "不含 SystemUI 与系统框架",
         dialogTitle = "确认重启常规作用域？",
-        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家与扫一扫进程，使最新配置生效（不含 SystemUI 与系统框架）。",
+        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫与番茄小说进程，使最新配置生效（不含 SystemUI 与系统框架）。",
         confirmLabel = "确认重启"
     ),
     RESTART_SYSTEM_UI(
@@ -264,6 +265,7 @@ private fun scopeDisplayName(pkg: String): String = when (pkg) {
     HyperOsEnvironment.PKG_SETTINGS -> "系统设置"
     HyperOsEnvironment.PKG_SECURITY_CENTER -> "手机管家"
     HyperOsEnvironment.PKG_XIAOMI_SCANNER -> "扫一扫"
+    HyperOsEnvironment.PKG_FANQIE -> "番茄小说"
     else -> SuperLyricConstants.SUPPORTED_MUSIC_APPS.firstOrNull { it.packageName == pkg }?.displayName ?: pkg
 }
 
@@ -275,6 +277,7 @@ private fun isScopeInstalled(env: EnvironmentStatus, pkg: String): Boolean = whe
     HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank()
     HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
     HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
+    HyperOsEnvironment.PKG_FANQIE -> env.fanqieInstalled
     in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> env.installedSuperLyricMusicVersions.containsKey(pkg)
     else -> true
 }
@@ -380,6 +383,10 @@ private fun isAppEnvExactMatch(
         HyperOsEnvironment.KEY_PASSKEY_GROUP -> env.sdkInt >= 37 && isHyperOs4
         HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> isHyperOs4
         HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank() && isHyperOs4
+        HyperOsEnvironment.PKG_FANQIE -> {
+            val code = Regex("""\((\d+)\)""").find(env.fanqieVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            env.fanqieInstalled && code != null && code in FanqieConstants.AUDITED_VERSION_CODES
+        }
         else -> false
     }
 }
@@ -470,7 +477,15 @@ fun HyperEnhancedRoot(
                 sysCount + musicCount
             } else 0
             val settings = if (prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
-            cal + xiaoAi + clock + passkey + superLyric + settings
+            val fanqie = if (prefs.fanqieMasterEnabled) {
+                listOf(
+                    prefs.fanqieBlockAds,
+                    prefs.fanqiePurifyUi,
+                    prefs.fanqieUnlockLocalVip,
+                    prefs.fanqieAntiDetect
+                ).count { it }
+            } else 0
+            cal + xiaoAi + clock + passkey + superLyric + settings + fanqie
         }
     }
 
@@ -951,6 +966,14 @@ private fun HomeAppsTab(
     }
     val superLyricActive = superLyricEnabledScopes.size
     val settingsActive = if (globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+    val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
+        listOf(
+            prefs.fanqieBlockAds,
+            prefs.fanqiePurifyUi,
+            prefs.fanqieUnlockLocalVip,
+            prefs.fanqieAntiDetect
+        ).count { it }
+    } else 0
 
     val allApps = remember(
         env,
@@ -963,7 +986,8 @@ private fun HomeAppsTab(
         superLyricTotal,
         superLyricEnabledScopes,
         superLyricInstalledMusic,
-        settingsActive
+        settingsActive,
+        fanqieActive
     ) {
         val calDiag = diagnoseAppScopes(env, calActive, listOf(HyperOsEnvironment.PKG_CALENDAR))
         val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HyperOsEnvironment.PKG_XIAOAI))
@@ -983,6 +1007,7 @@ private fun HomeAppsTab(
             enabledScopePackages = listOf(HyperOsEnvironment.PKG_SETTINGS),
             healthKeyMapper = { HyperOsEnvironment.KEY_SETTINGS_HEALTH }
         )
+        val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HyperOsEnvironment.PKG_FANQIE))
         val calInstalled = env?.calendarInstalled ?: true
         val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
         val clockInstalled = env?.deskClockInstalled ?: true
@@ -1063,6 +1088,17 @@ private fun HomeAppsTab(
                 badgeText = "$settingsActive/1",
                 badgeState = settingsDiag.badgeState,
                 failureSummary = settingsDiag.shortSummary
+            ),
+            HostAppEntry(
+                packageName = HyperOsEnvironment.PKG_FANQIE,
+                displayName = "番茄小说",
+                verifiedVersion = "7.4.3.32",
+                installedVersion = env?.fanqieVersion.orEmpty().ifBlank { "未知" },
+                installed = env?.fanqieInstalled ?: true,
+                keywords = "番茄 番茄小说 小说 去广告 开屏 阅读器 听书 净化 vip 反检测 fanqie dragon read",
+                badgeText = "$fanqieActive/4",
+                badgeState = fanqieDiag.badgeState,
+                failureSummary = fanqieDiag.shortSummary
             )
         )
     }
@@ -1552,6 +1588,11 @@ private fun HostAppDetailScreen(
             "HyperOS 4",
             env?.settingsVersion.orEmpty().ifBlank { "未知" }
         )
+        HyperOsEnvironment.PKG_FANQIE -> Triple(
+            "番茄小说",
+            "7.4.3.32",
+            env?.fanqieVersion.orEmpty().ifBlank { "未知" }
+        )
         else -> Triple(
             "时钟",
             "18.28.0",
@@ -1565,6 +1606,7 @@ private fun HostAppDetailScreen(
         HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.passkeyMasterEnabled
         HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.superLyricMasterEnabled
         HyperOsEnvironment.PKG_SETTINGS -> prefs.settingsMasterEnabled
+        HyperOsEnvironment.PKG_FANQIE -> prefs.fanqieMasterEnabled
         else -> prefs.deskClockMasterEnabled
     }
     val onToggleAppMaster: (Boolean) -> Unit = { enabled ->
@@ -1575,6 +1617,7 @@ private fun HostAppDetailScreen(
             HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.copy(passkeyMasterEnabled = enabled)
             HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.copy(superLyricMasterEnabled = enabled)
             HyperOsEnvironment.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_FANQIE -> prefs.copy(fanqieMasterEnabled = enabled)
             else -> prefs.copy(deskClockMasterEnabled = enabled)
         }
         onUpdatePrefs(updated)
@@ -1610,6 +1653,14 @@ private fun HostAppDetailScreen(
         } else 0
         HyperOsEnvironment.PKG_SETTINGS ->
             if (prefs.globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+        HyperOsEnvironment.PKG_FANQIE -> if (prefs.globalEnabled && prefs.fanqieMasterEnabled) {
+            listOf(
+                prefs.fanqieBlockAds,
+                prefs.fanqiePurifyUi,
+                prefs.fanqieUnlockLocalVip,
+                prefs.fanqieAntiDetect
+            ).count { it }
+        } else 0
         else -> if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
     }
     val enabledScopePackages = remember(packageName, prefs, superLyricInstalledApps) {
@@ -1636,6 +1687,8 @@ private fun HostAppDetailScreen(
                 }
             HyperOsEnvironment.PKG_SETTINGS ->
                 if (prefs.globalEnabled && prefs.settingsMasterEnabled) listOf(HyperOsEnvironment.PKG_SETTINGS) else emptyList()
+            HyperOsEnvironment.PKG_FANQIE ->
+                if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HyperOsEnvironment.PKG_FANQIE) else emptyList()
             else ->
                 if (prefs.globalEnabled && prefs.deskClockMasterEnabled) listOf(HyperOsEnvironment.PKG_DESKCLOCK) else emptyList()
         }
@@ -2048,6 +2101,85 @@ private fun HostAppDetailScreen(
                         ) {
                             Text(
                                 text = "直接复用小米设置原生 AddGoogleSettingsHeaders 方法，零 DexKit 依赖；关闭开关后不注册任何 Hook。移植自 HowieHChen/XiaomiHelper（AGPL-3.0-or-later），通行密钥相关设置项仍保留在「通行密钥增强」卡片内。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+                HyperOsEnvironment.PKG_FANQIE -> {
+                    val fanqieEnabled = prefs.globalEnabled && prefs.fanqieMasterEnabled
+                    if (env?.standaloneFanqieHookInstalled == true) {
+                        item(key = "fanqie_standalone_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 FanqieHook",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_FANQIE_STANDALONE}（${env.standaloneFanqieHookVersion}）。请先在 LSPosed 管理器中停用原版模块并重启番茄小说，避免重复 Hook。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "去广告与增强") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            HyperSwitchPreference(
+                                title = "去除被动广告",
+                                summary = "拦截开屏、阅读器、听书与短剧推广广告，保留主动触发的激励/金币广告",
+                                checked = prefs.fanqieBlockAds,
+                                enabled = fanqieEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(fanqieBlockAds = it))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "界面净化",
+                                summary = "隐藏 VIP 推广入口与搜索页 AI 悬浮球、横幅及搜索框入口",
+                                checked = prefs.fanqiePurifyUi,
+                                enabled = fanqieEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(fanqiePurifyUi = it))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "放行本地 VIP 判定",
+                                summary = "放行免广告、听书、自动翻页与离线等本地权益闸门（付费正文仍由服务端校验）",
+                                checked = prefs.fanqieUnlockLocalVip,
+                                enabled = fanqieEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(fanqieUnlockLocalVip = it))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "反检测环境隐藏",
+                                summary = "过滤应用列表中的 LSPosed、Root 与本模块等敏感包名",
+                                checked = prefs.fanqieAntiDetect,
+                                enabled = fanqieEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(fanqieAntiDetect = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "源自 afwfv/FanqieHook v0.9.3（MIT），仅作用于番茄小说主进程（com.dragon.read），关闭全部开关后零 Hook、零 DexKit 副作用。修改开关后重启番茄小说即可生效。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

@@ -13,6 +13,7 @@ import com.hyper.enhanced.calendar.CalendarImporter
 import com.hyper.enhanced.calendar.CalendarPresetSpec
 import com.hyper.enhanced.calendar.CalendarPresetsCatalog
 import com.hyper.enhanced.calendar.OnlineIcsFetcher
+import com.hyper.enhanced.fanqie.FanqieConstants
 import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
@@ -55,6 +56,11 @@ data class ModulePreferences(
     val superLyricDexKitCacheVersion: Int = 0,
     val settingsMasterEnabled: Boolean = true,
     val settingsShowGoogleEntry: Boolean = false,
+    val fanqieMasterEnabled: Boolean = true,
+    val fanqieBlockAds: Boolean = true,
+    val fanqiePurifyUi: Boolean = true,
+    val fanqieUnlockLocalVip: Boolean = true,
+    val fanqieAntiDetect: Boolean = true,
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
     val enableModuleReminder: Boolean = true,
@@ -115,6 +121,11 @@ class HyperEnhancedRepository(private val context: Context) {
             superLyricDexKitCacheVersion = prefs.getInt("superlyric_dexkit_cache_version", 0).coerceAtLeast(0),
             settingsMasterEnabled = prefs.getBoolean("settings_master_enabled", true),
             settingsShowGoogleEntry = prefs.getBoolean("settings_show_google_entry", false),
+            fanqieMasterEnabled = prefs.getBoolean("fanqie_master_enabled", true),
+            fanqieBlockAds = prefs.getBoolean("fanqie_block_ads", true),
+            fanqiePurifyUi = prefs.getBoolean("fanqie_purify_ui", true),
+            fanqieUnlockLocalVip = prefs.getBoolean("fanqie_unlock_local_vip", true),
+            fanqieAntiDetect = prefs.getBoolean("fanqie_anti_detect", true),
             importToCalendar = prefs.getBoolean("import_calendar", true),
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
             enableModuleReminder = prefs.getBoolean("enable_reminder", true),
@@ -158,6 +169,11 @@ class HyperEnhancedRepository(private val context: Context) {
             .putInt("superlyric_dexkit_cache_version", updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .putBoolean("settings_master_enabled", updated.settingsMasterEnabled)
             .putBoolean("settings_show_google_entry", updated.settingsShowGoogleEntry)
+            .putBoolean("fanqie_master_enabled", updated.fanqieMasterEnabled)
+            .putBoolean("fanqie_block_ads", updated.fanqieBlockAds)
+            .putBoolean("fanqie_purify_ui", updated.fanqiePurifyUi)
+            .putBoolean("fanqie_unlock_local_vip", updated.fanqieUnlockLocalVip)
+            .putBoolean("fanqie_anti_detect", updated.fanqieAntiDetect)
             .putBoolean("import_calendar", updated.importToCalendar)
             .putBoolean("import_xiaoai", updated.importToXiaoAi)
             .putBoolean("enable_reminder", updated.enableModuleReminder)
@@ -213,6 +229,11 @@ class HyperEnhancedRepository(private val context: Context) {
             old.superLyricDexKitCacheVersion != new.superLyricDexKitCacheVersion ||
             old.settingsMasterEnabled != new.settingsMasterEnabled ||
             old.settingsShowGoogleEntry != new.settingsShowGoogleEntry ||
+            old.fanqieMasterEnabled != new.fanqieMasterEnabled ||
+            old.fanqieBlockAds != new.fanqieBlockAds ||
+            old.fanqiePurifyUi != new.fanqiePurifyUi ||
+            old.fanqieUnlockLocalVip != new.fanqieUnlockLocalVip ||
+            old.fanqieAntiDetect != new.fanqieAntiDetect ||
             old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
             old.calendarInjectPresets != new.calendarInjectPresets ||
             old.calendarInjectExport != new.calendarInjectExport ||
@@ -237,6 +258,7 @@ class HyperEnhancedRepository(private val context: Context) {
         val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
         val superLyricOk = updated.globalEnabled && updated.superLyricMasterEnabled
         val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
+        val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
         val json = JSONObject()
             .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
             .put("calendarMasterEnabled", updated.calendarMasterEnabled)
@@ -250,6 +272,11 @@ class HyperEnhancedRepository(private val context: Context) {
             .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .put("settingsMasterEnabled", updated.settingsMasterEnabled)
             .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
+            .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
+            .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
+            .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
+            .put(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, fanqieOk && updated.fanqieUnlockLocalVip)
+            .put(FanqieConstants.KEY_ANTI_DETECT, fanqieOk && updated.fanqieAntiDetect)
             .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
             .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
             .put("calendarInjectExport", calOk && updated.calendarInjectExport)
@@ -272,7 +299,8 @@ class HyperEnhancedRepository(private val context: Context) {
             HyperOsEnvironment.PKG_DESKCLOCK,
             HyperOsEnvironment.PKG_SETTINGS,
             HyperOsEnvironment.PKG_SECURITY_CENTER,
-            HyperOsEnvironment.PKG_XIAOMI_SCANNER
+            HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+            HyperOsEnvironment.PKG_FANQIE
         ).plus(HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES)
             .filter { pkg ->
             runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
@@ -338,7 +366,8 @@ class HyperEnhancedRepository(private val context: Context) {
                 HyperOsEnvironment.PKG_DESKCLOCK,
                 HyperOsEnvironment.PKG_SETTINGS,
                 HyperOsEnvironment.PKG_SECURITY_CENTER,
-                HyperOsEnvironment.PKG_XIAOMI_SCANNER
+                HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+                HyperOsEnvironment.PKG_FANQIE
             )
         )
     }

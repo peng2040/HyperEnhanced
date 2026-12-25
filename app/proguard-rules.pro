@@ -50,3 +50,7 @@
 }
 -dontwarn android.os.ServiceManager
 -dontwarn de.robv.android.xposed.XposedHelpers
+
+# FanqieHook (MIT)
+-keep class com.hyper.enhanced.fanqie.** { *; }
+-keep class dev.operit.fanqiehook.** { *; }
