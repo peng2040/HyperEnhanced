@@ -19,6 +19,22 @@
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.xiaomi.scanner" />
         <package android:name="io.github.howard20181.hyperpasskey" />
+        <package android:name="com.hchen.superlyric" />
+        <package android:name="com.lidesheng.hyperlyric" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="cn.wenyu.bodian" />
+        <package android:name="com.kugou.android" />
+        <package android:name="com.kugou.android.lite" />
+        <package android:name="com.luna.music" />
+        <package android:name="com.maxmpz.audioplayer" />
+        <package android:name="cmccwm.mobilemusic" />
+        <package android:name="com.miui.player" />
+        <package android:name="cn.kuwo.player" />
+        <package android:name="cn.kuwo.kwmusiccar" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.salt.music" />
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
