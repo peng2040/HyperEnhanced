@@ -45,9 +45,12 @@ enum class AppThemeMode {
 
 data class ModulePreferences(
     val globalEnabled: Boolean = true,
+    val systemMasterEnabled: Boolean = true,
     val calendarMasterEnabled: Boolean = true,
     val xiaoAiMasterEnabled: Boolean = true,
     val deskClockMasterEnabled: Boolean = true,
+    val securityCenterMasterEnabled: Boolean = true,
+    val scannerMasterEnabled: Boolean = true,
     val passkeyMasterEnabled: Boolean = true,
     val superLyricMasterEnabled: Boolean = true,
     val superLyricSystemServiceEnabled: Boolean = true,
@@ -108,13 +111,27 @@ class HyperEnhancedRepository(private val context: Context) {
         val themeModeName = prefs.getString("theme_mode", AppThemeMode.SYSTEM.name)
         val themeMode = runCatching { AppThemeMode.valueOf(themeModeName.orEmpty()) }
             .getOrDefault(AppThemeMode.SYSTEM)
+        val legacyPasskeyMaster = prefs.getBoolean("passkey_master_enabled", true)
+        val legacySuperLyricMaster = prefs.getBoolean("superlyric_master_enabled", true)
         return ModulePreferences(
             globalEnabled = prefs.getBoolean("global_enabled", true),
+            systemMasterEnabled = prefs.getBoolean(
+                "system_master_enabled",
+                legacyPasskeyMaster || legacySuperLyricMaster
+            ),
             calendarMasterEnabled = prefs.getBoolean("cal_master_enabled", true),
             xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
             deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
-            passkeyMasterEnabled = prefs.getBoolean("passkey_master_enabled", true),
-            superLyricMasterEnabled = prefs.getBoolean("superlyric_master_enabled", true),
+            securityCenterMasterEnabled = prefs.getBoolean(
+                "security_center_master_enabled",
+                legacyPasskeyMaster
+            ),
+            scannerMasterEnabled = prefs.getBoolean(
+                "scanner_master_enabled",
+                legacyPasskeyMaster
+            ),
+            passkeyMasterEnabled = legacyPasskeyMaster,
+            superLyricMasterEnabled = legacySuperLyricMaster,
             superLyricSystemServiceEnabled = prefs.getBoolean("superlyric_system_service_enabled", true),
             superLyricDisabledApps = prefs.getStringSet("superlyric_disabled_apps", null)?.toSet() ?: emptySet(),
             superLyricLogLevel = prefs.getInt("superlyric_log_level", 0).coerceIn(0, 3),
@@ -158,9 +175,12 @@ class HyperEnhancedRepository(private val context: Context) {
     fun savePreferences(updated: ModulePreferences) {
         prefs.edit()
             .putBoolean("global_enabled", updated.globalEnabled)
+            .putBoolean("system_master_enabled", updated.systemMasterEnabled)
             .putBoolean("cal_master_enabled", updated.calendarMasterEnabled)
             .putBoolean("xiaoai_master_enabled", updated.xiaoAiMasterEnabled)
             .putBoolean("deskclock_master_enabled", updated.deskClockMasterEnabled)
+            .putBoolean("security_center_master_enabled", updated.securityCenterMasterEnabled)
+            .putBoolean("scanner_master_enabled", updated.scannerMasterEnabled)
             .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
             .putBoolean("superlyric_master_enabled", updated.superLyricMasterEnabled)
             .putBoolean("superlyric_system_service_enabled", updated.superLyricSystemServiceEnabled)
@@ -218,9 +238,12 @@ class HyperEnhancedRepository(private val context: Context) {
 
     fun hasHookConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
         return old.globalEnabled != new.globalEnabled ||
+            old.systemMasterEnabled != new.systemMasterEnabled ||
             old.calendarMasterEnabled != new.calendarMasterEnabled ||
             old.xiaoAiMasterEnabled != new.xiaoAiMasterEnabled ||
             old.deskClockMasterEnabled != new.deskClockMasterEnabled ||
+            old.securityCenterMasterEnabled != new.securityCenterMasterEnabled ||
+            old.scannerMasterEnabled != new.scannerMasterEnabled ||
             old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
             old.superLyricMasterEnabled != new.superLyricMasterEnabled ||
             old.superLyricSystemServiceEnabled != new.superLyricSystemServiceEnabled ||
@@ -252,21 +275,32 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
         if (!RootShell.isRootGranted()) return@withLock false
+        val systemOk = updated.globalEnabled && updated.systemMasterEnabled
         val calOk = updated.globalEnabled && updated.calendarMasterEnabled
         val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
         val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
-        val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
-        val superLyricOk = updated.globalEnabled && updated.superLyricMasterEnabled
         val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
+        val secOk = updated.globalEnabled && updated.securityCenterMasterEnabled
+        val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
         val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
+        val effPasskeySystem = systemOk && updated.passkeySystemServer
+        val effPasskeySettings = settingsOk && updated.passkeySettings
+        val effPasskeySecurity = secOk && updated.passkeySecurityCenter
+        val effPasskeyScanner = scannerOk && updated.passkeyScanner
+        val anyPasskeyActive = effPasskeySystem || effPasskeySettings || effPasskeySecurity || effPasskeyScanner
+        val effSuperLyricSystem = systemOk && updated.superLyricSystemServiceEnabled
+        val anyMusicActive = updated.globalEnabled && HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.any {
+            it !in updated.superLyricDisabledApps
+        }
+        val anySuperLyricActive = effSuperLyricSystem || anyMusicActive
         val json = JSONObject()
             .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
             .put("calendarMasterEnabled", updated.calendarMasterEnabled)
             .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
             .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
-            .put(PasskeyConstants.KEY_PASSKEY_MASTER, updated.passkeyMasterEnabled)
-            .put(SuperLyricConstants.KEY_MASTER_ENABLED, updated.superLyricMasterEnabled)
-            .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, superLyricOk && updated.superLyricSystemServiceEnabled)
+            .put(PasskeyConstants.KEY_PASSKEY_MASTER, anyPasskeyActive)
+            .put(SuperLyricConstants.KEY_MASTER_ENABLED, anySuperLyricActive)
+            .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, effSuperLyricSystem)
             .put(SuperLyricConstants.KEY_DISABLED_APPS, JSONArray(updated.superLyricDisabledApps.sorted()))
             .put(SuperLyricConstants.KEY_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
             .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
@@ -287,10 +321,10 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("xiaoAiMusicIncludePackages", JSONArray(updated.xiaoAiMusicIncludePackages.sorted()))
             .put("xiaoAiMusicExcludePackages", JSONArray(updated.xiaoAiMusicExcludePackages.sorted()))
             .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
-            .put(PasskeyConstants.KEY_SYSTEM_SERVER, passkeyOk && updated.passkeySystemServer)
-            .put(PasskeyConstants.KEY_SETTINGS, passkeyOk && updated.passkeySettings)
-            .put(PasskeyConstants.KEY_SECURITY_CENTER, passkeyOk && updated.passkeySecurityCenter)
-            .put(PasskeyConstants.KEY_SCANNER, passkeyOk && updated.passkeyScanner)
+            .put(PasskeyConstants.KEY_SYSTEM_SERVER, effPasskeySystem)
+            .put(PasskeyConstants.KEY_SETTINGS, effPasskeySettings)
+            .put(PasskeyConstants.KEY_SECURITY_CENTER, effPasskeySecurity)
+            .put(PasskeyConstants.KEY_SCANNER, effPasskeyScanner)
             .toString()
         val pm = context.packageManager
         val installedTargets = listOf(

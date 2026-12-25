@@ -142,7 +142,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Key
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.icon.symbol.Prohibit
@@ -192,6 +192,103 @@ internal fun NavBackStack.popSafe() {
     if (size > 1) {
         removeAt(lastIndex)
     }
+}
+
+internal fun NavBackStack.navigateToPackage(route: HyperRoute) {
+    if (lastOrNull() == route) return
+    if (route in this) {
+        while (size > 1 && last() != route) {
+            removeAt(lastIndex)
+        }
+    } else {
+        add(route)
+    }
+}
+
+internal data class RelatedSettingLink(
+    val packageName: String,
+    val title: String,
+    val summary: String
+)
+
+internal fun buildRelatedSettings(
+    currentPackage: String,
+    installedMusicPackages: Set<String>
+): List<RelatedSettingLink> {
+    val passkeyGroup = listOf(
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_SYSTEM,
+            title = "系统框架 · 通行密钥修复",
+            summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器"
+        ),
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_SETTINGS,
+            title = "系统设置 · 通行密钥入口",
+            summary = "恢复通行密钥/自动填充设置项并修复第三方管理器开关"
+        ),
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_SECURITY_CENTER,
+            title = "手机管家 · 防重置保护",
+            summary = "拦截开机或后台静默重置自动填充与凭据管理服务"
+        ),
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+            title = "扫一扫 · 扫码放行",
+            summary = "阻止小米扫一扫劫持 FIDO / Passkey 二维码"
+        )
+    )
+    val scheduleGroup = listOf(
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_CALENDAR,
+            title = "日历 · .ics 与合订集",
+            summary = "导入/导出课表与预设日历合订集"
+        ),
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_XIAOAI,
+            title = "超级小爱 · 课表与提醒",
+            summary = "教务导入复活、课程提醒入口与音乐播放源"
+        ),
+        RelatedSettingLink(
+            packageName = HyperOsEnvironment.PKG_DESKCLOCK,
+            title = "时钟 · 课表闹钟总控",
+            summary = "早课/午休闹钟与实时上课倒计时总控入口"
+        )
+    )
+    val links = LinkedHashMap<String, RelatedSettingLink>()
+    fun addLink(link: RelatedSettingLink) {
+        if (link.packageName != currentPackage && link.packageName !in links) {
+            links[link.packageName] = link
+        }
+    }
+    if (passkeyGroup.any { it.packageName == currentPackage }) {
+        passkeyGroup.forEach(::addLink)
+    }
+    if (scheduleGroup.any { it.packageName == currentPackage }) {
+        scheduleGroup.forEach(::addLink)
+    }
+    if (currentPackage == HyperOsEnvironment.PKG_SYSTEM) {
+        SuperLyricConstants.SUPPORTED_MUSIC_APPS
+            .filter { it.packageName in installedMusicPackages }
+            .sortedBy { it.displayName.lowercase() }
+            .forEach { spec ->
+                addLink(
+                    RelatedSettingLink(
+                        packageName = spec.packageName,
+                        title = "${spec.displayName} · 超级歌词适配",
+                        summary = "管理该音乐应用的歌词提取开关"
+                    )
+                )
+            }
+    } else if (currentPackage in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES) {
+        addLink(
+            RelatedSettingLink(
+                packageName = HyperOsEnvironment.PKG_SYSTEM,
+                title = "系统框架 · 超级歌词服务",
+                summary = "管理 super_lyric.v4 / 3.x 服务、生态探测与调试选项"
+            )
+        )
+    }
+    return links.values.toList()
 }
 
 private data class HyperNavTab(
@@ -289,14 +386,27 @@ private fun isScopeChecked(scopes: Set<String>, pkg: String): Boolean =
         pkg in scopes
     }
 
+private data class HealthCheckTarget(
+    val scopePackage: String,
+    val healthKey: String = scopePackage
+)
+
+private fun healthDisplayName(target: HealthCheckTarget): String = when (target.healthKey) {
+    HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH -> "系统框架（超级歌词）"
+    HyperOsEnvironment.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
+    HyperOsEnvironment.PKG_SYSTEM -> "系统框架（通行密钥）"
+    HyperOsEnvironment.PKG_SETTINGS -> "系统设置（通行密钥）"
+    else -> scopeDisplayName(target.scopePackage)
+}
+
 private fun diagnoseAppScopes(
     env: EnvironmentStatus?,
     activeCount: Int,
-    enabledScopePackages: List<String>,
-    healthKeyMapper: (String) -> String = { it }
+    targets: List<HealthCheckTarget>
 ): ScopeDiagnostic {
     if (activeCount == 0 || env == null) return ScopeDiagnostic(HookBadgeState.DISABLED)
 
+    val enabledScopePackages = targets.map { it.scopePackage }.distinct()
     val reasons = ArrayList<String>()
     val missingInstalled = enabledScopePackages.filter { !isScopeInstalled(env, it) }
     missingInstalled.forEach { pkg ->
@@ -322,26 +432,32 @@ private fun diagnoseAppScopes(
         emptyList()
     }
 
-    val failedHooks = enabledScopePackages.filter { env.scopeHookHealth[healthKeyMapper(it)] == false }
-    failedHooks.forEach { pkg ->
-        val err = env.scopeHookErrors[healthKeyMapper(pkg)]?.takeIf { it.isNotBlank() }
-        reasons.add("「${scopeDisplayName(pkg)}」Hook 失败：${err ?: "目标类或方法匹配异常"}")
+    val failedHooks = targets.filter { env.scopeHookHealth[it.healthKey] == false }
+    failedHooks.forEach { target ->
+        val err = env.scopeHookErrors[target.healthKey]?.takeIf { it.isNotBlank() }
+        reasons.add("「${healthDisplayName(target)}」Hook 失败：${err ?: "目标类或方法匹配异常"}")
     }
 
-    val failedScopeSet = (missingInstalled + missingScopes + failedHooks).toSet()
-    val partialHooks = enabledScopePackages.filter { pkg ->
-        pkg !in failedScopeSet && env.scopeHookPartial[healthKeyMapper(pkg)] == true
+    val failedScopeSet = (missingInstalled + missingScopes).toSet()
+    val failedHealthKeys = failedHooks.map { it.healthKey }.toSet()
+    val partialHooks = targets.filter { target ->
+        target.scopePackage !in failedScopeSet &&
+            target.healthKey !in failedHealthKeys &&
+            env.scopeHookPartial[target.healthKey] == true
     }
-    partialHooks.forEach { pkg ->
-        val err = env.scopeHookErrors[healthKeyMapper(pkg)]?.takeIf { it.isNotBlank() }
-        reasons.add("「${scopeDisplayName(pkg)}」部分 Hook 未命中：${err ?: "部分功能未适配"}")
+    partialHooks.forEach { target ->
+        val err = env.scopeHookErrors[target.healthKey]?.takeIf { it.isNotBlank() }
+        reasons.add("「${healthDisplayName(target)}」部分 Hook 未命中：${err ?: "部分功能未适配"}")
     }
 
     if (reasons.isEmpty()) return ScopeDiagnostic(HookBadgeState.ACTIVE)
 
-    val allScopesFailed = !env.lsposedActive ||
-        (enabledScopePackages.isNotEmpty() && failedScopeSet.size >= enabledScopePackages.size)
-    val isPartial = !allScopesFailed
+    val failedTargetCount = targets.count { target ->
+        target.scopePackage in failedScopeSet || target.healthKey in failedHealthKeys
+    }
+    val allTargetsFailed = !env.lsposedActive ||
+        (targets.isNotEmpty() && failedTargetCount >= targets.size)
+    val isPartial = !allTargetsFailed
 
     val shortSummary = when {
         !env.lsposedActive -> "LSPosed 模块未激活"
@@ -350,9 +466,9 @@ private fun diagnoseAppScopes(
         missingInstalled.isNotEmpty() ->
             "未安装：${missingInstalled.joinToString("、") { scopeDisplayName(it) }}"
         failedHooks.isNotEmpty() ->
-            "${failedHooks.joinToString("、") { scopeDisplayName(it) }} Hook 失败"
+            "${failedHooks.joinToString("、") { healthDisplayName(it) }} Hook 失败"
         partialHooks.isNotEmpty() ->
-            "${partialHooks.joinToString("、") { scopeDisplayName(it) }} 部分生效"
+            "${partialHooks.joinToString("、") { healthDisplayName(it) }} 部分生效"
         else -> reasons.first()
     }
     return ScopeDiagnostic(
@@ -375,18 +491,21 @@ private fun isAppEnvExactMatch(
         env.hyperOsVersion.contains("HyperOS 4", ignoreCase = true) ||
         env.hyperOsVersion.contains("4.")
     return when (packageName) {
+        HyperOsEnvironment.PKG_SYSTEM -> env.sdkInt >= 37 && isHyperOs4
         HyperOsEnvironment.PKG_CALENDAR ->
             env.calendarVersion.substringBefore(" (").trim() == verifiedVersion
         HyperOsEnvironment.PKG_DESKCLOCK ->
             env.deskClockVersion.substringBefore(" (").trim() == verifiedVersion
         HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled && isHyperOs4
-        HyperOsEnvironment.KEY_PASSKEY_GROUP -> env.sdkInt >= 37 && isHyperOs4
-        HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> isHyperOs4
         HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank() && isHyperOs4
+        HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank() && isHyperOs4
+        HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_FANQIE -> {
             val code = Regex("""\((\d+)\)""").find(env.fanqieVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
             env.fanqieInstalled && code != null && code in FanqieConstants.AUDITED_VERSION_CODES
         }
+        in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES ->
+            env.installedSuperLyricMusicVersions.containsKey(packageName)
         else -> false
     }
 }
@@ -446,6 +565,18 @@ fun HyperEnhancedRoot(
     val enabledFeatureCount = remember(prefs, env) {
         if (!prefs.globalEnabled) 0
         else {
+            val sys = if (prefs.systemMasterEnabled) {
+                listOf(
+                    prefs.passkeySystemServer,
+                    prefs.superLyricSystemServiceEnabled
+                ).count { it }
+            } else 0
+            val settings = if (prefs.settingsMasterEnabled) {
+                listOf(
+                    prefs.passkeySettings,
+                    prefs.settingsShowGoogleEntry
+                ).count { it }
+            } else 0
             val cal = if (prefs.calendarMasterEnabled) {
                 listOf(
                     prefs.calendarInjectIcsImport,
@@ -462,21 +593,8 @@ fun HyperEnhancedRoot(
                 ).count { it }
             } else 0
             val clock = if (prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
-            val passkey = if (prefs.passkeyMasterEnabled) {
-                listOf(
-                    prefs.passkeySystemServer,
-                    prefs.passkeySettings,
-                    prefs.passkeySecurityCenter,
-                    prefs.passkeyScanner
-                ).count { it }
-            } else 0
-            val superLyric = if (prefs.superLyricMasterEnabled) {
-                val sysCount = if (prefs.superLyricSystemServiceEnabled) 1 else 0
-                val installedMusic = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
-                val musicCount = installedMusic.count { it !in prefs.superLyricDisabledApps }
-                sysCount + musicCount
-            } else 0
-            val settings = if (prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+            val sec = if (prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) 1 else 0
+            val scanner = if (prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
             val fanqie = if (prefs.fanqieMasterEnabled) {
                 listOf(
                     prefs.fanqieBlockAds,
@@ -485,7 +603,9 @@ fun HyperEnhancedRoot(
                     prefs.fanqieAntiDetect
                 ).count { it }
             } else 0
-            cal + xiaoAi + clock + passkey + superLyric + settings + fanqie
+            val music = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
+                .count { it !in prefs.superLyricDisabledApps }
+            sys + settings + cal + xiaoAi + clock + sec + scanner + fanqie + music
         }
     }
 
@@ -662,13 +782,13 @@ fun HyperEnhancedRoot(
                             haptics.tap()
                             navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
                         },
+                        onNavigateToHostApp = { targetPkg ->
+                            haptics.tap()
+                            navBackStack.navigateToPackage(HyperRoute.HostApp(targetPkg))
+                        },
                         onConfirmRestartApp = { pkg, name ->
                             haptics.confirm()
                             onRestartHostApp(pkg, name)
-                        },
-                        onConfirmRestartPackages = { pkgs, label ->
-                            haptics.confirm()
-                            onRestartHostPackages(pkgs, label)
                         }
                     )
                 }
@@ -925,6 +1045,30 @@ private fun HomeAppsTab(
         label = "heroWatermarkAlpha"
     )
 
+    val systemTargets = remember(prefs) {
+        if (!prefs.globalEnabled || !prefs.systemMasterEnabled) emptyList()
+        else buildList {
+            if (prefs.passkeySystemServer) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.PKG_SYSTEM))
+            }
+            if (prefs.superLyricSystemServiceEnabled) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH))
+            }
+        }
+    }
+    val systemActive = systemTargets.size
+    val settingsTargets = remember(prefs) {
+        if (!prefs.globalEnabled || !prefs.settingsMasterEnabled) emptyList()
+        else buildList {
+            if (prefs.passkeySettings) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SETTINGS, HyperOsEnvironment.PKG_SETTINGS))
+            }
+            if (prefs.settingsShowGoogleEntry) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SETTINGS, HyperOsEnvironment.KEY_SETTINGS_HEALTH))
+            }
+        }
+    }
+    val settingsActive = settingsTargets.size
     val calActive = if (globalEnabled && prefs.calendarMasterEnabled) {
         listOf(
             prefs.calendarInjectIcsImport,
@@ -941,31 +1085,8 @@ private fun HomeAppsTab(
         ).count { it }
     } else 0
     val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
-    val passkeyEnabledScopes = remember(prefs) {
-        if (!prefs.globalEnabled || !prefs.passkeyMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.passkeySystemServer) add(HyperOsEnvironment.PKG_SYSTEM)
-            if (prefs.passkeySettings) add(HyperOsEnvironment.PKG_SETTINGS)
-            if (prefs.passkeySecurityCenter) add(HyperOsEnvironment.PKG_SECURITY_CENTER)
-            if (prefs.passkeyScanner) add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
-        }
-    }
-    val passkeyActive = passkeyEnabledScopes.size
-    val superLyricInstalledMusic = remember(env) {
-        env?.installedSuperLyricMusicVersions?.keys.orEmpty()
-    }
-    val superLyricTotal = 1 + superLyricInstalledMusic.size
-    val superLyricEnabledScopes = remember(prefs, superLyricInstalledMusic) {
-        if (!prefs.globalEnabled || !prefs.superLyricMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.superLyricSystemServiceEnabled) add(HyperOsEnvironment.PKG_SYSTEM)
-            superLyricInstalledMusic.sorted().forEach { pkg ->
-                if (pkg !in prefs.superLyricDisabledApps) add(pkg)
-            }
-        }
-    }
-    val superLyricActive = superLyricEnabledScopes.size
-    val settingsActive = if (globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+    val secActive = if (globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) 1 else 0
+    val scannerActive = if (globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
     val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
         listOf(
             prefs.fanqieBlockAds,
@@ -974,141 +1095,193 @@ private fun HomeAppsTab(
             prefs.fanqieAntiDetect
         ).count { it }
     } else 0
+    val superLyricInstalledVersions = remember(env) {
+        env?.installedSuperLyricMusicVersions.orEmpty()
+    }
 
-    val allApps = remember(
+    val (systemApps, thirdPartyApps) = remember(
         env,
+        globalEnabled,
+        prefs.superLyricDisabledApps,
+        systemActive,
+        systemTargets,
+        settingsActive,
+        settingsTargets,
         calActive,
         xiaoAiActive,
         clockActive,
-        passkeyActive,
-        passkeyEnabledScopes,
-        superLyricActive,
-        superLyricTotal,
-        superLyricEnabledScopes,
-        superLyricInstalledMusic,
-        settingsActive,
-        fanqieActive
+        secActive,
+        scannerActive,
+        fanqieActive,
+        superLyricInstalledVersions
     ) {
-        val calDiag = diagnoseAppScopes(env, calActive, listOf(HyperOsEnvironment.PKG_CALENDAR))
-        val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HyperOsEnvironment.PKG_XIAOAI))
-        val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HyperOsEnvironment.PKG_DESKCLOCK))
-        val passkeyDiag = diagnoseAppScopes(env, passkeyActive, passkeyEnabledScopes)
-        val superLyricDiag = diagnoseAppScopes(
-            env = env,
-            activeCount = superLyricActive,
-            enabledScopePackages = superLyricEnabledScopes,
-            healthKeyMapper = { pkg ->
-                if (pkg == HyperOsEnvironment.PKG_SYSTEM) HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH else pkg
-            }
-        )
-        val settingsDiag = diagnoseAppScopes(
-            env = env,
-            activeCount = settingsActive,
-            enabledScopePackages = listOf(HyperOsEnvironment.PKG_SETTINGS),
-            healthKeyMapper = { HyperOsEnvironment.KEY_SETTINGS_HEALTH }
-        )
-        val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HyperOsEnvironment.PKG_FANQIE))
-        val calInstalled = env?.calendarInstalled ?: true
-        val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
-        val clockInstalled = env?.deskClockInstalled ?: true
-        val passkeyInstalled = if (env == null) true else passkeyEnabledScopes.all { isScopeInstalled(env, it) }
-        val superLyricSubtitle = if (superLyricInstalledMusic.isEmpty()) {
-            "system · 14 款音乐应用适配"
-        } else {
-            "system · 已安装 ${superLyricInstalledMusic.size} 款支持应用"
-        }
-        val superLyricKeywords = buildSuperLyricKeywords()
-        listOf(
-            HostAppEntry(
-                packageName = HyperOsEnvironment.PKG_CALENDAR,
-                displayName = "日历",
-                verifiedVersion = "18.0.1.36",
-                installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
-                installed = calInstalled,
-                keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
-                badgeText = "$calActive/3",
-                badgeState = calDiag.badgeState,
-                failureSummary = calDiag.shortSummary
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.PKG_XIAOAI,
-                displayName = "超级小爱",
-                verifiedVersion = "HyperOS 4",
-                installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
-                installed = xiaoAiInstalled,
-                keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时 音乐 音乐播放源 播放源 去广告 推广 md3music 本地音乐",
-                badgeText = "$xiaoAiActive/4",
-                badgeState = xiaoAiDiag.badgeState,
-                failureSummary = xiaoAiDiag.shortSummary
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.PKG_DESKCLOCK,
-                displayName = "时钟",
-                verifiedVersion = "18.28.0",
-                installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
-                installed = clockInstalled,
-                keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
-                badgeText = "$clockActive/1",
-                badgeState = clockDiag.badgeState,
-                failureSummary = clockDiag.shortSummary
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.KEY_PASSKEY_GROUP,
-                displayName = "通行密钥增强",
-                subtitle = "system · 设置 · 手机管家 · 扫一扫",
-                verifiedVersion = "HyperOS 4 / Android 17",
-                installedVersion = "4 个作用域",
-                installed = passkeyInstalled,
-                keywords = "通行密钥 passkey hyperpasskey fido gms 凭据 自动填充 扫码 system settings securitycenter scanner",
-                badgeText = "$passkeyActive/4",
-                badgeState = passkeyDiag.badgeState,
-                failureSummary = passkeyDiag.shortSummary,
-                customSymbol = MiuixIcons.Symbol.Key
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.KEY_SUPERLYRIC_GROUP,
-                displayName = "超级歌词",
-                subtitle = superLyricSubtitle,
-                verifiedVersion = "SuperLyric 4.2 · API v4",
-                installedVersion = superLyricSubtitle,
+        val systemDiag = diagnoseAppScopes(env, systemActive, systemTargets)
+        val settingsDiag = diagnoseAppScopes(env, settingsActive, settingsTargets)
+        val calDiag = diagnoseAppScopes(env, calActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CALENDAR)))
+        val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOAI)))
+        val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)))
+        val secDiag = diagnoseAppScopes(env, secActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER)))
+        val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)))
+        val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)))
+
+        val miuiPlayerPkg = "com.miui.player"
+        fun musicAppEntry(pkg: String): HostAppEntry? {
+            val installedVer = superLyricInstalledVersions[pkg] ?: return null
+            val spec = SuperLyricConstants.SUPPORTED_MUSIC_APPS.firstOrNull { it.packageName == pkg } ?: return null
+            val active = if (globalEnabled && pkg !in prefs.superLyricDisabledApps) 1 else 0
+            val diag = diagnoseAppScopes(env, active, listOf(HealthCheckTarget(pkg)))
+            return HostAppEntry(
+                packageName = pkg,
+                displayName = spec.displayName,
+                subtitle = pkg,
+                verifiedVersion = "SuperLyric 4.2",
+                installedVersion = installedVer,
                 installed = true,
-                keywords = superLyricKeywords,
-                badgeText = "$superLyricActive/$superLyricTotal",
-                badgeState = superLyricDiag.badgeState,
-                failureSummary = superLyricDiag.shortSummary,
-                customSymbol = MiuixIcons.Symbol.Music1
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.PKG_SETTINGS,
-                displayName = "设置",
-                verifiedVersion = "HyperOS 4",
-                installedVersion = env?.settingsVersion.orEmpty().ifBlank { "未知" },
-                installed = env?.settingsVersion?.isNotBlank() ?: true,
-                keywords = "设置 系统设置 settings google gms 谷歌 显示 google 设置 hyper helper",
-                badgeText = "$settingsActive/1",
-                badgeState = settingsDiag.badgeState,
-                failureSummary = settingsDiag.shortSummary
-            ),
-            HostAppEntry(
-                packageName = HyperOsEnvironment.PKG_FANQIE,
-                displayName = "番茄小说",
-                verifiedVersion = "7.4.3.32",
-                installedVersion = env?.fanqieVersion.orEmpty().ifBlank { "未知" },
-                installed = env?.fanqieInstalled ?: true,
-                keywords = "番茄 番茄小说 小说 去广告 开屏 阅读器 听书 净化 vip 反检测 fanqie dragon read",
-                badgeText = "$fanqieActive/4",
-                badgeState = fanqieDiag.badgeState,
-                failureSummary = fanqieDiag.shortSummary
+                keywords = "${spec.displayName} $pkg 超级歌词 superlyric 歌词 ${spec.acquireMode.label}",
+                badgeText = "$active/1",
+                badgeState = diag.badgeState,
+                failureSummary = diag.shortSummary
             )
-        )
+        }
+
+        val sysList = buildList {
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_SYSTEM,
+                    displayName = "系统框架",
+                    subtitle = HyperOsEnvironment.PKG_SYSTEM,
+                    verifiedVersion = "HyperOS 4 / Android 17",
+                    installedVersion = "Android 17 / HyperOS 4",
+                    installed = true,
+                    keywords = "系统框架 system system_server 通行密钥 passkey fido gms 超级歌词 superlyric 歌词 超级岛 hyperlyric",
+                    badgeText = "$systemActive/2",
+                    badgeState = systemDiag.badgeState,
+                    failureSummary = systemDiag.shortSummary,
+                    customSymbol = MiuixIcons.Symbol.Layers
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_SETTINGS,
+                    displayName = "设置",
+                    verifiedVersion = "HyperOS 4",
+                    installedVersion = env?.settingsVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.settingsVersion?.isNotBlank() ?: true,
+                    keywords = "设置 系统设置 settings google gms 谷歌 显示 google 设置 hyper helper 通行密钥 passkey 自动填充",
+                    badgeText = "$settingsActive/2",
+                    badgeState = settingsDiag.badgeState,
+                    failureSummary = settingsDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_CALENDAR,
+                    displayName = "日历",
+                    verifiedVersion = "18.0.1.36",
+                    installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.calendarInstalled ?: true,
+                    keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
+                    badgeText = "$calActive/3",
+                    badgeState = calDiag.badgeState,
+                    failureSummary = calDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_XIAOAI,
+                    displayName = "超级小爱",
+                    verifiedVersion = "HyperOS 4",
+                    installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.xiaoAiInstalled ?: true,
+                    keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时 音乐 音乐播放源 播放源 去广告 推广 md3music 本地音乐",
+                    badgeText = "$xiaoAiActive/4",
+                    badgeState = xiaoAiDiag.badgeState,
+                    failureSummary = xiaoAiDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_DESKCLOCK,
+                    displayName = "时钟",
+                    verifiedVersion = "18.28.0",
+                    installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.deskClockInstalled ?: true,
+                    keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
+                    badgeText = "$clockActive/1",
+                    badgeState = clockDiag.badgeState,
+                    failureSummary = clockDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_SECURITY_CENTER,
+                    displayName = "手机管家",
+                    verifiedVersion = "HyperOS 4",
+                    installedVersion = env?.securityCenterVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.securityCenterVersion?.isNotBlank() ?: true,
+                    keywords = "手机管家 安全中心 securitycenter 通行密钥 passkey 防重置 自动填充 凭据管理",
+                    badgeText = "$secActive/1",
+                    badgeState = secDiag.badgeState,
+                    failureSummary = secDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+                    displayName = "扫一扫",
+                    verifiedVersion = "HyperOS 4",
+                    installedVersion = env?.scannerVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.scannerVersion?.isNotBlank() ?: true,
+                    keywords = "扫一扫 扫码 scanner 通行密钥 passkey fido 二维码",
+                    badgeText = "$scannerActive/1",
+                    badgeState = scannerDiag.badgeState,
+                    failureSummary = scannerDiag.shortSummary
+                )
+            )
+            musicAppEntry(miuiPlayerPkg)?.let(::add)
+        }
+
+        val thirdPartyMusic = SuperLyricConstants.SUPPORTED_MUSIC_APPS
+            .filter { it.packageName != miuiPlayerPkg && it.packageName in superLyricInstalledVersions }
+            .sortedBy { it.displayName.lowercase() }
+            .mapNotNull { musicAppEntry(it.packageName) }
+
+        val thirdList = buildList {
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_FANQIE,
+                    displayName = "番茄小说",
+                    verifiedVersion = "7.4.3.32",
+                    installedVersion = env?.fanqieVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.fanqieInstalled ?: true,
+                    keywords = "番茄 番茄小说 小说 去广告 开屏 阅读器 听书 净化 vip 反检测 fanqie dragon read",
+                    badgeText = "$fanqieActive/4",
+                    badgeState = fanqieDiag.badgeState,
+                    failureSummary = fanqieDiag.shortSummary
+                )
+            )
+            addAll(thirdPartyMusic)
+        }
+        sysList to thirdList
     }
 
-    val filteredApps = remember(allApps, searchQuery) {
+    val filteredSystemApps = remember(systemApps, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) allApps
-        else allApps.filter {
+        if (q.isEmpty()) systemApps
+        else systemApps.filter {
             it.displayName.lowercase().contains(q) ||
                 it.packageName.lowercase().contains(q) ||
+                it.subtitle.lowercase().contains(q) ||
+                it.keywords.lowercase().contains(q)
+        }
+    }
+    val filteredThirdPartyApps = remember(thirdPartyApps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) thirdPartyApps
+        else thirdPartyApps.filter {
+            it.displayName.lowercase().contains(q) ||
+                it.packageName.lowercase().contains(q) ||
+                it.subtitle.lowercase().contains(q) ||
                 it.keywords.lowercase().contains(q)
         }
     }
@@ -1289,28 +1462,53 @@ private fun HomeAppsTab(
             }
         }
 
-        item { SmallTitle(text = "系统应用增强") }
-
-        // Per-host-app rounded card (HyperCeiler style, real system icons, zero noisy dividers)
-        item {
-            HyperCeilerCard(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                if (filteredApps.isEmpty()) {
+        if (filteredSystemApps.isEmpty() && filteredThirdPartyApps.isEmpty()) {
+            item {
+                HyperCeilerCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
                     Text(
-                        text = "未找到匹配的系统应用",
+                        text = "未找到匹配的应用",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(vertical = 18.dp, horizontal = 6.dp)
                     )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        filteredApps.forEach { app ->
-                            HostAppRow(
-                                entry = app,
-                                onClick = { onOpenHostApp(app.packageName) }
-                            )
+                }
+            }
+        } else {
+            if (filteredSystemApps.isNotEmpty()) {
+                item { SmallTitle(text = "系统应用与框架") }
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            filteredSystemApps.forEach { app ->
+                                HostAppRow(
+                                    entry = app,
+                                    onClick = { onOpenHostApp(app.packageName) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (filteredThirdPartyApps.isNotEmpty()) {
+                item { SmallTitle(text = "第三方应用") }
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            filteredThirdPartyApps.forEach { app ->
+                                HostAppRow(
+                                    entry = app,
+                                    onClick = { onOpenHostApp(app.packageName) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1455,13 +1653,6 @@ private fun HostAppRow(
     }
 }
 
-private fun buildSuperLyricKeywords(): String = buildString {
-    append("超级歌词 superlyric lyric 歌词 超级岛 hyperlyric statusbar 状态栏 逐字 翻译 system ")
-    SuperLyricConstants.SUPPORTED_MUSIC_APPS.forEach { spec ->
-        append(spec.displayName).append(' ').append(spec.packageName).append(' ')
-    }
-}
-
 @Composable
 private fun HostAppDetailScreen(
     packageName: String,
@@ -1474,91 +1665,36 @@ private fun HostAppDetailScreen(
     onShowFeedback: (String, Boolean) -> Unit = { _, _ -> },
     onRebootDevice: () -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
-    onConfirmRestartApp: (String, String) -> Unit,
-    onConfirmRestartPackages: (List<String>, String) -> Unit
+    onNavigateToHostApp: (String) -> Unit = {},
+    onConfirmRestartApp: (String, String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val isPasskeyGroup = packageName == HyperOsEnvironment.KEY_PASSKEY_GROUP
-    val isSuperLyricGroup = packageName == HyperOsEnvironment.KEY_SUPERLYRIC_GROUP
+    val isSystemPackage = packageName == HyperOsEnvironment.PKG_SYSTEM
+    val musicSpec = remember(packageName) {
+        SuperLyricConstants.SUPPORTED_MUSIC_APPS.firstOrNull { it.packageName == packageName }
+    }
     val context = LocalContext.current
     var superLyricApiApps by remember { mutableStateOf<List<SuperLyricApiAppInfo>>(emptyList()) }
-    LaunchedEffect(isSuperLyricGroup, env) {
-        if (isSuperLyricGroup) {
+    LaunchedEffect(isSystemPackage, env) {
+        if (isSystemPackage) {
             superLyricApiApps = scanSuperLyricApiApps(context.packageManager, context.packageName)
         }
     }
-    var restartTarget by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
-    var confirmRebootForSuperLyric by remember { mutableStateOf(false) }
-    val passkeyAllTargets = remember {
-        listOf(
-            HyperOsEnvironment.PKG_SETTINGS,
-            HyperOsEnvironment.PKG_SECURITY_CENTER,
-            HyperOsEnvironment.PKG_XIAOMI_SCANNER
-        )
-    }
-    val passkeyRestartMenuEntry = remember {
-        DropdownEntry(
-            items = listOf(
-                DropdownItem(
-                    text = "重启全部通行密钥作用域",
-                    summary = "系统设置、手机管家、扫一扫",
-                    onClick = { restartTarget = passkeyAllTargets to "全部通行密钥作用域" }
-                ),
-                DropdownItem(
-                    text = "重启系统设置",
-                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_SETTINGS) to "系统设置" }
-                ),
-                DropdownItem(
-                    text = "重启手机管家",
-                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_SECURITY_CENTER) to "手机管家" }
-                ),
-                DropdownItem(
-                    text = "重启扫一扫",
-                    onClick = { restartTarget = listOf(HyperOsEnvironment.PKG_XIAOMI_SCANNER) to "扫一扫" }
-                )
-            )
-        )
-    }
-    val superLyricInstalledApps = remember(env) {
-        val versions = env?.installedSuperLyricMusicVersions.orEmpty()
-        SuperLyricConstants.SUPPORTED_MUSIC_APPS.filter { it.packageName in versions }
-    }
-    val superLyricRestartMenuEntry = remember(superLyricInstalledApps) {
-        DropdownEntry(
-            items = buildList {
-                if (superLyricInstalledApps.isNotEmpty()) {
-                    add(
-                        DropdownItem(
-                            text = "重启全部已装音乐应用",
-                            summary = "共 ${superLyricInstalledApps.size} 款",
-                            onClick = {
-                                restartTarget = superLyricInstalledApps.map { it.packageName } to "已装音乐应用"
-                            }
-                        )
-                    )
-                    superLyricInstalledApps.forEach { spec ->
-                        add(
-                            DropdownItem(
-                                text = "重启${spec.displayName}",
-                                onClick = {
-                                    restartTarget = listOf(spec.packageName) to spec.displayName
-                                }
-                            )
-                        )
-                    }
-                }
-                add(
-                    DropdownItem(
-                        text = "冷重启手机",
-                        summary = "使系统歌词服务（system）变更生效",
-                        onClick = { confirmRebootForSuperLyric = true }
-                    )
-                )
-            }
-        )
-    }
+    var restartTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmRebootForSystem by remember { mutableStateOf(false) }
+
     val (title, verifiedVersion, installedVersion) = when (packageName) {
+        HyperOsEnvironment.PKG_SYSTEM -> Triple(
+            "系统框架",
+            "HyperOS 4 / Android 17",
+            "Android 17 / HyperOS 4"
+        )
+        HyperOsEnvironment.PKG_SETTINGS -> Triple(
+            "设置",
+            "HyperOS 4",
+            env?.settingsVersion.orEmpty().ifBlank { "未知" }
+        )
         HyperOsEnvironment.PKG_CALENDAR -> Triple(
             "日历",
             "18.0.1.36",
@@ -1569,29 +1705,25 @@ private fun HostAppDetailScreen(
             "HyperOS 4",
             env?.xiaoAiVersion.orEmpty().ifBlank { "未知" }
         )
-        HyperOsEnvironment.KEY_PASSKEY_GROUP -> Triple(
-            "通行密钥增强",
-            "HyperPasskey v1.6.0-beta1",
-            "Android 17 / HyperOS 4"
-        )
-        HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> Triple(
-            "超级歌词",
-            "SuperLyric 4.2 · API v4",
-            if (superLyricInstalledApps.isEmpty()) {
-                "Android 17 / HyperOS 4"
-            } else {
-                "已装 ${superLyricInstalledApps.size} 款支持应用"
-            }
-        )
-        HyperOsEnvironment.PKG_SETTINGS -> Triple(
-            "设置",
+        HyperOsEnvironment.PKG_SECURITY_CENTER -> Triple(
+            "手机管家",
             "HyperOS 4",
-            env?.settingsVersion.orEmpty().ifBlank { "未知" }
+            env?.securityCenterVersion.orEmpty().ifBlank { "未知" }
+        )
+        HyperOsEnvironment.PKG_XIAOMI_SCANNER -> Triple(
+            "扫一扫",
+            "HyperOS 4",
+            env?.scannerVersion.orEmpty().ifBlank { "未知" }
         )
         HyperOsEnvironment.PKG_FANQIE -> Triple(
             "番茄小说",
             "7.4.3.32",
             env?.fanqieVersion.orEmpty().ifBlank { "未知" }
+        )
+        in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> Triple(
+            musicSpec?.displayName ?: packageName,
+            "SuperLyric 4.2 · API v4",
+            env?.installedSuperLyricMusicVersions?.get(packageName).orEmpty().ifBlank { "未知" }
         )
         else -> Triple(
             "时钟",
@@ -1601,28 +1733,43 @@ private fun HostAppDetailScreen(
     }
 
     val appMasterEnabled = when (packageName) {
+        HyperOsEnvironment.PKG_SYSTEM -> prefs.systemMasterEnabled
+        HyperOsEnvironment.PKG_SETTINGS -> prefs.settingsMasterEnabled
         HyperOsEnvironment.PKG_CALENDAR -> prefs.calendarMasterEnabled
         HyperOsEnvironment.PKG_XIAOAI -> prefs.xiaoAiMasterEnabled
-        HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.passkeyMasterEnabled
-        HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.superLyricMasterEnabled
-        HyperOsEnvironment.PKG_SETTINGS -> prefs.settingsMasterEnabled
+        HyperOsEnvironment.PKG_SECURITY_CENTER -> prefs.securityCenterMasterEnabled
+        HyperOsEnvironment.PKG_XIAOMI_SCANNER -> prefs.scannerMasterEnabled
         HyperOsEnvironment.PKG_FANQIE -> prefs.fanqieMasterEnabled
+        in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> packageName !in prefs.superLyricDisabledApps
         else -> prefs.deskClockMasterEnabled
     }
     val onToggleAppMaster: (Boolean) -> Unit = { enabled ->
         haptics.tick()
         val updated = when (packageName) {
+            HyperOsEnvironment.PKG_SYSTEM -> prefs.copy(systemMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
             HyperOsEnvironment.PKG_CALENDAR -> prefs.copy(calendarMasterEnabled = enabled)
             HyperOsEnvironment.PKG_XIAOAI -> prefs.copy(xiaoAiMasterEnabled = enabled)
-            HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.copy(passkeyMasterEnabled = enabled)
-            HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.copy(superLyricMasterEnabled = enabled)
-            HyperOsEnvironment.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_SECURITY_CENTER -> prefs.copy(securityCenterMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_XIAOMI_SCANNER -> prefs.copy(scannerMasterEnabled = enabled)
             HyperOsEnvironment.PKG_FANQIE -> prefs.copy(fanqieMasterEnabled = enabled)
+            in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> {
+                val next = prefs.superLyricDisabledApps.toMutableSet().apply {
+                    if (enabled) remove(packageName) else add(packageName)
+                }
+                prefs.copy(superLyricDisabledApps = next)
+            }
             else -> prefs.copy(deskClockMasterEnabled = enabled)
         }
         onUpdatePrefs(updated)
     }
     val activeSubCount = when (packageName) {
+        HyperOsEnvironment.PKG_SYSTEM -> if (prefs.globalEnabled && prefs.systemMasterEnabled) {
+            listOf(prefs.passkeySystemServer, prefs.superLyricSystemServiceEnabled).count { it }
+        } else 0
+        HyperOsEnvironment.PKG_SETTINGS -> if (prefs.globalEnabled && prefs.settingsMasterEnabled) {
+            listOf(prefs.passkeySettings, prefs.settingsShowGoogleEntry).count { it }
+        } else 0
         HyperOsEnvironment.PKG_CALENDAR -> if (prefs.globalEnabled && prefs.calendarMasterEnabled) {
             listOf(
                 prefs.calendarInjectIcsImport,
@@ -1638,21 +1785,10 @@ private fun HostAppDetailScreen(
                 prefs.xiaoAiCustomMusicSources
             ).count { it }
         } else 0
-        HyperOsEnvironment.KEY_PASSKEY_GROUP -> if (prefs.globalEnabled && prefs.passkeyMasterEnabled) {
-            listOf(
-                prefs.passkeySystemServer,
-                prefs.passkeySettings,
-                prefs.passkeySecurityCenter,
-                prefs.passkeyScanner
-            ).count { it }
-        } else 0
-        HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> if (prefs.globalEnabled && prefs.superLyricMasterEnabled) {
-            val sysCount = if (prefs.superLyricSystemServiceEnabled) 1 else 0
-            val musicCount = superLyricInstalledApps.count { it.packageName !in prefs.superLyricDisabledApps }
-            sysCount + musicCount
-        } else 0
-        HyperOsEnvironment.PKG_SETTINGS ->
-            if (prefs.globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+        HyperOsEnvironment.PKG_SECURITY_CENTER ->
+            if (prefs.globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) 1 else 0
+        HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
+            if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
         HyperOsEnvironment.PKG_FANQIE -> if (prefs.globalEnabled && prefs.fanqieMasterEnabled) {
             listOf(
                 prefs.fanqieBlockAds,
@@ -1661,52 +1797,59 @@ private fun HostAppDetailScreen(
                 prefs.fanqieAntiDetect
             ).count { it }
         } else 0
+        in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES ->
+            if (prefs.globalEnabled && packageName !in prefs.superLyricDisabledApps) 1 else 0
         else -> if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
     }
-    val enabledScopePackages = remember(packageName, prefs, superLyricInstalledApps) {
+    val healthTargets = remember(packageName, prefs) {
         when (packageName) {
-            HyperOsEnvironment.PKG_CALENDAR ->
-                if (prefs.globalEnabled && prefs.calendarMasterEnabled) listOf(HyperOsEnvironment.PKG_CALENDAR) else emptyList()
-            HyperOsEnvironment.PKG_XIAOAI ->
-                if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) listOf(HyperOsEnvironment.PKG_XIAOAI) else emptyList()
-            HyperOsEnvironment.KEY_PASSKEY_GROUP ->
-                if (!prefs.globalEnabled || !prefs.passkeyMasterEnabled) emptyList()
+            HyperOsEnvironment.PKG_SYSTEM ->
+                if (!prefs.globalEnabled || !prefs.systemMasterEnabled) emptyList()
                 else buildList {
-                    if (prefs.passkeySystemServer) add(HyperOsEnvironment.PKG_SYSTEM)
-                    if (prefs.passkeySettings) add(HyperOsEnvironment.PKG_SETTINGS)
-                    if (prefs.passkeySecurityCenter) add(HyperOsEnvironment.PKG_SECURITY_CENTER)
-                    if (prefs.passkeyScanner) add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
-                }
-            HyperOsEnvironment.KEY_SUPERLYRIC_GROUP ->
-                if (!prefs.globalEnabled || !prefs.superLyricMasterEnabled) emptyList()
-                else buildList {
-                    if (prefs.superLyricSystemServiceEnabled) add(HyperOsEnvironment.PKG_SYSTEM)
-                    superLyricInstalledApps.forEach { spec ->
-                        if (spec.packageName !in prefs.superLyricDisabledApps) add(spec.packageName)
+                    if (prefs.passkeySystemServer) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.PKG_SYSTEM))
+                    }
+                    if (prefs.superLyricSystemServiceEnabled) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH))
                     }
                 }
             HyperOsEnvironment.PKG_SETTINGS ->
-                if (prefs.globalEnabled && prefs.settingsMasterEnabled) listOf(HyperOsEnvironment.PKG_SETTINGS) else emptyList()
+                if (!prefs.globalEnabled || !prefs.settingsMasterEnabled) emptyList()
+                else buildList {
+                    if (prefs.passkeySettings) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SETTINGS, HyperOsEnvironment.PKG_SETTINGS))
+                    }
+                    if (prefs.settingsShowGoogleEntry) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SETTINGS, HyperOsEnvironment.KEY_SETTINGS_HEALTH))
+                    }
+                }
+            HyperOsEnvironment.PKG_CALENDAR ->
+                if (prefs.globalEnabled && prefs.calendarMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CALENDAR)) else emptyList()
+            HyperOsEnvironment.PKG_XIAOAI ->
+                if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOAI)) else emptyList()
+            HyperOsEnvironment.PKG_SECURITY_CENTER ->
+                if (prefs.globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER)) else emptyList()
+            HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
+                if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)) else emptyList()
             HyperOsEnvironment.PKG_FANQIE ->
-                if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HyperOsEnvironment.PKG_FANQIE) else emptyList()
+                if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)) else emptyList()
+            in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES ->
+                if (prefs.globalEnabled && packageName !in prefs.superLyricDisabledApps) listOf(HealthCheckTarget(packageName)) else emptyList()
             else ->
-                if (prefs.globalEnabled && prefs.deskClockMasterEnabled) listOf(HyperOsEnvironment.PKG_DESKCLOCK) else emptyList()
+                if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)) else emptyList()
         }
     }
-    val scopeDiagnostic = remember(env, activeSubCount, enabledScopePackages, isSuperLyricGroup, packageName) {
+    val scopeDiagnostic = remember(env, activeSubCount, healthTargets) {
         diagnoseAppScopes(
             env = env,
             activeCount = activeSubCount,
-            enabledScopePackages = enabledScopePackages,
-            healthKeyMapper = { pkg ->
-                when {
-                    isSuperLyricGroup && pkg == HyperOsEnvironment.PKG_SYSTEM ->
-                        HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH
-                    packageName == HyperOsEnvironment.PKG_SETTINGS && pkg == HyperOsEnvironment.PKG_SETTINGS ->
-                        HyperOsEnvironment.KEY_SETTINGS_HEALTH
-                    else -> pkg
-                }
-            }
+            targets = healthTargets
+        )
+    }
+    val relatedLinks = remember(packageName, env) {
+        buildRelatedSettings(
+            currentPackage = packageName,
+            installedMusicPackages = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
         )
     }
 
@@ -1727,46 +1870,17 @@ private fun HostAppDetailScreen(
                     }
                 },
                 actions = {
-                    if (isPasskeyGroup) {
-                        OverlayIconDropdownMenu(
-                            entry = passkeyRestartMenuEntry,
-                            renderInRootScaffold = false
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Refresh,
-                                    contentDescription = "重启通行密钥作用域",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-                    } else if (isSuperLyricGroup) {
-                        OverlayIconDropdownMenu(
-                            entry = superLyricRestartMenuEntry,
-                            renderInRootScaffold = false
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Refresh,
-                                    contentDescription = "重启超级歌词作用域",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                    if (isSystemPackage) {
+                        IconButton(onClick = { confirmRebootForSystem = true }) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "冷重启手机",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
                     } else {
-                        IconButton(onClick = { restartTarget = listOf(packageName) to title }) {
+                        IconButton(onClick = { restartTarget = packageName to title }) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
                                 contentDescription = "重启$title",
@@ -1810,6 +1924,240 @@ private fun HostAppDetailScreen(
                 )
             }
             when (packageName) {
+                HyperOsEnvironment.PKG_SYSTEM -> {
+                    val systemEnabled = prefs.globalEnabled && prefs.systemMasterEnabled
+                    if (env?.standaloneHyperPasskeyInstalled == true) {
+                        item(key = "system_passkey_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 HyperPasskey",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_PASSKEY_STANDALONE}（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块并重启手机，避免重复 Hook 冲突。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "通行密钥增强") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            HyperSwitchPreference(
+                                title = "系统框架通行密钥修复",
+                                summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
+                                checked = prefs.passkeySystemServer,
+                                enabled = systemEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySystemServer = it))
+                                }
+                            )
+                        }
+                    }
+                    superLyricSystemDetailItems(
+                        env = env,
+                        prefs = prefs,
+                        systemEnabled = systemEnabled,
+                        apiApps = superLyricApiApps,
+                        onUpdatePrefs = onUpdatePrefs,
+                        onShowFeedback = onShowFeedback
+                    )
+                }
+                HyperOsEnvironment.PKG_SETTINGS -> {
+                    val settingsEnabled = prefs.globalEnabled && prefs.settingsMasterEnabled
+                    if (env?.standaloneHyperHelperInstalled == true) {
+                        item(key = "settings_hyperhelper_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 Hyper Helper",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「显示 Google 设置」，请关闭其一以避免重复注入入口。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (env?.standaloneHyperPasskeyInstalled == true) {
+                        item(key = "settings_passkey_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 HyperPasskey",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_PASSKEY_STANDALONE}（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块并重启系统设置，避免重复 Hook 冲突。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "系统设置优化") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            HyperSwitchPreference(
+                                title = "显示 Google 设置",
+                                summary = "在国行 HyperOS 设置首页恢复「Google 服务与偏好设置」入口，重启设置生效",
+                                checked = prefs.settingsShowGoogleEntry,
+                                enabled = settingsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(settingsShowGoogleEntry = it))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "通行密钥与自动填充增强",
+                                summary = "恢复通行密钥/自动填充设置项，并修复 Android 17 第三方管理器开关失灵",
+                                checked = prefs.passkeySettings,
+                                enabled = settingsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySettings = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "「显示 Google 设置」直接复用小米设置原生 AddGoogleSettingsHeaders 方法，移植自 HowieHChen/XiaomiHelper（AGPL-3.0-or-later）；「通行密钥与自动填充增强」按需延迟加载 DexKit 并缓存结果至设备保护存储。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+                HyperOsEnvironment.PKG_SECURITY_CENTER -> {
+                    val secEnabled = prefs.globalEnabled && prefs.securityCenterMasterEnabled
+                    if (env?.standaloneHyperPasskeyInstalled == true) {
+                        item(key = "security_passkey_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 HyperPasskey",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_PASSKEY_STANDALONE}（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块并重启手机管家，避免重复 Hook 冲突。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "通行密钥防重置保护") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            HyperSwitchPreference(
+                                title = "拦截静默重置自动填充服务",
+                                summary = "阻止手机管家在开机或后台静默重置自动填充与凭据管理服务",
+                                checked = prefs.passkeySecurityCenter,
+                                enabled = secEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeySecurityCenter = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "DexKit 特征引擎仅在「手机管家」开关开启时按需延迟加载，结果持久化缓存至设备保护存储。修改开关后重启手机管家生效。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+                HyperOsEnvironment.PKG_XIAOMI_SCANNER -> {
+                    val scannerEnabled = prefs.globalEnabled && prefs.scannerMasterEnabled
+                    if (env?.standaloneHyperPasskeyInstalled == true) {
+                        item(key = "scanner_passkey_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 HyperPasskey",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_PASSKEY_STANDALONE}（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块并重启扫一扫，避免重复 Hook 冲突。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "通行密钥扫码增强") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            HyperSwitchPreference(
+                                title = "阻止劫持 FIDO / Passkey 二维码",
+                                summary = "扫描跨设备通行密钥二维码时交由系统与 GMS 正确处理",
+                                checked = prefs.passkeyScanner,
+                                enabled = scannerEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(passkeyScanner = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "零 DexKit 依赖，不影响扫一扫启动性能。修改开关后重启扫一扫生效。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
                 HyperOsEnvironment.PKG_CALENDAR -> {
                     val calEnabled = prefs.globalEnabled && prefs.calendarMasterEnabled
                     item { SmallTitle(text = "设置页注入项") }
@@ -1967,146 +2315,6 @@ private fun HostAppDetailScreen(
                         }
                     }
                 }
-                HyperOsEnvironment.KEY_PASSKEY_GROUP -> {
-                    val passkeyEnabled = prefs.globalEnabled && prefs.passkeyMasterEnabled
-                    if (env?.standaloneHyperPasskeyInstalled == true) {
-                        item {
-                            HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(16.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "检测到独立版 HyperPasskey",
-                                        style = MiuixTheme.textStyles.headline2,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MiuixTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "当前设备已安装 io.github.howard20181.hyperpasskey（${env.standaloneHyperPasskeyVersion}）。请先在 LSPosed 管理器中停用旧模块，再启用本模块新增的 4 个作用域，避免重复 Hook 冲突。",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    item { SmallTitle(text = "作用域功能开关") }
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            HyperSwitchPreference(
-                                title = "系统框架（system）",
-                                summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
-                                checked = prefs.passkeySystemServer,
-                                enabled = passkeyEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(passkeySystemServer = it))
-                                }
-                            )
-                            HyperSwitchPreference(
-                                title = "系统设置（com.android.settings）",
-                                summary = "恢复通行密钥/自动填充设置项，并修复 Android 17 第三方管理器开关失灵",
-                                checked = prefs.passkeySettings,
-                                enabled = passkeyEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(passkeySettings = it))
-                                }
-                            )
-                            HyperSwitchPreference(
-                                title = "手机管家（com.miui.securitycenter）",
-                                summary = "拦截开机或后台静默重置自动填充与凭据管理服务",
-                                checked = prefs.passkeySecurityCenter,
-                                enabled = passkeyEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(passkeySecurityCenter = it))
-                                }
-                            )
-                            HyperSwitchPreference(
-                                title = "扫一扫（com.xiaomi.scanner）",
-                                summary = "阻止小米扫一扫劫持 FIDO / Passkey 二维码",
-                                checked = prefs.passkeyScanner,
-                                enabled = passkeyEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(passkeyScanner = it))
-                                }
-                            )
-                        }
-                    }
-                    item { SmallTitle(text = "说明") }
-                    item {
-                        HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = "DexKit 特征引擎仅在「系统设置」与「手机管家」命中且开关开启时按需延迟加载，结果持久化缓存至设备保护存储，不影响 system_server、日历、小爱、时钟与扫一扫的启动性能。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                    }
-                }
-                HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> {
-                    superLyricDetailItems(
-                        env = env,
-                        prefs = prefs,
-                        apiApps = superLyricApiApps,
-                        onUpdatePrefs = onUpdatePrefs,
-                        onShowFeedback = onShowFeedback
-                    )
-                }
-                HyperOsEnvironment.PKG_SETTINGS -> {
-                    val settingsEnabled = prefs.globalEnabled && prefs.settingsMasterEnabled
-                    if (env?.standaloneHyperHelperInstalled == true) {
-                        item(key = "settings_hyperhelper_conflict_card") {
-                            HyperCeilerCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(16.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "检测到独立版 Hyper Helper",
-                                        style = MiuixTheme.textStyles.headline2,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MiuixTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「显示 Google 设置」，请关闭其一以避免重复注入入口。",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    item { SmallTitle(text = "系统设置优化") }
-                    item {
-                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            HyperSwitchPreference(
-                                title = "显示 Google 设置",
-                                summary = "在国行 HyperOS 设置首页恢复「Google 服务与偏好设置」入口，重启设置生效",
-                                checked = prefs.settingsShowGoogleEntry,
-                                enabled = settingsEnabled,
-                                onCheckedChange = {
-                                    onUpdatePrefs(prefs.copy(settingsShowGoogleEntry = it))
-                                }
-                            )
-                        }
-                    }
-                    item { SmallTitle(text = "说明") }
-                    item {
-                        HyperCeilerCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = "直接复用小米设置原生 AddGoogleSettingsHeaders 方法，零 DexKit 依赖；关闭开关后不注册任何 Hook。移植自 HowieHChen/XiaomiHelper（AGPL-3.0-or-later），通行密钥相关设置项仍保留在「通行密钥增强」卡片内。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                    }
-                }
                 HyperOsEnvironment.PKG_FANQIE -> {
                     val fanqieEnabled = prefs.globalEnabled && prefs.fanqieMasterEnabled
                     if (env?.standaloneFanqieHookInstalled == true) {
@@ -2186,6 +2394,25 @@ private fun HostAppDetailScreen(
                         }
                     }
                 }
+                in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> {
+                    val spec = musicSpec
+                    if (spec != null) {
+                        superLyricMusicAppDetailItems(
+                            spec = spec,
+                            installedVersion = installedVersion.takeIf { it != "未知" }.orEmpty(),
+                            checked = packageName !in prefs.superLyricDisabledApps,
+                            enabled = prefs.globalEnabled,
+                            onToggle = { enabled ->
+                                val next = prefs.superLyricDisabledApps.toMutableSet().apply {
+                                    if (enabled) remove(packageName) else add(packageName)
+                                }
+                                onUpdatePrefs(prefs.copy(superLyricDisabledApps = next))
+                            },
+                            standaloneInstalled = env?.standaloneSuperLyricInstalled == true,
+                            standaloneVersion = env?.standaloneSuperLyricVersion.orEmpty()
+                        )
+                    }
+                }
                 else -> {
                     val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled
                     item { SmallTitle(text = "设置页注入项") }
@@ -2217,19 +2444,31 @@ private fun HostAppDetailScreen(
                     }
                 }
             }
+
+            if (relatedLinks.isNotEmpty()) {
+                item(key = "related_settings_title") {
+                    SmallTitle(text = "在查找其他设置吗？")
+                }
+                item(key = "related_settings_card") {
+                    HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                        relatedLinks.forEach { link ->
+                            ArrowPreference(
+                                title = link.title,
+                                summary = link.summary,
+                                onClick = { onNavigateToHostApp(link.packageName) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Native MIUIX bottom-anchored confirmation dialog for one-hand thumb reach
         val activeRestart = restartTarget
-        val restartSummary = if (activeRestart != null && activeRestart.first.size > 1) {
-            "将通过 KernelSU 强制停止「${activeRestart.second}」（共 ${activeRestart.first.size} 个进程）以使最新增强设置生效，未保存的页面状态可能会丢失。"
-        } else {
-            "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first?.firstOrNull().orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。"
-        }
         OverlayDialog(
             show = activeRestart != null,
             title = "确认重启「${activeRestart?.second.orEmpty()}」？",
-            summary = restartSummary,
+            summary = "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first.orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
             onDismissRequest = { restartTarget = null }
         ) {
             Row(
@@ -2247,15 +2486,8 @@ private fun HostAppDetailScreen(
                     onClick = {
                         val target = restartTarget
                         restartTarget = null
-                        if (target != null) {
-                            if (target.first.size > 1) {
-                                onConfirmRestartPackages(target.first, target.second)
-                            } else {
-                                val pkg = target.first.firstOrNull()
-                                if (pkg != null && pkg != HyperOsEnvironment.PKG_SYSTEM) {
-                                    onConfirmRestartApp(pkg, target.second)
-                                }
-                            }
+                        if (target != null && target.first != HyperOsEnvironment.PKG_SYSTEM) {
+                            onConfirmRestartApp(target.first, target.second)
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -2264,10 +2496,10 @@ private fun HostAppDetailScreen(
         }
 
         OverlayDialog(
-            show = confirmRebootForSuperLyric,
+            show = confirmRebootForSystem,
             title = "确认冷重启手机？",
-            summary = "将立即重启设备以使系统歌词服务（system_server）变更生效，请确保未保存的工作已妥善保存。",
-            onDismissRequest = { confirmRebootForSuperLyric = false }
+            summary = "将立即重启设备以使系统框架（system_server）的通行密钥与超级歌词服务变更生效，请确保未保存的工作已妥善保存。",
+            onDismissRequest = { confirmRebootForSystem = false }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2275,14 +2507,14 @@ private fun HostAppDetailScreen(
             ) {
                 TextButton(
                     text = "取消",
-                    onClick = { confirmRebootForSuperLyric = false },
+                    onClick = { confirmRebootForSystem = false },
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     text = "立即重启",
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
-                        confirmRebootForSuperLyric = false
+                        confirmRebootForSystem = false
                         onRebootDevice()
                     },
                     modifier = Modifier.weight(1f)

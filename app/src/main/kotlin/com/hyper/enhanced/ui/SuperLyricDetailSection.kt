@@ -52,7 +52,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -171,16 +170,15 @@ private fun rawMetaValue(meta: Bundle, key: String): Any? =
         meta.get(key)
     }
 
-fun LazyListScope.superLyricDetailItems(
+fun LazyListScope.superLyricSystemDetailItems(
     env: EnvironmentStatus?,
     prefs: ModulePreferences,
+    systemEnabled: Boolean,
     apiApps: List<SuperLyricApiAppInfo>,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit
 ) {
-    val superLyricEnabled = prefs.globalEnabled && prefs.superLyricMasterEnabled
     val installedVersions = env?.installedSuperLyricMusicVersions.orEmpty()
-    val installedSpecs = SuperLyricConstants.SUPPORTED_MUSIC_APPS.filter { it.packageName in installedVersions }
     val uninstalledSpecs = SuperLyricConstants.SUPPORTED_MUSIC_APPS.filter { it.packageName !in installedVersions }
 
     if (env?.standaloneSuperLyricInstalled == true) {
@@ -207,36 +205,16 @@ fun LazyListScope.superLyricDetailItems(
     }
 
     item(key = "superlyric_core_title") {
-        SmallTitle(text = "核心服务与状态诊断")
+        SmallTitle(text = "超级歌词服务与诊断")
     }
 
     item(key = "superlyric_core_card") {
         SuperLyricCoreServiceCard(
             env = env,
             prefs = prefs,
-            superLyricEnabled = superLyricEnabled,
+            superLyricEnabled = systemEnabled,
             onUpdatePrefs = onUpdatePrefs,
             onShowFeedback = onShowFeedback
-        )
-    }
-
-    item(key = "superlyric_music_title") {
-        SmallTitle(text = "音乐应用开关")
-    }
-
-    item(key = "superlyric_music_card") {
-        SuperLyricMusicAppsCard(
-            installedSpecs = installedSpecs,
-            uninstalledSpecs = uninstalledSpecs,
-            installedVersions = installedVersions,
-            disabledApps = prefs.superLyricDisabledApps,
-            superLyricEnabled = superLyricEnabled,
-            onToggleApp = { pkg, enabled ->
-                val next = prefs.superLyricDisabledApps.toMutableSet().apply {
-                    if (enabled) remove(pkg) else add(pkg)
-                }
-                onUpdatePrefs(prefs.copy(superLyricDisabledApps = next))
-            }
         )
     }
 
@@ -250,7 +228,7 @@ fun LazyListScope.superLyricDetailItems(
     }
 
     item(key = "superlyric_maint_title") {
-        SmallTitle(text = "维护与调试")
+        SmallTitle(text = "超级歌词维护与调试")
     }
 
     item(key = "superlyric_maint_card") {
@@ -260,6 +238,12 @@ fun LazyListScope.superLyricDetailItems(
         )
     }
 
+    if (uninstalledSpecs.isNotEmpty()) {
+        item(key = "superlyric_uninstalled_ref_card") {
+            SuperLyricUninstalledReferenceCard(uninstalledSpecs = uninstalledSpecs)
+        }
+    }
+
     item(key = "superlyric_note_card") {
         HyperCeilerCard(
             modifier = Modifier.fillMaxWidth(),
@@ -267,6 +251,78 @@ fun LazyListScope.superLyricDetailItems(
         ) {
             Text(
                 text = "整合自 HChenX/SuperLyric（GPL-3.0）与 SuperLyricApi（LGPL-2.1）。system_server 提供标准 super_lyric.v4 与 3.x 服务，HyperLyric 等第三方接收端无需修改即可直连。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+        }
+    }
+}
+
+fun LazyListScope.superLyricMusicAppDetailItems(
+    spec: SuperLyricMusicAppSpec,
+    installedVersion: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    standaloneInstalled: Boolean,
+    standaloneVersion: String
+) {
+    if (standaloneInstalled) {
+        item(key = "superlyric_music_conflict_card") {
+            HyperCeilerCard(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "检测到独立版 SuperLyric",
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "当前设备已安装 ${SuperLyricConstants.PKG_STANDALONE}（$standaloneVersion）。请先在 LSPosed 管理器中停用或卸载原版模块并重启相关应用，避免重复 Hook。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+        }
+    }
+
+    item(key = "superlyric_music_switch_title") {
+        SmallTitle(text = "超级歌词适配")
+    }
+
+    item(key = "superlyric_music_switch_card") {
+        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+            HyperSwitchPreference(
+                title = "启用超级歌词适配",
+                summary = "获取方式：${spec.acquireMode.label}（修改后重启${spec.displayName}生效）",
+                checked = checked,
+                enabled = enabled,
+                onCheckedChange = onToggle
+            )
+        }
+    }
+
+    item(key = "superlyric_music_note_title") {
+        SmallTitle(text = "说明")
+    }
+
+    item(key = "superlyric_music_note_card") {
+        HyperCeilerCard(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(16.dp)
+        ) {
+            Text(
+                text = buildString {
+                    append("目标包名：${spec.packageName}")
+                    if (installedVersion.isNotBlank()) {
+                        append("（$installedVersion）")
+                    }
+                    append("。提取到的歌词会通过系统框架（system）的 super_lyric.v4 / 3.x 服务广播给接收端应用。")
+                },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -328,180 +384,95 @@ private fun SuperLyricCoreServiceCard(
 }
 
 @Composable
-private fun SuperLyricMusicAppsCard(
-    installedSpecs: List<SuperLyricMusicAppSpec>,
-    uninstalledSpecs: List<SuperLyricMusicAppSpec>,
-    installedVersions: Map<String, String>,
-    disabledApps: Set<String>,
-    superLyricEnabled: Boolean,
-    onToggleApp: (String, Boolean) -> Unit
+private fun SuperLyricUninstalledReferenceCard(
+    uninstalledSpecs: List<SuperLyricMusicAppSpec>
 ) {
     val haptics = rememberHyperHaptics()
-    var showUninstalled by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
     HyperCeilerCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (installedSpecs.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .springPressClickable(scaleDown = 0.985f) {
+                        haptics.tap()
+                        expanded = !expanded
+                    }
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
-                    text = "本机暂未安装受 Hook 支持的音乐应用；如使用原生支持 SuperLyric API 的播放器，只需保持上方系统歌词服务开启即可。",
+                    text = "其余支持适配的音乐应用（未安装）· ${uninstalledSpecs.size}",
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
-            } else {
-                installedSpecs.forEach { spec ->
-                    val ver = installedVersions[spec.packageName].orEmpty()
-                    SuperLyricMusicAppRow(
-                        spec = spec,
-                        subtitle = buildString {
-                            append(spec.packageName)
-                            append(" · ")
-                            append(spec.acquireMode.label)
-                            if (ver.isNotBlank()) {
-                                append(" · ")
-                                append(ver)
-                            }
-                        },
-                        checked = spec.packageName !in disabledApps,
-                        enabled = superLyricEnabled,
-                        installed = true,
-                        onCheckedChange = { onToggleApp(spec.packageName, it) }
-                    )
-                }
+                Symbol(
+                    symbol = if (expanded) MiuixIcons.Symbol.ExpandLess else MiuixIcons.Symbol.ExpandMore1,
+                    contentDescription = if (expanded) "收起未安装应用列表" else "展开未安装应用列表",
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
-
-            if (uninstalledSpecs.isNotEmpty()) {
-                if (installedSpecs.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                            .height(0.75.dp)
-                            .background(
-                                if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-                            )
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .springPressClickable(scaleDown = 0.985f) {
-                            haptics.tap()
-                            showUninstalled = !showUninstalled
-                        }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "未安装支持应用 · ${uninstalledSpecs.size}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Symbol(
-                        symbol = if (showUninstalled) MiuixIcons.Symbol.ExpandLess else MiuixIcons.Symbol.ExpandMore1,
-                        contentDescription = if (showUninstalled) "收起未安装应用" else "展开未安装应用",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                AnimatedVisibility(
-                    visible = showUninstalled,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        uninstalledSpecs.forEach { spec ->
-                            SuperLyricMusicAppRow(
-                                spec = spec,
-                                subtitle = "${spec.packageName} · ${spec.acquireMode.label}",
-                                checked = spec.packageName !in disabledApps,
-                                enabled = superLyricEnabled,
-                                installed = false,
-                                onCheckedChange = { onToggleApp(spec.packageName, it) }
-                            )
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    uninstalledSpecs.forEach { spec ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Music1,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = spec.displayName,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${spec.packageName} · ${spec.acquireMode.label}",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SuperLyricMusicAppRow(
-    spec: SuperLyricMusicAppSpec,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean,
-    installed: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val iconBitmap = if (installed) rememberAppIconBitmap(spec.packageName) else null
-    val alpha = if (enabled) 1f else 0.5f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (iconBitmap != null) {
-            Image(
-                bitmap = iconBitmap,
-                contentDescription = spec.displayName,
-                alpha = alpha,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Music1,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = spec.displayName,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange
-        )
     }
 }
 
