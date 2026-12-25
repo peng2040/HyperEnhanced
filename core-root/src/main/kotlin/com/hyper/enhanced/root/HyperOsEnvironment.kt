@@ -18,6 +18,7 @@ data class EnvironmentStatus(
     val calendarVersion: String = "",
     val deskClockVersion: String = "",
     val settingsVersion: String = "",
+    val miuiHomeVersion: String = "",
     val securityCenterVersion: String = "",
     val scannerVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
@@ -50,6 +51,7 @@ object HyperOsEnvironment {
     const val PKG_DESKCLOCK = "com.android.deskclock"
     const val PKG_SYSTEM = "system"
     const val PKG_SYSTEMUI = "com.android.systemui"
+    const val PKG_MIUI_HOME = "com.miui.home"
     const val PKG_SETTINGS = "com.android.settings"
     const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
@@ -105,6 +107,7 @@ object HyperOsEnvironment {
         val calVer = getVersionLabel(pm, PKG_CALENDAR)
         val clockVer = getVersionLabel(pm, PKG_DESKCLOCK)
         val settingsVer = getVersionLabel(pm, PKG_SETTINGS)
+        val miuiHomeVer = getVersionLabel(pm, PKG_MIUI_HOME)
         val securityVer = getVersionLabel(pm, PKG_SECURITY_CENTER)
         val scannerVer = getVersionLabel(pm, PKG_XIAOMI_SCANNER)
         val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
@@ -131,6 +134,7 @@ object HyperOsEnvironment {
             calendarVersion = calVer,
             deskClockVersion = clockVer,
             settingsVersion = settingsVer,
+            miuiHomeVersion = miuiHomeVer,
             securityCenterVersion = securityVer,
             scannerVersion = scannerVer,
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
@@ -173,6 +177,11 @@ object HyperOsEnvironment {
             "  read_status \"com.miui.securitycenter\" \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
             "else",
             "  read_status \"com.miui.securitycenter\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
+            "fi",
+            "if [ -r \"/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_status.json\" ]; then",
+            "  read_status \"$PKG_MIUI_HOME\" \"/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_status.json\"",
+            "else",
+            "  read_status \"$PKG_MIUI_HOME\" \"/data/data/com.miui.home/files/hyper_enhanced_hook_status.json\"",
             "fi",
             "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\"",
             "if [ -r \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\" ]; then",

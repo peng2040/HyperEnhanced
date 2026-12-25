@@ -33,6 +33,20 @@ android {
     namespace = "com.hyper.enhanced"
     compileSdk = 36
 
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val sdkDirPath = localProps.getProperty("sdk.dir") ?: System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
+    val hasSdkNdk = sdkDirPath != null && File(sdkDirPath, "ndk").exists() && (File(sdkDirPath, "ndk").listFiles()?.isNotEmpty() == true)
+    if (System.getenv("ANDROID_NDK_HOME").isNullOrBlank() && !hasSdkNdk) {
+        val fallbackNdk = File("D:/Libs/android-sdk/ndk/27.2.12479018")
+        if (fallbackNdk.exists()) {
+            ndkVersion = "27.2.12479018"
+            ndkPath = fallbackNdk.absolutePath
+        }
+    }
+
     defaultConfig {
         applicationId = "com.hyper.enhanced"
         minSdk = 34
@@ -41,6 +55,18 @@ android {
         versionName = "1.1.0-RC1"
         ndk {
             abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -91,6 +117,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        prefab = true
     }
 
     compileOptions {
@@ -117,6 +144,7 @@ dependencies {
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
     implementation(libs.libsu.core)
+    implementation(libs.shadowhook)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)

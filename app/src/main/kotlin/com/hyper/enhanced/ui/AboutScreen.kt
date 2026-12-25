@@ -92,7 +92,7 @@ private val INTEGRATED_MODULES = listOf(
     ),
     AboutCreditItem(
         title = "Hyper Helper",
-        summary = "HowieHChen | Settings Google Entry · AGPL-3.0",
+        summary = "HowieHChen | Google 设置与桌面预测性返回原生引擎 · AGPL-3.0 / GPL-3.0",
         url = "https://github.com/HowieHChen/XiaomiHelper"
     ),
     AboutCreditItem(
@@ -142,6 +142,11 @@ private val OPEN_SOURCE_REFERENCES = listOf(
         title = "DexKit",
         summary = "LuckyPray | LGPL-3.0",
         url = "https://github.com/LuckyPray/DexKit"
+    ),
+    AboutCreditItem(
+        title = "ShadowHook",
+        summary = "ByteDance | Android Inline Hook · MIT",
+        url = "https://github.com/bytedance/android-inline-hook"
     ),
     AboutCreditItem(
         title = "Kotlin & kotlinx",

@@ -366,6 +366,7 @@ private data class ScopeDiagnostic(
 private fun scopeDisplayName(pkg: String): String = when (pkg) {
     HyperOsEnvironment.PKG_SYSTEM -> "系统框架"
     HyperOsEnvironment.PKG_SYSTEMUI -> "系统界面"
+    HyperOsEnvironment.PKG_MIUI_HOME -> "系统桌面"
     HyperOsEnvironment.PKG_CALENDAR -> "日历"
     HyperOsEnvironment.PKG_XIAOAI -> "超级小爱"
     HyperOsEnvironment.PKG_DESKCLOCK -> "时钟"
@@ -379,6 +380,7 @@ private fun scopeDisplayName(pkg: String): String = when (pkg) {
 private fun isScopeInstalled(env: EnvironmentStatus, pkg: String): Boolean = when (pkg) {
     HyperOsEnvironment.PKG_SYSTEM -> true
     HyperOsEnvironment.PKG_SYSTEMUI -> true
+    HyperOsEnvironment.PKG_MIUI_HOME -> env.miuiHomeVersion.isNotBlank()
     HyperOsEnvironment.PKG_CALENDAR -> env.calendarInstalled
     HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled
     HyperOsEnvironment.PKG_DESKCLOCK -> env.deskClockInstalled
@@ -512,6 +514,7 @@ private fun isAppEnvExactMatch(
             env.deskClockVersion.substringBefore(" (").trim() == verifiedVersion
         HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled && isHyperOs4
         HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank() && isHyperOs4
+        HyperOsEnvironment.PKG_MIUI_HOME -> env.miuiHomeVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_FANQIE -> {
@@ -589,6 +592,7 @@ fun HyperEnhancedRoot(
                     prefs.settingsShowGoogleEntry
                 ).count { it }
             } else 0
+            val home = if (prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack && (env == null || env.miuiHomeVersion.isNotBlank())) 1 else 0
             val cal = if (prefs.calendarMasterEnabled && env?.calendarInstalled != false) {
                 listOf(
                     prefs.calendarInjectIcsImport,
@@ -622,7 +626,7 @@ fun HyperEnhancedRoot(
             } else 0
             val music = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
                 .count { it !in prefs.superLyricDisabledApps }
-            sys + settings + cal + xiaoAi + clock + sec + scanner + fanqie + music
+            sys + settings + home + cal + xiaoAi + clock + sec + scanner + fanqie + music
         }
     }
 
@@ -1073,6 +1077,7 @@ private fun HomeAppsTab(
         }
     }
     val settingsActive = settingsTargets.size
+    val homeActive = if (globalEnabled && prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack) 1 else 0
     val calActive = if (globalEnabled && prefs.calendarMasterEnabled) {
         listOf(
             prefs.calendarInjectIcsImport,
@@ -1122,6 +1127,7 @@ private fun HomeAppsTab(
         systemTargets,
         settingsActive,
         settingsTargets,
+        homeActive,
         calActive,
         xiaoAiActive,
         clockActive,
@@ -1133,6 +1139,7 @@ private fun HomeAppsTab(
     ) {
         val systemDiag = diagnoseAppScopes(env, systemActive, systemTargets)
         val settingsDiag = diagnoseAppScopes(env, settingsActive, settingsTargets)
+        val homeDiag = diagnoseAppScopes(env, homeActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_MIUI_HOME)))
         val calDiag = diagnoseAppScopes(env, calActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CALENDAR)))
         val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOAI)))
         val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)))
@@ -1192,6 +1199,19 @@ private fun HomeAppsTab(
                     badgeText = "$settingsActive/2",
                     badgeState = settingsDiag.toRowBadgeState(),
                     failureSummary = settingsDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_MIUI_HOME,
+                    displayName = "系统桌面",
+                    verifiedVersion = "HyperOS 4 (8.01.02.9262)",
+                    installedVersion = env?.miuiHomeVersion.orEmpty().ifBlank { "未安装" },
+                    installed = env?.miuiHomeVersion?.isNotBlank() ?: true,
+                    keywords = "系统桌面 桌面 miuihome launcher 预测性返回 返回手势 predictive back 手势 hyper helper",
+                    badgeText = "$homeActive/1",
+                    badgeState = homeDiag.toRowBadgeState(),
+                    failureSummary = homeDiag.shortSummary
                 )
             )
             add(
@@ -1660,6 +1680,7 @@ private fun HostAppDetailScreen(
 
     val isKnownPackage = packageName == HyperOsEnvironment.PKG_SYSTEM ||
         packageName == HyperOsEnvironment.PKG_SETTINGS ||
+        packageName == HyperOsEnvironment.PKG_MIUI_HOME ||
         packageName == HyperOsEnvironment.PKG_CALENDAR ||
         packageName == HyperOsEnvironment.PKG_XIAOAI ||
         packageName == HyperOsEnvironment.PKG_DESKCLOCK ||
@@ -1680,6 +1701,11 @@ private fun HostAppDetailScreen(
             "设置",
             "HyperOS 4",
             env?.settingsVersion.orEmpty().ifBlank { "未知" }
+        )
+        HyperOsEnvironment.PKG_MIUI_HOME -> Triple(
+            "系统桌面",
+            "HyperOS 4 (8.01.02.9262)",
+            env?.miuiHomeVersion.orEmpty().ifBlank { "未安装" }
         )
         HyperOsEnvironment.PKG_CALENDAR -> Triple(
             "日历",
@@ -1726,6 +1752,7 @@ private fun HostAppDetailScreen(
     val appMasterEnabled = when (packageName) {
         HyperOsEnvironment.PKG_SYSTEM -> prefs.systemMasterEnabled
         HyperOsEnvironment.PKG_SETTINGS -> prefs.settingsMasterEnabled
+        HyperOsEnvironment.PKG_MIUI_HOME -> prefs.miuiHomeMasterEnabled
         HyperOsEnvironment.PKG_CALENDAR -> prefs.calendarMasterEnabled
         HyperOsEnvironment.PKG_XIAOAI -> prefs.xiaoAiMasterEnabled
         HyperOsEnvironment.PKG_DESKCLOCK -> prefs.deskClockMasterEnabled
@@ -1741,6 +1768,7 @@ private fun HostAppDetailScreen(
             val updated = when (packageName) {
                 HyperOsEnvironment.PKG_SYSTEM -> prefs.copy(systemMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
+                HyperOsEnvironment.PKG_MIUI_HOME -> prefs.copy(miuiHomeMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_CALENDAR -> prefs.copy(calendarMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_XIAOAI -> prefs.copy(xiaoAiMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_DESKCLOCK -> prefs.copy(deskClockMasterEnabled = enabled)
@@ -1769,6 +1797,8 @@ private fun HostAppDetailScreen(
         HyperOsEnvironment.PKG_SETTINGS -> if (prefs.globalEnabled && prefs.settingsMasterEnabled) {
             listOf(prefs.passkeySettings, prefs.settingsShowGoogleEntry).count { it }
         } else 0
+        HyperOsEnvironment.PKG_MIUI_HOME ->
+            if (prefs.globalEnabled && prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack) 1 else 0
         HyperOsEnvironment.PKG_CALENDAR -> if (prefs.globalEnabled && prefs.calendarMasterEnabled) {
             listOf(
                 prefs.calendarInjectIcsImport,
@@ -1831,6 +1861,10 @@ private fun HostAppDetailScreen(
                         add(HealthCheckTarget(HyperOsEnvironment.PKG_SETTINGS, HyperOsEnvironment.KEY_SETTINGS_HEALTH))
                     }
                 }
+            HyperOsEnvironment.PKG_MIUI_HOME ->
+                if (prefs.globalEnabled && prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack) {
+                    listOf(HealthCheckTarget(HyperOsEnvironment.PKG_MIUI_HOME))
+                } else emptyList()
             HyperOsEnvironment.PKG_CALENDAR ->
                 if (prefs.globalEnabled && prefs.calendarMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CALENDAR)) else emptyList()
             HyperOsEnvironment.PKG_XIAOAI ->
@@ -1869,6 +1903,7 @@ private fun HostAppDetailScreen(
             buildSet {
                 add(HyperOsEnvironment.PKG_SYSTEM)
                 if (e.settingsVersion.isNotBlank()) add(HyperOsEnvironment.PKG_SETTINGS)
+                if (e.miuiHomeVersion.isNotBlank()) add(HyperOsEnvironment.PKG_MIUI_HOME)
                 if (e.calendarInstalled) add(HyperOsEnvironment.PKG_CALENDAR)
                 if (e.xiaoAiInstalled) add(HyperOsEnvironment.PKG_XIAOAI)
                 if (e.deskClockInstalled) add(HyperOsEnvironment.PKG_DESKCLOCK)
@@ -2060,6 +2095,51 @@ private fun HostAppDetailScreen(
                                 enabled = systemEnabled && prefs.systemMediaVolumeStepsEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(systemMediaVolumeSyncControlCenter = it))
+                                }
+                            )
+                        }
+                    }
+                }
+                HyperOsEnvironment.PKG_MIUI_HOME -> {
+                    val homeEnabled = prefs.globalEnabled && prefs.miuiHomeMasterEnabled
+                    if (env?.standaloneHyperHelperInstalled == true) {
+                        item(key = "home_hyperhelper_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 Hyper Helper",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「修复预测性返回进度错误」，请关闭其一以避免重复 Hook 同一指令。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { HyperSmallTitle(text = "手势与返回修复") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            HyperSwitchPreference(
+                                title = "修复预测性返回进度错误",
+                                summary = "修正 HyperOS 4 桌面预测性返回硬编码 100px 进度阈值，恢复 AOSP 标准滑动距离；在 LSPosed 勾选「系统桌面」并重启桌面生效，后续开关即时热生效",
+                                checked = prefs.miuiHomeFixPredictiveBack,
+                                enabled = homeEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(miuiHomeFixPredictiveBack = it))
                                 }
                             )
                         }

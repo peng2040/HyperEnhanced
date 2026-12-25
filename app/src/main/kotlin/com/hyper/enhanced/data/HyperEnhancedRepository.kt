@@ -68,6 +68,8 @@ data class ModulePreferences(
     val superLyricDexKitCacheVersion: Int = 0,
     val settingsMasterEnabled: Boolean = true,
     val settingsShowGoogleEntry: Boolean = false,
+    val miuiHomeMasterEnabled: Boolean = true,
+    val miuiHomeFixPredictiveBack: Boolean = true,
     val fanqieMasterEnabled: Boolean = true,
     val fanqieBlockAds: Boolean = true,
     val fanqiePurifyUi: Boolean = true,
@@ -185,6 +187,8 @@ class HyperEnhancedRepository(private val context: Context) {
             superLyricDexKitCacheVersion = prefs.getInt("superlyric_dexkit_cache_version", 0).coerceAtLeast(0),
             settingsMasterEnabled = prefs.getBoolean("settings_master_enabled", true),
             settingsShowGoogleEntry = prefs.getBoolean("settings_show_google_entry", false),
+            miuiHomeMasterEnabled = prefs.getBoolean("miui_home_master_enabled", true),
+            miuiHomeFixPredictiveBack = prefs.getBoolean("miui_home_fix_predictive_back", true),
             fanqieMasterEnabled = prefs.getBoolean("fanqie_master_enabled", true),
             fanqieBlockAds = prefs.getBoolean("fanqie_block_ads", true),
             fanqiePurifyUi = prefs.getBoolean("fanqie_purify_ui", true),
@@ -247,6 +251,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .putInt("superlyric_dexkit_cache_version", updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .putBoolean("settings_master_enabled", updated.settingsMasterEnabled)
             .putBoolean("settings_show_google_entry", updated.settingsShowGoogleEntry)
+            .putBoolean("miui_home_master_enabled", updated.miuiHomeMasterEnabled)
+            .putBoolean("miui_home_fix_predictive_back", updated.miuiHomeFixPredictiveBack)
             .putBoolean("fanqie_master_enabled", updated.fanqieMasterEnabled)
             .putBoolean("fanqie_block_ads", updated.fanqieBlockAds)
             .putBoolean("fanqie_purify_ui", updated.fanqiePurifyUi)
@@ -319,6 +325,8 @@ class HyperEnhancedRepository(private val context: Context) {
             old.superLyricDexKitCacheVersion != new.superLyricDexKitCacheVersion ||
             old.settingsMasterEnabled != new.settingsMasterEnabled ||
             old.settingsShowGoogleEntry != new.settingsShowGoogleEntry ||
+            old.miuiHomeMasterEnabled != new.miuiHomeMasterEnabled ||
+            old.miuiHomeFixPredictiveBack != new.miuiHomeFixPredictiveBack ||
             old.fanqieMasterEnabled != new.fanqieMasterEnabled ||
             old.fanqieBlockAds != new.fanqieBlockAds ||
             old.fanqiePurifyUi != new.fanqiePurifyUi ||
@@ -347,6 +355,7 @@ class HyperEnhancedRepository(private val context: Context) {
         val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
         val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
         val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
+        val homeOk = updated.globalEnabled && updated.miuiHomeMasterEnabled
         val secOk = updated.globalEnabled && updated.securityCenterMasterEnabled
         val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
         val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
@@ -385,6 +394,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .put("settingsMasterEnabled", updated.settingsMasterEnabled)
             .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
+            .put("miuiHomeMasterEnabled", updated.miuiHomeMasterEnabled)
+            .put("miuiHomeFixPredictiveBack", homeOk && updated.miuiHomeFixPredictiveBack)
             .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
             .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
             .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
@@ -410,6 +421,7 @@ class HyperEnhancedRepository(private val context: Context) {
         val pm = context.packageManager
         val installedTargets = listOf(
             HyperOsEnvironment.PKG_SYSTEMUI,
+            HyperOsEnvironment.PKG_MIUI_HOME,
             HyperOsEnvironment.PKG_CALENDAR,
             HyperOsEnvironment.PKG_XIAOAI,
             HyperOsEnvironment.PKG_DESKCLOCK,
@@ -436,6 +448,11 @@ class HyperEnhancedRepository(private val context: Context) {
                 HyperOsEnvironment.PKG_SYSTEMUI -> RootShell.writeDeviceProtectedFileForPackage(
                     targetPackage = pkg,
                     targetPath = "/data/user_de/0/com.android.systemui/files/hyper_enhanced_hook_config.json",
+                    content = json
+                ).isSuccess
+                HyperOsEnvironment.PKG_MIUI_HOME -> RootShell.writeDeviceProtectedFileForPackage(
+                    targetPackage = pkg,
+                    targetPath = "/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_config.json",
                     content = json
                 ).isSuccess
                 HyperOsEnvironment.PKG_SETTINGS -> RootShell.writeDeviceProtectedFileForPackage(
@@ -485,6 +502,7 @@ class HyperEnhancedRepository(private val context: Context) {
     suspend fun restartRegularScopes(): Int {
         return restartPackages(
             listOf(
+                HyperOsEnvironment.PKG_MIUI_HOME,
                 HyperOsEnvironment.PKG_CALENDAR,
                 HyperOsEnvironment.PKG_XIAOAI,
                 HyperOsEnvironment.PKG_DESKCLOCK,
