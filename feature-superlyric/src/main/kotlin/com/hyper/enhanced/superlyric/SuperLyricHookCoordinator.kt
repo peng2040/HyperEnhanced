@@ -90,15 +90,20 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
         param: XposedModuleInterface.PackageReadyParam,
         loadedProcessName: String
     ): Boolean {
+        if (!param.isFirstPackage) return false
         if (loadedProcessName.isNotEmpty()) {
             processName = loadedProcessName
         }
         val packageName = param.packageName
         if (!SuperLyricRegistry.isSupportedMusicPackage(packageName)) return false
 
+        val isSecondaryProcess = processName.isNotEmpty() && processName != packageName
+        val statusPath = SuperLyricConstants.hostStatusPath(packageName)
         val config = loadConfigFile(SuperLyricConstants.hostConfigPath(packageName))
         if (!config.isMusicAppEffective(packageName)) {
-            writeStatus(SuperLyricConstants.hostStatusPath(packageName), ok = true)
+            if (!isSecondaryProcess || !File(statusPath).exists()) {
+                writeStatus(statusPath, ok = true)
+            }
             return false
         }
 
@@ -132,7 +137,9 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
             DexKitRuntime.close()
         }
 
-        writeStatus(SuperLyricConstants.hostStatusPath(packageName), ok = ok, error = error)
+        if (!isSecondaryProcess || !File(statusPath).exists() || !ok) {
+            writeStatus(statusPath, ok = ok, error = error)
+        }
         return ok
     }
 

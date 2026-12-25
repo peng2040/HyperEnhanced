@@ -43,7 +43,8 @@ object CalendarIcsExporter {
                 CalendarContract.Events.EVENT_TIMEZONE,
                 CalendarContract.Events.ALL_DAY,
                 CalendarContract.Events.RRULE,
-                CalendarContract.Events.DURATION
+                CalendarContract.Events.DURATION,
+                CalendarContract.Events.EXDATE
             )
             context.contentResolver.query(
                 CalendarContract.Events.CONTENT_URI,
@@ -64,6 +65,7 @@ object CalendarIcsExporter {
                     val allDay = c.getInt(8) == 1
                     val rrule = c.getString(9)?.takeIf { it.isNotBlank() }
                     val duration = c.getString(10)?.takeIf { it.isNotBlank() }
+                    val exDate = c.getString(11)?.takeIf { it.isNotBlank() }
                     val dtEnd = if (dtEndRaw > dtStart) {
                         dtEndRaw
                     } else if (!duration.isNullOrBlank()) {
@@ -85,7 +87,8 @@ object CalendarIcsExporter {
                         allDay = allDay,
                         rrule = rrule,
                         duration = duration,
-                        alarmMinutes = alarms
+                        alarmMinutes = alarms,
+                        exDate = exDate
                     )
                 }
             }
@@ -130,6 +133,9 @@ object CalendarIcsExporter {
             }
             if (!ev.rrule.isNullOrBlank()) {
                 line("RRULE:${ev.rrule}")
+            }
+            if (!ev.exDate.isNullOrBlank()) {
+                line("EXDATE:${ev.exDate}")
             }
             line("SUMMARY:${escapeText(ev.title)}")
             if (ev.location.isNotBlank()) {

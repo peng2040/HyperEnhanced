@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,13 +93,17 @@ fun XiaoAiMusicSourcesScreen(
         }
     }
 
+    val latestPrefs by rememberUpdatedState(prefs)
+    val latestOnUpdatePrefs by rememberUpdatedState(onUpdatePrefs)
+
     // Silently prune redundant include entries for apps that have become auto-detected
     LaunchedEffect(appsState) {
         val scanned = appsState ?: return@LaunchedEffect
         val autoSet = scanned.asSequence().filter { it.autoDetected }.map { it.packageName }.toSet()
-        val cleanedInclude = prefs.xiaoAiMusicIncludePackages - autoSet
-        if (cleanedInclude.size != prefs.xiaoAiMusicIncludePackages.size) {
-            onUpdatePrefs(prefs.copy(xiaoAiMusicIncludePackages = cleanedInclude))
+        val currentPrefs = latestPrefs
+        val cleanedInclude = currentPrefs.xiaoAiMusicIncludePackages - autoSet
+        if (cleanedInclude.size != currentPrefs.xiaoAiMusicIncludePackages.size) {
+            latestOnUpdatePrefs(currentPrefs.copy(xiaoAiMusicIncludePackages = cleanedInclude))
         }
     }
 

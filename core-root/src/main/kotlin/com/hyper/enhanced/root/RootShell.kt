@@ -122,8 +122,7 @@ object RootShell {
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
-            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp; fi")
-            appendLine("chmod 644 $qTmp")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp && chmod 600 $qTmp; else chmod 644 $qTmp; fi")
             appendLine("chcon --reference=$qPkgDir $qTmp 2>/dev/null || restorecon $qTmp 2>/dev/null || true")
             appendLine("mv -f $qTmp $qTarget")
         }
@@ -166,8 +165,7 @@ object RootShell {
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
-            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp; fi")
-            appendLine("chmod 644 $qTmp")
+            appendLine("if [ -n \"\$OWNER\" ]; then chown \"\$OWNER\" $qTmp && chmod 600 $qTmp; else chmod 644 $qTmp; fi")
             appendLine("chcon --reference=$qPkgDir $qTmp 2>/dev/null || restorecon $qTmp 2>/dev/null || true")
             appendLine("mv -f $qTmp $qTarget")
         }

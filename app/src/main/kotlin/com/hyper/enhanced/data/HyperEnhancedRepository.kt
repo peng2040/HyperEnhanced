@@ -30,6 +30,8 @@ import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -205,7 +207,7 @@ class HyperEnhancedRepository(private val context: Context) {
         )
     }
 
-    fun savePreferences(updated: ModulePreferences) {
+    fun savePreferences(updated: ModulePreferences, oldPrefs: ModulePreferences? = null) {
         prefs.edit()
             .putBoolean("global_enabled", updated.globalEnabled)
             .putBoolean("system_master_enabled", updated.systemMasterEnabled)
@@ -254,10 +256,15 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("legal_accepted", updated.legalAccepted)
             .putBoolean("onboarding_completed", updated.onboardingCompleted)
             .apply()
-        val appCtx = context.applicationContext
-        HyperEnhancedApp.appScope.launch {
-            reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
-            ClassReminderScheduler.rescheduleNext(appCtx)
+        val reminderChanged = oldPrefs == null ||
+            oldPrefs.enableModuleReminder != updated.enableModuleReminder ||
+            oldPrefs.leadMinutes != updated.leadMinutes
+        if (reminderChanged) {
+            val appCtx = context.applicationContext
+            HyperEnhancedApp.appScope.launch {
+                reminderStore.updateSettings(updated.enableModuleReminder, updated.leadMinutes)
+                ClassReminderScheduler.rescheduleNext(appCtx)
+            }
         }
     }
 
@@ -620,8 +627,32 @@ class HyperEnhancedRepository(private val context: Context) {
         result
     }
 
+    fun scheduleHostConfigSync() {
+        val appCtx = context.applicationContext
+        pendingSyncJob?.cancel()
+        pendingSyncJob = HyperEnhancedApp.appScope.launch {
+            delay(250L)
+            val repo = HyperEnhancedRepository(appCtx)
+            val latest = repo.loadPreferences()
+            val synced = repo.syncHookConfigToHosts(latest)
+            withContext(Dispatchers.Main) {
+                hostSyncListener?.invoke(synced)
+            }
+        }
+    }
+
     companion object {
         private val hostConfigMutex = Mutex()
+
+        @Volatile
+        private var pendingSyncJob: Job? = null
+
+        @Volatile
+        private var hostSyncListener: ((Boolean) -> Unit)? = null
+
+        fun setHostSyncListener(listener: ((Boolean) -> Unit)?) {
+            hostSyncListener = listener
+        }
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

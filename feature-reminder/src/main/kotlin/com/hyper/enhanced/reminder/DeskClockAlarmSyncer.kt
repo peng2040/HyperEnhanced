@@ -67,6 +67,14 @@ object DeskClockAlarmSyncer {
         forceManual: Boolean = false,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): SmartAlarmSyncResult = syncMutex.withLock {
+        syncToDeskClockLocked(context, forceManual, zoneId)
+    }
+
+    private suspend fun syncToDeskClockLocked(
+        context: Context,
+        forceManual: Boolean,
+        zoneId: ZoneId
+    ): SmartAlarmSyncResult {
         val store = ReminderStore(context)
         var config = store.loadSmartAlarmConfig()
         val now = ZonedDateTime.now(zoneId)
@@ -91,7 +99,7 @@ object DeskClockAlarmSyncer {
             if (config.countdownEnabled) {
                 ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
             }
-            return@withLock SmartAlarmSyncResult(
+            return SmartAlarmSyncResult(
                 success = false,
                 sourceLabel = source.sourceLabel,
                 tableName = source.tableName,
@@ -107,7 +115,7 @@ object DeskClockAlarmSyncer {
         if (queryRes.isFailure) {
             val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
             ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
-            return@withLock SmartAlarmSyncResult(
+            return SmartAlarmSyncResult(
                 success = false,
                 sourceLabel = source.sourceLabel,
                 tableName = source.tableName,
@@ -187,7 +195,7 @@ object DeskClockAlarmSyncer {
         ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
 
         val combinedError = listOfNotNull(morningErr, noonErr).joinToString("；").takeIf { it.isNotBlank() }
-        SmartAlarmSyncResult(
+        return SmartAlarmSyncResult(
             success = morningOk && noonOk,
             sourceLabel = source.sourceLabel,
             tableName = source.tableName,
@@ -256,7 +264,7 @@ object DeskClockAlarmSyncer {
     suspend fun disableAllManagedAlarms(
         context: Context,
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): SmartAlarmSyncResult {
+    ): SmartAlarmSyncResult = syncMutex.withLock {
         val store = ReminderStore(context)
         val updated = store.loadSmartAlarmConfig().copy(
             morningEnabled = false,
@@ -270,7 +278,7 @@ object DeskClockAlarmSyncer {
         store.saveSmartAlarmConfig(updated)
         ClassCountdownNotifier.cancelCountdown(context)
         ClassReminderScheduler.cancelCountdownCheck(context)
-        return syncToDeskClock(context, forceManual = true, zoneId = zoneId)
+        syncToDeskClockLocked(context, forceManual = true, zoneId = zoneId)
     }
 
     private suspend fun upsertAlarmSlot(

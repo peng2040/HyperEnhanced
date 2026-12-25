@@ -103,11 +103,11 @@ class HyperEnhancedHookEntry : XposedModule() {
             PKG_CALENDAR -> installCalendarHooks(param.classLoader)
             PKG_DESKCLOCK -> installDeskClockHooks(param.classLoader)
             PasskeyConstants.PKG_SETTINGS -> {
-                passkeyCoordinator.onPackageReady(param)
+                passkeyCoordinator.onPackageReady(param, loadedProcessName)
                 settingsGoogleHook.onPackageReady(param)
             }
             PasskeyConstants.PKG_SECURITY_CENTER,
-            PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param)
+            PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param, loadedProcessName)
             FanqieConstants.PKG_FANQIE -> fanqieCoordinator.onPackageReady(param, loadedProcessName)
         }
     }
@@ -1544,14 +1544,20 @@ class HyperEnhancedHookEntry : XposedModule() {
     ) {
         runCatching {
             val file = File("/data/data/$packageName/files/$HOOK_STATUS_FILENAME")
-            file.parentFile?.mkdirs()
+            val parent = file.parentFile
+            parent?.mkdirs()
             val payload = if (error.isNullOrBlank()) {
                 """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()}}"""
             } else {
                 val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
                 """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
             }
-            file.writeText(payload, Charsets.UTF_8)
+            val tmp = File(parent, "${file.name}.${android.os.Process.myPid()}.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 

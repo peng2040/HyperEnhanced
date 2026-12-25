@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -48,12 +49,14 @@ fun HyperAuroraBackground(
     val heroHeightPx = with(LocalDensity.current) { heroHeightDp.toPx() }
     val state = remember { HyperBgEffectState() }
 
-    // Push config synchronously when theme, base color, or hero size changes
-    state.configure(
-        isDark = isDark,
-        baseBackground = baseBackground,
-        heroHeightPx = heroHeightPx
-    )
+    // Push config after composition succeeds to avoid mutating MutableState during composition
+    SideEffect {
+        state.configure(
+            isDark = isDark,
+            baseBackground = baseBackground,
+            heroHeightPx = heroHeightPx
+        )
+    }
 
     // Tick shader uniforms strictly inside the graphicsLayer phase (~60fps cap, zero recomposition)
     LaunchedEffect(animate, state) {

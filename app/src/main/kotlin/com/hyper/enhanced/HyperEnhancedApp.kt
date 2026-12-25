@@ -1,9 +1,12 @@
 package com.hyper.enhanced
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.ReminderNotifier
 import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.ui.clearAppIconMemoryCache
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HyperEnhancedApp : Application() {
 
@@ -42,6 +46,18 @@ class HyperEnhancedApp : Application() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            clearAppIconMemoryCache()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        clearAppIconMemoryCache()
+    }
+
     companion object {
         val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,11 +73,11 @@ class HyperEnhancedApp : Application() {
         private val _lsposedScopes = MutableStateFlow<Set<String>?>(null)
         val lsposedScopes: StateFlow<Set<String>?> = _lsposedScopes
 
-        fun refreshLsposedScopes(): Set<String>? {
-            val svc = boundService ?: return null
+        suspend fun refreshLsposedScopes(): Set<String>? = withContext(Dispatchers.IO) {
+            val svc = boundService ?: return@withContext null
             val latest = runCatching { svc.scope.toSet() }.getOrNull()
             _lsposedScopes.value = latest
-            return latest
+            latest
         }
     }
 }

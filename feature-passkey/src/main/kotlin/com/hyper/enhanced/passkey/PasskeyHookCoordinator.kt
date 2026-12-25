@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.credentials.CredentialManager
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Process
 import android.service.credentials.CallingAppInfo
 import android.util.Log
 import android.view.View
@@ -109,12 +110,21 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         return hooked to lastErr
     }
 
-    fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+    fun onPackageReady(
+        param: XposedModuleInterface.PackageReadyParam,
+        processName: String = ""
+    ) {
         if (!param.isFirstPackage) return
         val packageName = param.packageName
         if (packageName != PasskeyConstants.PKG_SETTINGS &&
             packageName != PasskeyConstants.PKG_SECURITY_CENTER &&
             packageName != PasskeyConstants.PKG_XIAOMI_SCANNER
+        ) {
+            return
+        }
+        if (packageName == PasskeyConstants.PKG_SETTINGS &&
+            processName.isNotBlank() &&
+            processName != PasskeyConstants.PKG_SETTINGS
         ) {
             return
         }
@@ -142,11 +152,16 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                 }
                 val appTag = resolveAppTag(packageName)
                 val cacheFile = dexKitCacheFile(dataDir)
-                val result = runCatching {
-                    DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
-                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                        hookSettings(classLoader, bridge)
+                val cache = DexKitPersistentCache(module, cacheFile)
+                val result = try {
+                    runCatching {
+                        DexKitCacheBridge.init(cache)
+                        DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                            hookSettings(classLoader, bridge)
+                        }
                     }
+                } finally {
+                    cache.close()
                 }
                 result.onSuccess { (hooked, lastErr) ->
                     val expected = 3 +
@@ -185,17 +200,28 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                 }
                 val appTag = resolveAppTag(packageName)
                 val cacheFile = dexKitCacheFile(dataDir)
-                val result = runCatching {
-                    DexKitCacheBridge.init(DexKitPersistentCache(module, cacheFile))
-                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                        hookSecurityCenter(classLoader, bridge)
+                val cache = DexKitPersistentCache(module, cacheFile)
+                val result = try {
+                    runCatching {
+                        DexKitCacheBridge.init(cache)
+                        DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                            hookSecurityCenter(classLoader, bridge)
+                        }
                     }
+                } finally {
+                    cache.close()
                 }
                 result.onSuccess { (hooked, lastErr) ->
+                    val expected = 2
                     writeStatus(
                         path = statusPath,
                         ok = hooked > 0,
-                        error = if (hooked == 0) lastErr ?: "No securitycenter passkey hooks installed" else null
+                        partial = hooked in 1 until expected,
+                        error = when {
+                            hooked == 0 -> lastErr ?: "No securitycenter passkey hooks installed"
+                            hooked < expected -> lastErr ?: "部分手机管家 Hook 未命中"
+                            else -> null
+                        }
                     )
                 }.onFailure { tr ->
                     module.log(Log.ERROR, PasskeyConstants.TAG, "hookSecurityCenter failed", tr)
@@ -234,30 +260,42 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         }
         val intlHooker = IsInternationalBuildHooker(fIsInternationalBuild, unsafe)
         try {
-            hookDefaultCombinedPicker(classLoader, intlHooker)
-            hooked++
+            if (hookDefaultCombinedPicker(classLoader, intlHooker)) {
+                hooked++
+            } else {
+                lastErr = "DefaultCombinedPicker#setDefaultKey missing"
+            }
         } catch (e: Exception) {
             lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultCombinedPicker failed", e)
         }
         try {
-            hookDefaultCombinedPreferenceController(classLoader, intlHooker)
-            hooked++
+            if (hookDefaultCombinedPreferenceController(classLoader, intlHooker)) {
+                hooked++
+            } else {
+                lastErr = "DefaultCombinedPreferenceController#getCombinedProviderInfos missing"
+            }
         } catch (e: Exception) {
             lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultCombinedPreferenceController failed", e)
         }
         try {
-            hookOnCombiPreferenceClickListener(classLoader, bridge, intlHooker)
-            hooked++
+            if (hookOnCombiPreferenceClickListener(classLoader, bridge, intlHooker)) {
+                hooked++
+            } else {
+                lastErr = "onLeftSideClicked target not matched"
+            }
         } catch (e: Exception) {
             lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook OnCombiPreferenceClickListener failed", e)
         }
         if (Build.VERSION.SDK_INT >= 37) {
             try {
-                hookCredentialManagerPreferenceController(classLoader, bridge)
-                hooked++
+                if (hookCredentialManagerPreferenceController(classLoader, bridge)) {
+                    hooked++
+                } else {
+                    lastErr = "CredentialManagerPreferenceController#onCheckChanged not matched"
+                }
             } catch (e: Exception) {
                 lastErr = e.message ?: e.javaClass.simpleName
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook CredentialManagerPreferenceController failed", e)
@@ -290,7 +328,7 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
     private fun hookCredentialManagerPreferenceController(
         classLoader: ClassLoader,
         bridge: DexKitCacheBridge.RecyclableBridge
-    ) {
+    ): Boolean {
         val combiPreferenceClass = classLoader.loadClass(
             "com.android.settings.applications.credentials.CredentialManagerPreferenceController\$CombiPreference"
         )
@@ -319,6 +357,7 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                 )
             )
 
+        var matched = 0
         bridge.getMethods(
             FindMethod.create()
                 .searchPackages("com.android.settings.applications.credentials")
@@ -356,20 +395,22 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                     }
                     result
                 }
+                matched++
             } catch (e: NoSuchMethodException) {
                 module.log(Log.ERROR, PasskeyConstants.TAG, "Failed to find onCheckChanged", e)
             }
         }
+        return matched > 0
     }
 
     private fun hookDefaultCombinedPreferenceController(
         classLoader: ClassLoader,
         intlHooker: XposedInterface.Hooker
-    ) {
+    ): Boolean {
         val targetClass = classLoader.loadClass(
             "com.android.settings.applications.credentials.DefaultCombinedPreferenceController"
         )
-        try {
+        return try {
             val method = targetClass.getDeclaredMethod(
                 "getCombinedProviderInfos",
                 CredentialManager::class.java,
@@ -377,7 +418,9 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
             )
             module.deoptimize(method)
             hookE(method).intercept(intlHooker)
+            true
         } catch (_: NoSuchMethodException) {
+            false
         }
     }
 
@@ -397,15 +440,17 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
     private fun hookDefaultCombinedPicker(
         classLoader: ClassLoader,
         intlHooker: XposedInterface.Hooker
-    ) {
+    ): Boolean {
         val targetClass = classLoader.loadClass(
             "com.android.settings.applications.credentials.DefaultCombinedPicker"
         )
-        try {
+        return try {
             val method = targetClass.getDeclaredMethod("setDefaultKey", String::class.java)
             module.deoptimize(method)
             hookE(method).intercept(intlHooker)
+            true
         } catch (_: NoSuchMethodException) {
+            false
         }
     }
 
@@ -413,7 +458,7 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
         classLoader: ClassLoader,
         bridge: DexKitCacheBridge.RecyclableBridge,
         intlHooker: XposedInterface.Hooker
-    ) {
+    ): Boolean {
         val onLeftSideClickedMatcher = MethodMatcher.create()
             .name("onLeftSideClicked")
             .paramCount(0)
@@ -425,6 +470,7 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                     "Lcom/android/settings/applications/credentials/CombinedProviderInfo;->launchSettingsActivityIntent(Landroid/content/Context;Ljava/lang/CharSequence;Ljava/lang/CharSequence;I)V"
                 )
             )
+        var matched = 0
         bridge.getMethods(
             FindMethod.create()
                 .searchPackages("com.android.settings.applications.credentials")
@@ -434,10 +480,12 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
                 val method = methodData.getMethodInstance(classLoader)
                 module.deoptimize(method)
                 hookE(method).intercept(intlHooker)
+                matched++
             } catch (e: NoSuchMethodException) {
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook onLeftSideClicked failed", e)
             }
         }
+        return matched > 0
     }
 
     private fun deoptimizeMethods(clazz: Class<*>, vararg names: String) {
@@ -688,14 +736,20 @@ class PasskeyHookCoordinator(private val module: XposedModule) {
     ) {
         runCatching {
             val file = File(path)
-            file.parentFile?.mkdirs()
+            val parent = file.parentFile
+            parent?.mkdirs()
             val payload = if (error.isNullOrBlank()) {
                 """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()}}"""
             } else {
                 val escaped = error.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
                 """{"ok":$ok,"partial":$partial,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
             }
-            file.writeText(payload, Charsets.UTF_8)
+            val tmp = File(parent, "${file.name}.${Process.myPid()}.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 

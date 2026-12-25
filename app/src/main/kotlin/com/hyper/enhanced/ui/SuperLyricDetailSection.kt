@@ -265,8 +265,31 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     standaloneInstalled: Boolean,
-    standaloneVersion: String
+    standaloneVersion: String,
+    systemServiceActive: Boolean = true
 ) {
+    if (!systemServiceActive) {
+        item(key = "superlyric_system_inactive_card") {
+            HyperCeilerCard(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "系统歌词服务当前已停用",
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "系统框架（system）中的超级歌词服务未开启，本应用提取的歌词将无法广播给接收端。可点击底部关联设置前往开启。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+        }
+    }
     if (standaloneInstalled) {
         item(key = "superlyric_music_conflict_card") {
             HyperCeilerCard(

@@ -49,5 +49,6 @@ data class CalendarExportEvent(
     val allDay: Boolean,
     val rrule: String?,
     val duration: String?,
-    val alarmMinutes: List<Int>
+    val alarmMinutes: List<Int>,
+    val exDate: String? = null
 )

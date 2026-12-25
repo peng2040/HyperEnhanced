@@ -1964,7 +1964,10 @@ private fun HostAppDetailScreen(
                     exactEnvMatch = exactEnvMatch,
                     diagnostic = scopeDiagnostic,
                     onRefreshEnv = onRefreshEnv,
-                    onToggleMaster = onToggleAppMaster
+                    onToggleMaster = onToggleAppMaster,
+                    onGlobalDisabledHint = {
+                        onShowFeedback("请先在主页开启模块全局总开关", false)
+                    }
                 )
             }
             when (packageName) {
@@ -2453,7 +2456,10 @@ private fun HostAppDetailScreen(
                                 onUpdatePrefs(prefs.copy(superLyricDisabledApps = next))
                             },
                             standaloneInstalled = env?.standaloneSuperLyricInstalled == true,
-                            standaloneVersion = env?.standaloneSuperLyricVersion.orEmpty()
+                            standaloneVersion = env?.standaloneSuperLyricVersion.orEmpty(),
+                            systemServiceActive = prefs.globalEnabled &&
+                                prefs.systemMasterEnabled &&
+                                prefs.superLyricSystemServiceEnabled
                         )
                     }
                 }
@@ -2681,7 +2687,16 @@ private fun SettingsTab(
     }
 }
 
-private val appIconMemoryCache = android.util.LruCache<String, ImageBitmap>(128)
+private val appIconMemoryCache = object : android.util.LruCache<String, ImageBitmap>(12 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int {
+        val bytes = value.width.toLong() * value.height.toLong() * 4L
+        return (bytes / 1024L).toInt().coerceAtLeast(1)
+    }
+}
+
+internal fun clearAppIconMemoryCache() {
+    appIconMemoryCache.evictAll()
+}
 
 @Composable
 internal fun rememberAppIconBitmap(packageName: String): ImageBitmap? {
@@ -3163,7 +3178,8 @@ private fun AppDetailHeroCard(
     exactEnvMatch: Boolean,
     diagnostic: ScopeDiagnostic,
     onRefreshEnv: () -> Unit,
-    onToggleMaster: (Boolean) -> Unit
+    onToggleMaster: (Boolean) -> Unit,
+    onGlobalDisabledHint: () -> Unit = {}
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val masterOff = !globalEnabled || !appMasterEnabled
@@ -3345,7 +3361,11 @@ private fun AppDetailHeroCard(
                     .width(124.dp)
                     .fillMaxHeight()
                     .springPressClickable(scaleDown = 0.94f) {
-                        onToggleMaster(!appMasterEnabled)
+                        if (globalEnabled) {
+                            onToggleMaster(!appMasterEnabled)
+                        } else {
+                            onGlobalDisabledHint()
+                        }
                     }
             ) {
                 HeroWatermarkIcon(

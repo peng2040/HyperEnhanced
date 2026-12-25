@@ -173,6 +173,12 @@ internal class DexKitPersistentCache(
         }
     }
 
+    @Synchronized
+    fun close() {
+        runCatching { db?.close() }
+        db = null
+    }
+
     private companion object {
         const val TABLE = "dexkit_cache"
     }

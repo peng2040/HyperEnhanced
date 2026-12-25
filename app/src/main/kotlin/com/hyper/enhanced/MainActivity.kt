@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,11 +23,8 @@ import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperEnhancedRoot
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -50,10 +48,22 @@ class MainActivity : ComponentActivity() {
             var prefs by remember { mutableStateOf(repo.loadPreferences()) }
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
-            var hostSyncJob by remember { mutableStateOf<Job?>(null) }
 
             fun showFeedback(message: String, isError: Boolean = false) {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
+            }
+
+            DisposableEffect(Unit) {
+                HyperEnhancedRepository.setHostSyncListener { synced ->
+                    if (synced) {
+                        showFeedback("设置已保存并同步到宿主，重启对应应用生效")
+                    } else {
+                        showFeedback("设置已保存（宿主配置未能同步，请检查 Root）", isError = true)
+                    }
+                }
+                onDispose {
+                    HyperEnhancedRepository.setHostSyncListener(null)
+                }
             }
 
             LaunchedEffect(feedback?.id) {
@@ -129,21 +139,9 @@ class MainActivity : ComponentActivity() {
                     val hookChanged = repo.hasHookConfigChanged(oldPrefs, updated)
                     val nonThemeChanged = repo.hasNonThemeConfigChanged(oldPrefs, updated)
                     prefs = updated
-                    repo.savePreferences(updated)
+                    repo.savePreferences(updated, oldPrefs)
                     if (hookChanged) {
-                        hostSyncJob?.cancel()
-                        hostSyncJob = HyperEnhancedApp.appScope.launch {
-                            delay(250L)
-                            val latest = repo.loadPreferences()
-                            val synced = repo.syncHookConfigToHosts(latest)
-                            withContext(Dispatchers.Main) {
-                                if (synced) {
-                                    showFeedback("设置已保存并同步到宿主，重启对应应用生效")
-                                } else {
-                                    showFeedback("设置已保存（宿主配置未能同步，请检查 Root）", isError = true)
-                                }
-                            }
-                        }
+                        repo.scheduleHostConfigSync()
                     } else if (nonThemeChanged) {
                         showFeedback("本地偏好已保存")
                     }
