@@ -49,6 +49,7 @@ object HyperOsEnvironment {
     const val PKG_CALENDAR = "com.android.calendar"
     const val PKG_DESKCLOCK = "com.android.deskclock"
     const val PKG_SYSTEM = "system"
+    const val PKG_SYSTEMUI = "com.android.systemui"
     const val PKG_SETTINGS = "com.android.settings"
     const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
@@ -60,6 +61,8 @@ object HyperOsEnvironment {
     const val PKG_FANQIE_STANDALONE = "dev.operit.fanqiehook"
     const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
     const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
+    const val KEY_SYSTEM_MEDIA_VOLUME_HEALTH = "system:media_volume"
+    const val KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH = "systemui:media_volume"
     const val KEY_SETTINGS_HEALTH = "settings:google"
     const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
     val SUPERLYRIC_MUSIC_PACKAGES: List<String> = listOf(
@@ -183,6 +186,12 @@ object HyperOsEnvironment {
             "  read_status \"$KEY_SECURITY_CENTER_TRAFFIC_HEALTH\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_sec_traffic_status.json\"",
             "fi",
             "read_status \"$KEY_SUPERLYRIC_SYSTEM_HEALTH\" \"/data/system/hyper_enhanced/superlyric_status.json\"",
+            "read_status \"$KEY_SYSTEM_MEDIA_VOLUME_HEALTH\" \"/data/system/hyper_enhanced/media_volume_steps_status.json\"",
+            "if [ -r \"/data/user_de/0/com.android.systemui/files/hyper_enhanced_media_volume_status.json\" ]; then",
+            "  read_status \"$KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH\" \"/data/user_de/0/com.android.systemui/files/hyper_enhanced_media_volume_status.json\"",
+            "else",
+            "  read_status \"$KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH\" \"/data/data/com.android.systemui/files/hyper_enhanced_media_volume_status.json\"",
+            "fi",
             "read_status \"com.dragon.read\" \"/data/data/com.dragon.read/files/hyper_enhanced_hook_status.json\"",
             *SUPERLYRIC_MUSIC_PACKAGES.map { pkg ->
                 "read_status \"$pkg\" \"/data/data/$pkg/files/hyper_enhanced_hook_status.json\""

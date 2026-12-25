@@ -87,7 +87,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.data.AppThemeMode
+import com.hyper.enhanced.data.DEFAULT_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.ModulePreferences
+import com.hyper.enhanced.data.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.fanqie.FanqieConstants
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.root.EnvironmentStatus
@@ -150,6 +152,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -362,6 +365,7 @@ private data class ScopeDiagnostic(
 
 private fun scopeDisplayName(pkg: String): String = when (pkg) {
     HyperOsEnvironment.PKG_SYSTEM -> "系统框架"
+    HyperOsEnvironment.PKG_SYSTEMUI -> "系统界面"
     HyperOsEnvironment.PKG_CALENDAR -> "日历"
     HyperOsEnvironment.PKG_XIAOAI -> "超级小爱"
     HyperOsEnvironment.PKG_DESKCLOCK -> "时钟"
@@ -374,6 +378,7 @@ private fun scopeDisplayName(pkg: String): String = when (pkg) {
 
 private fun isScopeInstalled(env: EnvironmentStatus, pkg: String): Boolean = when (pkg) {
     HyperOsEnvironment.PKG_SYSTEM -> true
+    HyperOsEnvironment.PKG_SYSTEMUI -> true
     HyperOsEnvironment.PKG_CALENDAR -> env.calendarInstalled
     HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled
     HyperOsEnvironment.PKG_DESKCLOCK -> env.deskClockInstalled
@@ -399,6 +404,8 @@ private data class HealthCheckTarget(
 
 private fun healthDisplayName(target: HealthCheckTarget): String = when (target.healthKey) {
     HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH -> "系统框架（超级歌词）"
+    HyperOsEnvironment.KEY_SYSTEM_MEDIA_VOLUME_HEALTH -> "系统框架（媒体音量阶数）"
+    HyperOsEnvironment.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH -> "系统界面（控制中心音量步长）"
     HyperOsEnvironment.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
     HyperOsEnvironment.KEY_SECURITY_CENTER_TRAFFIC_HEALTH -> "手机管家（网络助手）"
     HyperOsEnvironment.PKG_SYSTEM -> "系统框架（通行密钥）"
@@ -572,7 +579,8 @@ fun HyperEnhancedRoot(
             val sys = if (prefs.systemMasterEnabled) {
                 listOf(
                     prefs.passkeySystemServer,
-                    prefs.superLyricSystemServiceEnabled
+                    prefs.superLyricSystemServiceEnabled,
+                    prefs.systemMediaVolumeStepsEnabled
                 ).count { it }
             } else 0
             val settings = if (prefs.settingsMasterEnabled && (env == null || env.settingsVersion.isNotBlank())) {
@@ -1028,6 +1036,13 @@ private fun HomeAppsTab(
         label = "heroWatermarkAlpha"
     )
 
+    val systemFeatureActive = if (globalEnabled && prefs.systemMasterEnabled) {
+        listOf(
+            prefs.passkeySystemServer,
+            prefs.superLyricSystemServiceEnabled,
+            prefs.systemMediaVolumeStepsEnabled
+        ).count { it }
+    } else 0
     val systemTargets = remember(prefs) {
         if (!prefs.globalEnabled || !prefs.systemMasterEnabled) emptyList()
         else buildList {
@@ -1037,9 +1052,15 @@ private fun HomeAppsTab(
             if (prefs.superLyricSystemServiceEnabled) {
                 add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH))
             }
+            if (prefs.systemMediaVolumeStepsEnabled) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SYSTEM_MEDIA_VOLUME_HEALTH))
+                if (prefs.systemMediaVolumeSyncControlCenter) {
+                    add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEMUI, HyperOsEnvironment.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH))
+                }
+            }
         }
     }
-    val systemActive = systemTargets.size
+    val systemActive = systemFeatureActive
     val settingsTargets = remember(prefs) {
         if (!prefs.globalEnabled || !prefs.settingsMasterEnabled) emptyList()
         else buildList {
@@ -1153,8 +1174,8 @@ private fun HomeAppsTab(
                         "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
                     } ?: "检测中",
                     installed = true,
-                    keywords = "系统框架 system system_server 通行密钥 passkey fido gms 超级歌词 superlyric 歌词 超级岛 hyperlyric",
-                    badgeText = "$systemActive/2",
+                    keywords = "系统框架 system system_server 通行密钥 passkey fido gms 超级歌词 superlyric 歌词 超级岛 hyperlyric 媒体音量 音量阶数 volume steps 控制中心",
+                    badgeText = "$systemActive/3",
                     badgeState = systemDiag.toRowBadgeState(),
                     failureSummary = systemDiag.shortSummary,
                     customSymbol = MiuixIcons.Symbol.Layers
@@ -1739,7 +1760,11 @@ private fun HostAppDetailScreen(
     }
     val activeSubCount = when (packageName) {
         HyperOsEnvironment.PKG_SYSTEM -> if (prefs.globalEnabled && prefs.systemMasterEnabled) {
-            listOf(prefs.passkeySystemServer, prefs.superLyricSystemServiceEnabled).count { it }
+            listOf(
+                prefs.passkeySystemServer,
+                prefs.superLyricSystemServiceEnabled,
+                prefs.systemMediaVolumeStepsEnabled
+            ).count { it }
         } else 0
         HyperOsEnvironment.PKG_SETTINGS -> if (prefs.globalEnabled && prefs.settingsMasterEnabled) {
             listOf(prefs.passkeySettings, prefs.settingsShowGoogleEntry).count { it }
@@ -1788,6 +1813,12 @@ private fun HostAppDetailScreen(
                     }
                     if (prefs.superLyricSystemServiceEnabled) {
                         add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH))
+                    }
+                    if (prefs.systemMediaVolumeStepsEnabled) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEM, HyperOsEnvironment.KEY_SYSTEM_MEDIA_VOLUME_HEALTH))
+                        if (prefs.systemMediaVolumeSyncControlCenter) {
+                            add(HealthCheckTarget(HyperOsEnvironment.PKG_SYSTEMUI, HyperOsEnvironment.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH))
+                        }
                     }
                 }
             HyperOsEnvironment.PKG_SETTINGS ->
@@ -1978,6 +2009,61 @@ private fun HostAppDetailScreen(
                         onUpdatePrefs = onUpdatePrefs,
                         onShowFeedback = onShowFeedback
                     )
+                    item { HyperSmallTitle(text = "媒体音量阶数") }
+                    item {
+                        val stepValues = SUPPORTED_MEDIA_VOLUME_STEPS
+                        val stepLabels = listOf(
+                            "15 阶（默认）",
+                            "25 阶",
+                            "30 阶",
+                            "50 阶",
+                            "75 阶",
+                            "150 阶"
+                        )
+                        val effectiveSteps = if (prefs.systemMediaVolumeSteps in stepValues) {
+                            prefs.systemMediaVolumeSteps
+                        } else {
+                            DEFAULT_MEDIA_VOLUME_STEPS
+                        }
+                        val selectedIdx = stepValues.indexOf(effectiveSteps).coerceAtLeast(0)
+                        val perPressDelta = 150 / effectiveSteps
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            HyperSwitchPreference(
+                                title = "自定义媒体音量阶数",
+                                summary = "保留原生 150 级无级滑块与蓝牙音量精度；首次开启需重启手机，后续换档即时热生效",
+                                checked = prefs.systemMediaVolumeStepsEnabled,
+                                enabled = systemEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(systemMediaVolumeStepsEnabled = it))
+                                }
+                            )
+                            OverlayDropdownPreference(
+                                items = stepLabels,
+                                selectedIndex = selectedIdx,
+                                title = "媒体音量阶数档位",
+                                summary = "当前每次按键调整 $perPressDelta / 150 音量",
+                                enabled = systemEnabled && prefs.systemMediaVolumeStepsEnabled,
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                onSelectedIndexChange = { idx ->
+                                    val chosen = stepValues.getOrElse(idx) { DEFAULT_MEDIA_VOLUME_STEPS }
+                                    onUpdatePrefs(prefs.copy(systemMediaVolumeSteps = chosen))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "同步控制中心实体键步长",
+                                summary = "下拉控制中心时按实体音量键同步阶数（需在 LSPosed 勾选「系统界面」并重启系统界面）",
+                                checked = prefs.systemMediaVolumeSyncControlCenter,
+                                enabled = systemEnabled && prefs.systemMediaVolumeStepsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(systemMediaVolumeSyncControlCenter = it))
+                                }
+                            )
+                        }
+                    }
                 }
                 HyperOsEnvironment.PKG_SETTINGS -> {
                     val settingsEnabled = prefs.globalEnabled && prefs.settingsMasterEnabled

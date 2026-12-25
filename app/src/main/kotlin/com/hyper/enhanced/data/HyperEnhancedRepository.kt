@@ -45,9 +45,15 @@ enum class AppThemeMode {
     DARK
 }
 
+internal const val DEFAULT_MEDIA_VOLUME_STEPS = 30
+internal val SUPPORTED_MEDIA_VOLUME_STEPS: List<Int> = listOf(15, 25, 30, 50, 75, 150)
+
 data class ModulePreferences(
     val globalEnabled: Boolean = true,
     val systemMasterEnabled: Boolean = true,
+    val systemMediaVolumeStepsEnabled: Boolean = false,
+    val systemMediaVolumeSteps: Int = DEFAULT_MEDIA_VOLUME_STEPS,
+    val systemMediaVolumeSyncControlCenter: Boolean = true,
     val calendarMasterEnabled: Boolean = true,
     val xiaoAiMasterEnabled: Boolean = true,
     val deskClockMasterEnabled: Boolean = true,
@@ -161,6 +167,10 @@ class HyperEnhancedRepository(private val context: Context) {
         return ModulePreferences(
             globalEnabled = prefs.getBoolean("global_enabled", true),
             systemMasterEnabled = systemMasterEnabled,
+            systemMediaVolumeStepsEnabled = prefs.getBoolean("system_media_volume_steps_enabled", false),
+            systemMediaVolumeSteps = prefs.getInt("system_media_volume_steps", DEFAULT_MEDIA_VOLUME_STEPS)
+                .let { if (it in SUPPORTED_MEDIA_VOLUME_STEPS) it else DEFAULT_MEDIA_VOLUME_STEPS },
+            systemMediaVolumeSyncControlCenter = prefs.getBoolean("system_media_volume_sync_control_center", true),
             calendarMasterEnabled = prefs.getBoolean("cal_master_enabled", true),
             xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
             deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
@@ -213,6 +223,16 @@ class HyperEnhancedRepository(private val context: Context) {
         prefs.edit()
             .putBoolean("global_enabled", updated.globalEnabled)
             .putBoolean("system_master_enabled", updated.systemMasterEnabled)
+            .putBoolean("system_media_volume_steps_enabled", updated.systemMediaVolumeStepsEnabled)
+            .putInt(
+                "system_media_volume_steps",
+                if (updated.systemMediaVolumeSteps in SUPPORTED_MEDIA_VOLUME_STEPS) {
+                    updated.systemMediaVolumeSteps
+                } else {
+                    DEFAULT_MEDIA_VOLUME_STEPS
+                }
+            )
+            .putBoolean("system_media_volume_sync_control_center", updated.systemMediaVolumeSyncControlCenter)
             .putBoolean("cal_master_enabled", updated.calendarMasterEnabled)
             .putBoolean("xiaoai_master_enabled", updated.xiaoAiMasterEnabled)
             .putBoolean("deskclock_master_enabled", updated.deskClockMasterEnabled)
@@ -282,6 +302,9 @@ class HyperEnhancedRepository(private val context: Context) {
     fun hasHookConfigChanged(old: ModulePreferences, new: ModulePreferences): Boolean {
         return old.globalEnabled != new.globalEnabled ||
             old.systemMasterEnabled != new.systemMasterEnabled ||
+            old.systemMediaVolumeStepsEnabled != new.systemMediaVolumeStepsEnabled ||
+            old.systemMediaVolumeSteps != new.systemMediaVolumeSteps ||
+            old.systemMediaVolumeSyncControlCenter != new.systemMediaVolumeSyncControlCenter ||
             old.calendarMasterEnabled != new.calendarMasterEnabled ||
             old.xiaoAiMasterEnabled != new.xiaoAiMasterEnabled ||
             old.deskClockMasterEnabled != new.deskClockMasterEnabled ||
@@ -337,8 +360,20 @@ class HyperEnhancedRepository(private val context: Context) {
             it !in updated.superLyricDisabledApps
         }
         val anySuperLyricActive = effSuperLyricSystem || anyMusicActive
+        val sanitizedMediaVolumeSteps = if (updated.systemMediaVolumeSteps in SUPPORTED_MEDIA_VOLUME_STEPS) {
+            updated.systemMediaVolumeSteps
+        } else {
+            DEFAULT_MEDIA_VOLUME_STEPS
+        }
         val json = JSONObject()
             .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
+            .put("systemMasterEnabled", updated.systemMasterEnabled)
+            .put("systemMediaVolumeStepsEnabled", systemOk && updated.systemMediaVolumeStepsEnabled)
+            .put("systemMediaVolumeSteps", sanitizedMediaVolumeSteps)
+            .put(
+                "systemMediaVolumeSyncControlCenter",
+                systemOk && updated.systemMediaVolumeStepsEnabled && updated.systemMediaVolumeSyncControlCenter
+            )
             .put("calendarMasterEnabled", updated.calendarMasterEnabled)
             .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
             .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
@@ -374,6 +409,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .toString()
         val pm = context.packageManager
         val installedTargets = listOf(
+            HyperOsEnvironment.PKG_SYSTEMUI,
             HyperOsEnvironment.PKG_CALENDAR,
             HyperOsEnvironment.PKG_XIAOAI,
             HyperOsEnvironment.PKG_DESKCLOCK,
@@ -397,6 +433,11 @@ class HyperEnhancedRepository(private val context: Context) {
                 content = json
             ).isSuccess
             val deOk = when (pkg) {
+                HyperOsEnvironment.PKG_SYSTEMUI -> RootShell.writeDeviceProtectedFileForPackage(
+                    targetPackage = pkg,
+                    targetPath = "/data/user_de/0/com.android.systemui/files/hyper_enhanced_hook_config.json",
+                    content = json
+                ).isSuccess
                 HyperOsEnvironment.PKG_SETTINGS -> RootShell.writeDeviceProtectedFileForPackage(
                     targetPackage = pkg,
                     targetPath = PasskeyConstants.SETTINGS_DE_CONFIG_PATH,

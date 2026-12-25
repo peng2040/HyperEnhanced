@@ -2,6 +2,7 @@ com.miui.voiceassist
 com.android.calendar
 com.android.deskclock
 system
+com.android.systemui
 com.android.settings
 com.miui.securitycenter
 com.xiaomi.scanner

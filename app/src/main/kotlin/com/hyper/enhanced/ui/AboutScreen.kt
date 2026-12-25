@@ -82,7 +82,7 @@ private val INTEGRATED_MODULES = listOf(
     ),
     AboutCreditItem(
         title = "HyperCeiler",
-        summary = "ReChronoRain | BgEffect & About · AGPL-3.0",
+        summary = "ReChronoRain | BgEffect、About、网络助手与媒体音量阶数思路 · AGPL-3.0",
         url = "https://github.com/ReChronoRain/HyperCeiler"
     ),
     AboutCreditItem(
