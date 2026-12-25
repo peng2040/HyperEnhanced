@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +47,6 @@ import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.superlyric.SuperLyricMusicAppSpec
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
-import com.hyper.enhanced.ui.motion.springPressClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -445,7 +445,7 @@ private fun SuperLyricUninstalledReferenceCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .springPressClickable(scaleDown = 0.985f) {
+                    .clickable {
                         haptics.tap()
                         expanded = !expanded
                     }

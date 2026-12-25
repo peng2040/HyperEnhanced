@@ -45,11 +45,6 @@ object HyperMotion {
     val PressDown = folmeSpringSpec<Float>(damping = 0.99f, response = 0.15f)
     val PressUp = folmeSpringSpec<Float>(damping = 0.99f, response = 0.30f)
 
-    /** Leading and trailing springs for the continuous floating nav capsule indicator. */
-    val NavIndicatorLead = folmeSpringSpec<Float>(damping = 0.72f, response = 0.38f)
-    val NavIndicatorTrail = folmeSpringSpec<Float>(damping = 0.78f, response = 0.48f)
-    val NavDragFollow = folmeSpringSpec<Float>(damping = 1.0f, response = 0.14f)
-
     /** Snappy spring for subtle badge pop and status transitions. */
     val SnappySpring = folmeSpringSpec<Float>(damping = 0.85f, response = 0.28f)
 

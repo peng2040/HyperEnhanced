@@ -35,7 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
-import com.hyper.enhanced.ui.motion.springPressClickable
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -45,9 +46,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -227,10 +229,10 @@ fun ThemeSettingsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                                 Symbol(
-                                    symbol = MiuixIcons.Symbol.ChevronForward,
+                                    symbol = MiuixIcons.Symbol.Next,
                                     contentDescription = "重置为 100%",
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -304,26 +306,25 @@ private fun ThemePreviewCard(
         label = "themePreviewLabel"
     )
 
-    val outerShape = RoundedCornerShape(23.dp)
-    val innerShape = RoundedCornerShape(19.dp)
+    val outerShape = RoundedCornerShape(24.dp)
     val bgBrush = if (previewDark) {
-        Brush.verticalGradient(listOf(Color(0xFF3E6FF0), Color(0xFF50A8F5)))
+        Brush.verticalGradient(listOf(Color(0xFF1A1B1E), Color(0xFF101114)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xFF5B8CFF), Color(0xFF63B3FF)))
+        Brush.verticalGradient(listOf(Color(0xFFEFF3FA), Color(0xFFE3EAF6)))
     }
     val mockCardColor = if (previewDark) {
-        Color(0xFF28558A).copy(alpha = 0.62f)
+        Color(0xFF2B2D32)
     } else {
-        Color.White.copy(alpha = 0.36f)
+        Color.White
     }
     val mockBarColor = if (previewDark) {
-        Color.White.copy(alpha = 0.45f)
+        Color.White.copy(alpha = 0.28f)
     } else {
-        Color.White.copy(alpha = 0.72f)
+        Color(0xFF1C1C1E).copy(alpha = 0.22f)
     }
 
     Column(
-        modifier = modifier.springPressClickable(scaleDown = 0.97f, onClick = onClick),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -332,38 +333,47 @@ private fun ThemePreviewCard(
                 .fillMaxWidth()
                 .border(width = 2.5.dp, color = ringColor, shape = outerShape)
                 .padding(4.dp)
-                .height(152.dp)
-                .clip(innerShape)
-                .background(bgBrush, innerShape)
-                .padding(horizontal = 14.dp, vertical = 18.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp),
+                cornerRadius = 19.dp,
+                colors = CardDefaults.defaultColors(color = Color.Transparent),
+                pressFeedbackType = PressFeedbackType.Sink,
+                onClick = onClick
             ) {
-                repeat(2) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(mockCardColor)
-                            .padding(horizontal = 10.dp, vertical = 11.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bgBrush)
+                        .padding(horizontal = 14.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+                ) {
+                    repeat(2) {
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .height(5.dp)
-                                .clip(CircleShape)
-                                .background(mockBarColor)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.52f)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(mockBarColor.copy(alpha = mockBarColor.alpha * 0.65f))
-                        )
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(mockCardColor)
+                                .padding(horizontal = 10.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(mockBarColor)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.52f)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(mockBarColor.copy(alpha = mockBarColor.alpha * 0.65f))
+                            )
+                        }
                     }
                 }
             }

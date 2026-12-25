@@ -54,7 +54,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -69,17 +68,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -97,17 +95,20 @@ import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
-import com.hyper.enhanced.ui.motion.springPressClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
@@ -126,7 +127,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
@@ -137,8 +137,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.icon.symbol.Prohibit
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
@@ -155,6 +153,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.abs
 
 @Serializable
@@ -340,6 +339,7 @@ data class FeedbackBannerMessage(
 
 private enum class HookBadgeState {
     ACTIVE,
+    PARTIAL,
     DISABLED,
     FAILED
 }
@@ -921,6 +921,7 @@ private fun HomeAppsTab(
     onRebootDevice: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val focusManager = LocalFocusManager.current
     var pendingPowerAction by remember { mutableStateOf<PowerMenuAction?>(null) }
     val powerMenuEntry = remember {
         DropdownEntry(
@@ -958,39 +959,10 @@ private fun HomeAppsTab(
             fullyActive -> Color(0xFFE6F4EA)
             partialActive && isDark -> Color(0xFF362814)
             partialActive -> Color(0xFFFFF4E2)
-            isDark -> Color(0x1FFFFFFF)
-            else -> Color(0xFFFFFFFF)
+            else -> MiuixTheme.colorScheme.surfaceContainer
         },
         animationSpec = tween(280),
         label = "heroContainerColor"
-    )
-    val heroBorderTop by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFF7D343B)
-            notActive -> Color(0xFFFFFFFF)
-            fullyActive && isDark -> Color(0xFF346B45)
-            fullyActive -> Color(0xFFFFFFFF)
-            partialActive && isDark -> Color(0xFF664D26)
-            partialActive -> Color(0xFFFFFFFF)
-            isDark -> Color.White.copy(alpha = 0.16f)
-            else -> Color.White.copy(alpha = 0.90f)
-        },
-        animationSpec = tween(280),
-        label = "heroBorderTopColor"
-    )
-    val heroBorderBottom by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFF2B1316)
-            notActive -> Color(0xFFF3B8BE)
-            fullyActive && isDark -> Color(0xFF142B1B)
-            fullyActive -> Color(0xFFB9DEC4)
-            partialActive && isDark -> Color(0xFF261C0E)
-            partialActive -> Color(0xFFE8CFA6)
-            isDark -> Color.White.copy(alpha = 0.04f)
-            else -> Color(0x0E000000)
-        },
-        animationSpec = tween(280),
-        label = "heroBorderBottomColor"
     )
     val heroTitleColor by animateColorAsState(
         targetValue = when {
@@ -1128,6 +1100,9 @@ private fun HomeAppsTab(
         val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)))
         val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)))
 
+        fun ScopeDiagnostic.toRowBadgeState(): HookBadgeState =
+            if (badgeState == HookBadgeState.FAILED && isPartial) HookBadgeState.PARTIAL else badgeState
+
         val miuiPlayerPkg = "com.miui.player"
         fun musicAppEntry(pkg: String): HostAppEntry? {
             val installedVer = superLyricInstalledVersions[pkg] ?: return null
@@ -1143,7 +1118,7 @@ private fun HomeAppsTab(
                 installed = true,
                 keywords = "${spec.displayName} $pkg 超级歌词 superlyric 歌词 ${spec.acquireMode.label}",
                 badgeText = "$active/1",
-                badgeState = diag.badgeState,
+                badgeState = diag.toRowBadgeState(),
                 failureSummary = diag.shortSummary
             )
         }
@@ -1161,7 +1136,7 @@ private fun HomeAppsTab(
                     installed = true,
                     keywords = "系统框架 system system_server 通行密钥 passkey fido gms 超级歌词 superlyric 歌词 超级岛 hyperlyric",
                     badgeText = "$systemActive/2",
-                    badgeState = systemDiag.badgeState,
+                    badgeState = systemDiag.toRowBadgeState(),
                     failureSummary = systemDiag.shortSummary,
                     customSymbol = MiuixIcons.Symbol.Layers
                 )
@@ -1175,7 +1150,7 @@ private fun HomeAppsTab(
                     installed = env?.settingsVersion?.isNotBlank() ?: true,
                     keywords = "设置 系统设置 settings google gms 谷歌 显示 google 设置 hyper helper 通行密钥 passkey 自动填充",
                     badgeText = "$settingsActive/2",
-                    badgeState = settingsDiag.badgeState,
+                    badgeState = settingsDiag.toRowBadgeState(),
                     failureSummary = settingsDiag.shortSummary
                 )
             )
@@ -1188,7 +1163,7 @@ private fun HomeAppsTab(
                     installed = env?.calendarInstalled ?: true,
                     keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
                     badgeText = "$calActive/3",
-                    badgeState = calDiag.badgeState,
+                    badgeState = calDiag.toRowBadgeState(),
                     failureSummary = calDiag.shortSummary
                 )
             )
@@ -1201,7 +1176,7 @@ private fun HomeAppsTab(
                     installed = env?.xiaoAiInstalled ?: true,
                     keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时 音乐 音乐播放源 播放源 去广告 推广 md3music 本地音乐",
                     badgeText = "$xiaoAiActive/4",
-                    badgeState = xiaoAiDiag.badgeState,
+                    badgeState = xiaoAiDiag.toRowBadgeState(),
                     failureSummary = xiaoAiDiag.shortSummary
                 )
             )
@@ -1214,7 +1189,7 @@ private fun HomeAppsTab(
                     installed = env?.deskClockInstalled ?: true,
                     keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
                     badgeText = "$clockActive/1",
-                    badgeState = clockDiag.badgeState,
+                    badgeState = clockDiag.toRowBadgeState(),
                     failureSummary = clockDiag.shortSummary
                 )
             )
@@ -1227,7 +1202,7 @@ private fun HomeAppsTab(
                     installed = env?.securityCenterVersion?.isNotBlank() ?: true,
                     keywords = "手机管家 安全中心 securitycenter 通行密钥 passkey 防重置 自动填充 凭据管理",
                     badgeText = "$secActive/1",
-                    badgeState = secDiag.badgeState,
+                    badgeState = secDiag.toRowBadgeState(),
                     failureSummary = secDiag.shortSummary
                 )
             )
@@ -1240,7 +1215,7 @@ private fun HomeAppsTab(
                     installed = env?.scannerVersion?.isNotBlank() ?: true,
                     keywords = "扫一扫 扫码 scanner 通行密钥 passkey fido 二维码",
                     badgeText = "$scannerActive/1",
-                    badgeState = scannerDiag.badgeState,
+                    badgeState = scannerDiag.toRowBadgeState(),
                     failureSummary = scannerDiag.shortSummary
                 )
             )
@@ -1263,7 +1238,7 @@ private fun HomeAppsTab(
                         installed = env?.fanqieInstalled ?: true,
                         keywords = "番茄 番茄小说 小说 去广告 开屏 阅读器 听书 净化 vip 反检测 fanqie dragon read",
                         badgeText = "$fanqieActive/4",
-                        badgeState = fanqieDiag.badgeState,
+                        badgeState = fanqieDiag.toRowBadgeState(),
                         failureSummary = fanqieDiag.shortSummary
                     )
                 )
@@ -1334,20 +1309,15 @@ private fun HomeAppsTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero activation card (unified title style, 5-state MIUIX watermark icon, dual touch zones)
+            // Hero activation card (compact borderless MIUIX G2 squircle Card with Sink press feedback)
         item {
-            val heroShape = RoundedCornerShape(20.dp)
-            Box(
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .clip(heroShape)
-                    .background(heroContainer, heroShape)
-                    .border(
-                        width = 0.75.dp,
-                        brush = Brush.verticalGradient(listOf(heroBorderTop, heroBorderBottom)),
-                        shape = heroShape
-                    )
+                    .padding(horizontal = 12.dp),
+                cornerRadius = 20.dp,
+                colors = CardDefaults.defaultColors(color = heroContainer),
+                pressFeedbackType = PressFeedbackType.Sink
             ) {
                 Row(
                     modifier = Modifier
@@ -1358,9 +1328,9 @@ private fun HomeAppsTab(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .springPressClickable(scaleDown = 0.985f, onClick = onRefreshEnv)
-                            .padding(start = 20.dp, top = 20.dp, bottom = 20.dp, end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .clickable(onClick = onRefreshEnv)
+                            .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         val lspApi = remember(lsposedFramework) {
                             Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
@@ -1374,7 +1344,7 @@ private fun HomeAppsTab(
                                 partialActive -> "部分激活 · 受限中"
                                 else -> "未激活 · 已停止"
                             },
-                            fontSize = 22.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                             color = heroTitleColor
                         )
@@ -1387,7 +1357,6 @@ private fun HomeAppsTab(
                             style = MiuixTheme.textStyles.body2,
                             color = heroSubContent
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = when {
                                 env == null -> "LSPosed · 检测中"
@@ -1401,9 +1370,9 @@ private fun HomeAppsTab(
 
                     Box(
                         modifier = Modifier
-                            .width(124.dp)
+                            .width(112.dp)
                             .fillMaxHeight()
-                            .springPressClickable(scaleDown = 0.94f) {
+                            .clickable {
                                 onToggleGlobalEnabled(!globalEnabled)
                             }
                     ) {
@@ -1420,54 +1389,19 @@ private fun HomeAppsTab(
             }
         }
 
-        // Rounded pill search bar (HyperCeiler style)
+        // Native MIUIX borderless capsule search bar
         item {
-            Row(
+            InputField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                onSearch = { focusManager.clearFocus() },
+                expanded = false,
+                onExpandedChange = {},
+                label = "搜索应用名、包名或增强功能",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .hyperCeilerInputSurface(cornerRadius = 24.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Search,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "搜索应用名、包名或增强功能",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = MiuixTheme.textStyles.body2.copy(
-                            color = MiuixTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    Symbol(
-                        symbol = MiuixIcons.Symbol.SearchBoxClear,
-                        contentDescription = "清除搜索",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .clickable { onSearchQueryChange("") }
-                    )
-                }
-            }
+            )
         }
 
         if (filteredSystemApps.isEmpty() && filteredThirdPartyApps.isEmpty()) {
@@ -1476,13 +1410,12 @@ private fun HomeAppsTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp),
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    insideMargin = PaddingValues(16.dp)
                 ) {
                     Text(
                         text = "未找到匹配的应用",
                         style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(vertical = 18.dp, horizontal = 6.dp)
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                 }
             }
@@ -1493,16 +1426,13 @@ private fun HomeAppsTab(
                     HyperCeilerCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            filteredSystemApps.forEach { app ->
-                                HostAppRow(
-                                    entry = app,
-                                    onClick = { onOpenHostApp(app.packageName) }
-                                )
-                            }
+                        filteredSystemApps.forEach { app ->
+                            HostAppRow(
+                                entry = app,
+                                onClick = { onOpenHostApp(app.packageName) }
+                            )
                         }
                     }
                 }
@@ -1513,16 +1443,13 @@ private fun HomeAppsTab(
                     HyperCeilerCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            filteredThirdPartyApps.forEach { app ->
-                                HostAppRow(
-                                    entry = app,
-                                    onClick = { onOpenHostApp(app.packageName) }
-                                )
-                            }
+                        filteredThirdPartyApps.forEach { app ->
+                            HostAppRow(
+                                entry = app,
+                                onClick = { onOpenHostApp(app.packageName) }
+                            )
                         }
                     }
                 }
@@ -1575,96 +1502,89 @@ private fun HostAppRow(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     val iconBitmap = if (entry.customSymbol == null) rememberAppIconBitmap(entry.packageName) else null
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .springPressClickable(scaleDown = 0.98f, onClick = onClick)
-            .clip(RoundedCornerShape(14.dp))
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (iconBitmap != null) {
-            Image(
-                bitmap = iconBitmap,
-                contentDescription = entry.displayName,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(11.dp))
-            )
+
+    val isWarningOrFailed = (entry.badgeState == HookBadgeState.FAILED || entry.badgeState == HookBadgeState.PARTIAL) &&
+        !entry.failureSummary.isNullOrBlank()
+    val summaryText = if (isWarningOrFailed) entry.failureSummary.orEmpty() else entry.subtitle
+    val summaryColor = when (entry.badgeState) {
+        HookBadgeState.FAILED -> if (isWarningOrFailed) {
+            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828))
         } else {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(neutralBadgeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Symbol(
-                    symbol = entry.customSymbol ?: MiuixIcons.Symbol.Key,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            BasicComponentDefaults.summaryColor()
         }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = entry.displayName,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val isFailedRow = entry.badgeState == HookBadgeState.FAILED && !entry.failureSummary.isNullOrBlank()
-            Text(
-                text = if (isFailedRow) entry.failureSummary.orEmpty() else entry.subtitle,
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (isFailedRow) {
-                    if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        HookBadgeState.PARTIAL -> if (isWarningOrFailed) {
+            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309))
+        } else {
+            BasicComponentDefaults.summaryColor()
         }
-
-        val (badgeBg, badgeFg) = when (entry.badgeState) {
-            HookBadgeState.ACTIVE -> if (isDark) {
-                Color(0xFF1D3D27) to Color(0xFF4ADE80)
-            } else {
-                Color(0xFFE6F4EA) to Color(0xFF1E7E34)
-            }
-            HookBadgeState.DISABLED -> if (isDark) {
-                Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
-            } else {
-                Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
-            }
-            HookBadgeState.FAILED -> if (isDark) {
-                Color(0xFF3F1D21) to Color(0xFFFF8A90)
-            } else {
-                Color(0xFFFDECEE) to Color(0xFFC62828)
-            }
-        }
-        StatusBadge(
-            text = entry.badgeText,
-            containerColor = badgeBg,
-            contentColor = badgeFg,
-            modifier = Modifier.widthIn(min = 42.dp)
-        )
-
-        Symbol(
-            symbol = MiuixIcons.Symbol.ChevronForward,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(16.dp)
-        )
+        else -> BasicComponentDefaults.summaryColor()
     }
+
+    val (badgeBg, badgeFg) = when (entry.badgeState) {
+        HookBadgeState.ACTIVE -> if (isDark) {
+            Color(0xFF1D3D27) to Color(0xFF4ADE80)
+        } else {
+            Color(0xFFE6F4EA) to Color(0xFF1E7E34)
+        }
+        HookBadgeState.PARTIAL -> if (isDark) {
+            Color(0xFF362814) to Color(0xFFF5B94C)
+        } else {
+            Color(0xFFFFF4E2) to Color(0xFFB45309)
+        }
+        HookBadgeState.DISABLED -> if (isDark) {
+            Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
+        } else {
+            Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+        }
+        HookBadgeState.FAILED -> if (isDark) {
+            Color(0xFF3F1D21) to Color(0xFFFF8A90)
+        } else {
+            Color(0xFFFDECEE) to Color(0xFFC62828)
+        }
+    }
+
+    ArrowPreference(
+        title = entry.displayName,
+        summary = summaryText,
+        summaryColor = summaryColor,
+        startAction = {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = entry.displayName,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(neutralBadgeBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Symbol(
+                        symbol = entry.customSymbol ?: MiuixIcons.Symbol.Key,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        },
+        endActions = {
+            StatusBadge(
+                text = entry.badgeText,
+                containerColor = badgeBg,
+                contentColor = badgeFg,
+                modifier = Modifier.widthIn(min = 42.dp)
+            )
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -2966,8 +2886,8 @@ private fun HeroWatermarkIcon(
     } else 0f
 
     val containerModifier = modifier
-        .size(112.dp)
-        .offset(x = 18.dp, y = 24.dp)
+        .size(98.dp)
+        .offset(x = 14.dp, y = 20.dp)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -2984,7 +2904,7 @@ private fun HeroWatermarkIcon(
                     symbol = MiuixIcons.Symbol.Error1,
                     contentDescription = contentDescription,
                     tint = tint,
-                    modifier = Modifier.size(108.dp)
+                    modifier = Modifier.size(94.dp)
                 )
             }
         }
@@ -2997,13 +2917,13 @@ private fun HeroWatermarkIcon(
                     symbol = MiuixIcons.Symbol.Prohibit,
                     contentDescription = contentDescription,
                     tint = tint,
-                    modifier = Modifier.size(108.dp)
+                    modifier = Modifier.size(94.dp)
                 )
             }
         }
         HeroIconKind.OK, HeroIconKind.FAILED, HeroIconKind.LOADING -> {
             Box(
-                modifier = containerModifier.border(width = 7.dp, color = tint, shape = CircleShape),
+                modifier = containerModifier.border(width = 6.dp, color = tint, shape = CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 when (kind) {
@@ -3011,20 +2931,20 @@ private fun HeroWatermarkIcon(
                         symbol = MiuixIcons.Symbol.Ok,
                         contentDescription = contentDescription,
                         tint = tint,
-                        modifier = Modifier.size(60.dp)
+                        modifier = Modifier.size(52.dp)
                     )
                     HeroIconKind.FAILED -> Symbol(
                         symbol = MiuixIcons.Symbol.Close1,
                         contentDescription = contentDescription,
                         tint = tint,
-                        modifier = Modifier.size(58.dp)
+                        modifier = Modifier.size(50.dp)
                     )
                     else -> Symbol(
                         symbol = MiuixIcons.Symbol.Refresh,
                         contentDescription = contentDescription,
                         tint = tint,
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(48.dp)
                             .graphicsLayer { rotationZ = spinRotation }
                     )
                 }
@@ -3071,39 +2991,10 @@ private fun AppDetailHeroCard(
             isPartial -> Color(0xFFFFF4E2)
             isActive && isDark -> Color(0xFF1B3824)
             isActive -> Color(0xFFE6F4EA)
-            isDark -> Color(0x1FFFFFFF)
-            else -> Color(0xFFFFFFFF)
+            else -> MiuixTheme.colorScheme.surfaceContainer
         },
         animationSpec = tween(280),
         label = "detailHeroContainer"
-    )
-    val heroBorderTop by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFF7D343B)
-            isFailed -> Color(0xFFFFFFFF)
-            isPartial && isDark -> Color(0xFF664D26)
-            isPartial -> Color(0xFFFFFFFF)
-            isActive && isDark -> Color(0xFF346B45)
-            isActive -> Color(0xFFFFFFFF)
-            isDark -> Color.White.copy(alpha = 0.16f)
-            else -> Color.White.copy(alpha = 0.90f)
-        },
-        animationSpec = tween(280),
-        label = "detailHeroBorderTop"
-    )
-    val heroBorderBottom by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFF2B1316)
-            isFailed -> Color(0xFFF3B8BE)
-            isPartial && isDark -> Color(0xFF261C0E)
-            isPartial -> Color(0xFFE8CFA6)
-            isActive && isDark -> Color(0xFF142B1B)
-            isActive -> Color(0xFFB9DEC4)
-            isDark -> Color.White.copy(alpha = 0.04f)
-            else -> Color(0x0E000000)
-        },
-        animationSpec = tween(280),
-        label = "detailHeroBorderBottom"
     )
     val heroTitleColor by animateColorAsState(
         targetValue = when {
@@ -3168,20 +3059,15 @@ private fun AppDetailHeroCard(
     val showGlobalOffNote = !globalEnabled
     val showDiagnostics = globalEnabled && (isPartial || isFailed) && diagnostic.detailReasons.isNotEmpty()
     val hasExpandedArea = showGlobalOffNote || showDiagnostics
-    val heroShape = RoundedCornerShape(20.dp)
 
-    Column(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
-            .clip(heroShape)
-            .background(heroContainer, heroShape)
-            .border(
-                width = 0.75.dp,
-                brush = Brush.verticalGradient(listOf(heroBorderTop, heroBorderBottom)),
-                shape = heroShape
-            )
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
+        cornerRadius = 20.dp,
+        colors = CardDefaults.defaultColors(color = heroContainer),
+        pressFeedbackType = PressFeedbackType.Sink
     ) {
         // Upper dual-zone bar (cleanly clipped so large watermark never bleeds into diagnostics below)
         Row(
@@ -3193,9 +3079,9 @@ private fun AppDetailHeroCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .springPressClickable(scaleDown = 0.985f, onClick = onRefreshEnv)
-                    .padding(start = 20.dp, top = 20.dp, bottom = 20.dp, end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .clickable(onClick = onRefreshEnv)
+                    .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = when {
@@ -3207,7 +3093,7 @@ private fun AppDetailHeroCard(
                         exactEnvMatch -> "完全适配 · 工作中"
                         else -> "Hook 已生效 · 工作中"
                     },
-                    fontSize = 21.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = heroTitleColor
                 )
@@ -3225,9 +3111,9 @@ private fun AppDetailHeroCard(
 
             Box(
                 modifier = Modifier
-                    .width(124.dp)
+                    .width(112.dp)
                     .fillMaxHeight()
-                    .springPressClickable(scaleDown = 0.94f) {
+                    .clickable {
                         if (globalEnabled) {
                             onToggleMaster(!appMasterEnabled)
                         } else {
