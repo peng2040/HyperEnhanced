@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +45,8 @@ import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.superlyric.SuperLyricMusicAppSpec
+import com.hyper.enhanced.ui.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.motion.springPressClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -175,6 +175,7 @@ private fun rawMetaValue(meta: Bundle, key: String): Any? =
 fun LazyListScope.superLyricDetailItems(
     env: EnvironmentStatus?,
     prefs: ModulePreferences,
+    apiApps: List<SuperLyricApiAppInfo>,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit
 ) {
@@ -212,6 +213,7 @@ fun LazyListScope.superLyricDetailItems(
 
     item(key = "superlyric_core_card") {
         SuperLyricCoreServiceCard(
+            env = env,
             prefs = prefs,
             superLyricEnabled = superLyricEnabled,
             onUpdatePrefs = onUpdatePrefs,
@@ -239,8 +241,13 @@ fun LazyListScope.superLyricDetailItems(
         )
     }
 
-    item(key = "superlyric_api_apps_section") {
-        SuperLyricApiEcosystemSection()
+    if (apiApps.isNotEmpty()) {
+        item(key = "superlyric_api_apps_title") {
+            SmallTitle(text = "API 生态应用")
+        }
+        item(key = "superlyric_api_apps_card") {
+            SuperLyricApiEcosystemCard(apps = apiApps)
+        }
     }
 
     item(key = "superlyric_maint_title") {
@@ -250,8 +257,7 @@ fun LazyListScope.superLyricDetailItems(
     item(key = "superlyric_maint_card") {
         SuperLyricMaintenanceCard(
             prefs = prefs,
-            onUpdatePrefs = onUpdatePrefs,
-            onShowFeedback = onShowFeedback
+            onUpdatePrefs = onUpdatePrefs
         )
     }
 
@@ -271,11 +277,13 @@ fun LazyListScope.superLyricDetailItems(
 
 @Composable
 private fun SuperLyricCoreServiceCard(
+    env: EnvironmentStatus?,
     prefs: ModulePreferences,
     superLyricEnabled: Boolean,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scope = rememberCoroutineScope()
     var probe by remember {
         mutableStateOf(
@@ -288,7 +296,7 @@ private fun SuperLyricCoreServiceCard(
     }
     var checking by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(env) {
         probe = probeSuperLyricService()
     }
 
@@ -299,6 +307,7 @@ private fun SuperLyricCoreServiceCard(
             checked = prefs.superLyricSystemServiceEnabled,
             enabled = superLyricEnabled,
             onCheckedChange = {
+                haptics.tick()
                 onUpdatePrefs(prefs.copy(superLyricSystemServiceEnabled = it))
             }
         )
@@ -307,6 +316,7 @@ private fun SuperLyricCoreServiceCard(
             summary = probe.summary,
             onClick = {
                 if (checking) return@ArrowPreference
+                haptics.tap()
                 checking = true
                 scope.launch {
                     val result = probeSuperLyricService()
@@ -328,6 +338,7 @@ private fun SuperLyricMusicAppsCard(
     superLyricEnabled: Boolean,
     onToggleApp: (String, Boolean) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     var showUninstalled by remember { mutableStateOf(false) }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
@@ -383,7 +394,10 @@ private fun SuperLyricMusicAppsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { showUninstalled = !showUninstalled }
+                        .springPressClickable(scaleDown = 0.985f) {
+                            haptics.tap()
+                            showUninstalled = !showUninstalled
+                        }
                         .padding(horizontal = 6.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -433,6 +447,7 @@ private fun SuperLyricMusicAppRow(
     installed: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val iconBitmap = if (installed) rememberAppIconBitmap(spec.packageName) else null
     val alpha = if (enabled) 1f else 0.5f
@@ -440,7 +455,10 @@ private fun SuperLyricMusicAppRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .springPressClickable(scaleDown = 0.985f, enabled = enabled) {
+                haptics.tick()
+                onCheckedChange(!checked)
+            }
             .padding(horizontal = 4.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -490,89 +508,82 @@ private fun SuperLyricMusicAppRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = {
+                haptics.tick()
+                onCheckedChange(it)
+            }
         )
     }
 }
 
 @Composable
-private fun SuperLyricApiEcosystemSection() {
-    val context = LocalContext.current
-    var apps by remember { mutableStateOf<List<SuperLyricApiAppInfo>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        apps = scanSuperLyricApiApps(context.packageManager, context.packageName)
-    }
-    if (apps.isEmpty()) return
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SmallTitle(text = "API 生态应用")
-        HyperCeilerCard(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                apps.forEach { app ->
-                    val iconBitmap = rememberAppIconBitmap(app.packageName)
-                    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (iconBitmap != null) {
-                            Image(
-                                bitmap = iconBitmap,
-                                contentDescription = app.label,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Music1,
-                                    contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = app.label,
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = app.packageName,
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = if (app.apiVersion > 0) "API ${app.apiVersion}" else "API 原生",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.primary,
+private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppInfo>) {
+    HyperCeilerCard(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            apps.forEach { app ->
+                val iconBitmap = rememberAppIconBitmap(app.packageName)
+                val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (iconBitmap != null) {
+                        Image(
+                            bitmap = iconBitmap,
+                            contentDescription = app.label,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Music1,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = app.label,
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = app.packageName,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Text(
+                        text = if (app.apiVersion > 0) "API ${app.apiVersion}" else "API 原生",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
                 }
             }
         }
@@ -582,9 +593,9 @@ private fun SuperLyricApiEcosystemSection() {
 @Composable
 private fun SuperLyricMaintenanceCard(
     prefs: ModulePreferences,
-    onUpdatePrefs: (ModulePreferences) -> Unit,
-    onShowFeedback: (String, Boolean) -> Unit
+    onUpdatePrefs: (ModulePreferences) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     var showLogLevelDialog by remember { mutableStateOf(false) }
     val currentLevelLabel = LOG_LEVEL_LABELS.getOrElse(prefs.superLyricLogLevel) { "Info" }
 
@@ -592,15 +603,18 @@ private fun SuperLyricMaintenanceCard(
         ArrowPreference(
             title = "日志等级",
             summary = "当前：$currentLevelLabel（Debug 构建默认输出全部日志）",
-            onClick = { showLogLevelDialog = true }
+            onClick = {
+                haptics.tap()
+                showLogLevelDialog = true
+            }
         )
         ArrowPreference(
             title = "清理 DexKit 缓存",
             summary = "当前版本 ${prefs.superLyricDexKitCacheVersion} · 下次启动音乐应用时自动重建",
             onClick = {
+                haptics.confirm()
                 val nextVer = prefs.superLyricDexKitCacheVersion + 1
                 onUpdatePrefs(prefs.copy(superLyricDexKitCacheVersion = nextVer))
-                onShowFeedback("已递增 DexKit 缓存版本至 $nextVer，重启音乐应用后重建", false)
             }
         )
     }
@@ -618,10 +632,10 @@ private fun SuperLyricMaintenanceCard(
                     text = if (selected) "$label · 当前" else label,
                     colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
                     onClick = {
+                        haptics.tick()
                         showLogLevelDialog = false
                         if (!selected) {
                             onUpdatePrefs(prefs.copy(superLyricLogLevel = index))
-                            onShowFeedback("已切换超级歌词日志等级为 $label", false)
                         }
                     },
                     modifier = Modifier.fillMaxWidth()

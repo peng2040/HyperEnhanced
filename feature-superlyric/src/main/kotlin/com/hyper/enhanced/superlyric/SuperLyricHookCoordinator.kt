@@ -2,6 +2,7 @@ package com.hyper.enhanced.superlyric
 
 import android.app.Application
 import android.content.Context
+import android.os.Process
 import com.hchen.hooktool.HookToolBridge
 import com.hchen.hooktool.ModuleConfig
 import com.hchen.hooktool.ModuleData
@@ -35,18 +36,22 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
 
     private val hookToolConfigured = AtomicBoolean(false)
     private val providers = ConcurrentHashMap<String, MusicProvider>()
-    private val cacheMigrationExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "he-superlyric-cache").apply { isDaemon = true }
-    }
-
-    fun onModuleLoaded(processName: String) {
-        this.processName = processName
+    private val cacheMigrationExecutor by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "he-superlyric-cache").apply { isDaemon = true }
+        }
     }
 
     fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         val config = loadConfigFile(SuperLyricConstants.SYSTEM_CONFIG_PATH)
         if (!config.isSystemServiceEffective()) {
             writeStatus(SuperLyricConstants.SYSTEM_STATUS_PATH, ok = true)
+            return
+        }
+        val missingAnchors = findMissingSystemServerAnchors(param.classLoader)
+        if (missingAnchors.isNotEmpty()) {
+            val err = "Missing AMS anchors: ${missingAnchors.joinToString(", ")}"
+            writeStatus(SuperLyricConstants.SYSTEM_STATUS_PATH, ok = false, error = err)
             return
         }
         ensureHookToolReady(config)
@@ -64,7 +69,30 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
         }
     }
 
-    fun onPackageReady(param: XposedModuleInterface.PackageReadyParam): Boolean {
+    private fun findMissingSystemServerAnchors(classLoader: ClassLoader): List<String> {
+        val missing = ArrayList<String>()
+        val amsClass = runCatching {
+            classLoader.loadClass("com.android.server.am.ActivityManagerService")
+        }.getOrNull() ?: return listOf("ActivityManagerService")
+
+        val hasAttachApp = amsClass.declaredMethods.any { it.name == "attachApplicationLocked" }
+        if (!hasAttachApp) missing.add("attachApplicationLocked")
+
+        val hasCommonServices = amsClass.declaredMethods.any { m ->
+            m.name == "getCommonServicesLocked" && Map::class.java.isAssignableFrom(m.returnType)
+        }
+        if (!hasCommonServices) missing.add("getCommonServicesLocked")
+
+        return missing
+    }
+
+    fun onPackageReady(
+        param: XposedModuleInterface.PackageReadyParam,
+        loadedProcessName: String
+    ): Boolean {
+        if (loadedProcessName.isNotEmpty()) {
+            processName = loadedProcessName
+        }
         val packageName = param.packageName
         if (!SuperLyricRegistry.isSupportedMusicPackage(packageName)) return false
 
@@ -198,7 +226,8 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
     private fun writeStatus(path: String, ok: Boolean, error: String? = null) {
         runCatching {
             val file = File(path)
-            file.parentFile?.mkdirs()
+            val parent = file.parentFile
+            parent?.mkdirs()
             val payload = if (error.isNullOrBlank()) {
                 """{"ok":$ok,"partial":false,"ts":${System.currentTimeMillis()}}"""
             } else {
@@ -209,7 +238,12 @@ class SuperLyricHookCoordinator(private val module: XposedModule) {
                     .replace("\r", " ")
                 """{"ok":$ok,"partial":false,"ts":${System.currentTimeMillis()},"error":"$escaped"}"""
             }
-            file.writeText(payload, Charsets.UTF_8)
+            val tmp = File(parent, "${file.name}.${Process.myPid()}.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 

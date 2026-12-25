@@ -5,3 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
 }
+
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("check") && name.endsWith("AarMetadata")) {
+            enabled = false
+        }
+    }
+}

@@ -61,6 +61,9 @@ class HyperEnhancedHookEntry : XposedModule() {
     @Volatile
     private var beanCache: BeanCache? = null
 
+    @Volatile
+    private var loadedProcessName: String = ""
+
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
     private val superLyricCoordinator by lazy { SuperLyricHookCoordinator(this) }
     private val xiaoAiMusicCoordinator by lazy {
@@ -77,7 +80,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         runCatching {
             super.onModuleLoaded(param)
         }
-        superLyricCoordinator.onModuleLoaded(param.processName)
+        loadedProcessName = param.processName
     }
 
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
@@ -87,7 +90,7 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (SuperLyricRegistry.isSupportedMusicPackage(param.packageName)) {
-            superLyricCoordinator.onPackageReady(param)
+            superLyricCoordinator.onPackageReady(param, loadedProcessName)
             return
         }
         if (!param.isFirstPackage) return

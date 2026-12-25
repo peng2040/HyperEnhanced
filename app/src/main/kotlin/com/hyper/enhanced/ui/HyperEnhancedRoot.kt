@@ -1415,6 +1415,13 @@ private fun HostAppDetailScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val isPasskeyGroup = packageName == HyperOsEnvironment.KEY_PASSKEY_GROUP
     val isSuperLyricGroup = packageName == HyperOsEnvironment.KEY_SUPERLYRIC_GROUP
+    val context = LocalContext.current
+    var superLyricApiApps by remember { mutableStateOf<List<SuperLyricApiAppInfo>>(emptyList()) }
+    LaunchedEffect(isSuperLyricGroup, env) {
+        if (isSuperLyricGroup) {
+            superLyricApiApps = scanSuperLyricApiApps(context.packageManager, context.packageName)
+        }
+    }
     var restartTarget by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
     var confirmRebootForSuperLyric by remember { mutableStateOf(false) }
     val passkeyAllTargets = remember {
@@ -1941,6 +1948,7 @@ private fun HostAppDetailScreen(
                     superLyricDetailItems(
                         env = env,
                         prefs = prefs,
+                        apiApps = superLyricApiApps,
                         onUpdatePrefs = onUpdatePrefs,
                         onShowFeedback = onShowFeedback
                     )
