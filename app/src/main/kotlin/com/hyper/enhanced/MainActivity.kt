@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
                 prefs = prefs,
                 feedbackBanner = feedback,
                 onDismissFeedback = { feedback = null },
+                onShowFeedback = { msg, isError -> showFeedback(msg, isError) },
                 onRefreshEnv = {
                     scope.launch {
                         val probed = repo.probeEnvironment(lsposedActive, HyperEnhancedApp.refreshLsposedScopes())

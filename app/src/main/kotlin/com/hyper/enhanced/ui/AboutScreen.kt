@@ -83,10 +83,35 @@ private val INTEGRATED_MODULES = listOf(
         title = "HyperCeiler",
         summary = "ReChronoRain | BgEffect & About · AGPL-3.0",
         url = "https://github.com/ReChronoRain/HyperCeiler"
+    ),
+    AboutCreditItem(
+        title = "SuperLyric",
+        summary = "HChenX | GPL-3.0",
+        url = "https://github.com/HChenX/SuperLyric"
     )
 )
 
 private val OPEN_SOURCE_REFERENCES = listOf(
+    AboutCreditItem(
+        title = "SuperLyricApi",
+        summary = "HChenX | LGPL-2.1",
+        url = "https://github.com/HChenX/SuperLyricApi"
+    ),
+    AboutCreditItem(
+        title = "HookTool & DexkitCache",
+        summary = "HChenX | Xposed & DexKit 工具库",
+        url = "https://github.com/HChenX/HookTool"
+    ),
+    AboutCreditItem(
+        title = "lyrics-core",
+        summary = "MochaRealm | Apache-2.0",
+        url = "https://github.com/mocharealm/accompanist"
+    ),
+    AboutCreditItem(
+        title = "OkHttp & Gson",
+        summary = "Square & Google | Apache-2.0",
+        url = "https://github.com/square/okhttp"
+    ),
     AboutCreditItem(
         title = "MIUIX",
         summary = "compose-miuix-ui | Apache-2.0",
@@ -468,10 +493,12 @@ fun AboutScreen(
                 )
                 Text(
                     text = "• HyperPasskey（:feature-passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
+                        "• SuperLyric（:feature-superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n" +
+                        "• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n" +
                         "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
-                        "• MIUIX、libxposed、libsu、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
+                        "• MIUIX、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
