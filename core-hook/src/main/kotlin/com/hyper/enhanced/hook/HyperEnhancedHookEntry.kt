@@ -922,6 +922,7 @@ class HyperEnhancedHookEntry : XposedModule() {
         if (request.method.equals("OPTIONS", ignoreCase = true)) return
         if (!isEffectiveEnabled(loadHostConfig(PKG_XIAOAI), "xiaoAiMasterEnabled", "xiaoAiReviveAcademicImport")) return
         val uri = request.url ?: return
+        if (!uri.scheme.equals("https", ignoreCase = true) || !isTrustedXiaoAiScheduleUrl(uri.toString())) return
         val path = uri.path.orEmpty()
         if (!path.contains("/course-multi-auth/") && !path.contains("/course-multi/")) return
 

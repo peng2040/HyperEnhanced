@@ -358,7 +358,6 @@ fun AboutScreen(
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)
             )
             AboutGlassCard(
-                isDark = isDark,
                 items = INTEGRATED_MODULES,
                 onClick = { item ->
                     haptics.tap()
@@ -374,7 +373,6 @@ fun AboutScreen(
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)
             )
             AboutGlassCard(
-                isDark = isDark,
                 items = OPEN_SOURCE_REFERENCES,
                 onClick = { item ->
                     haptics.tap()
@@ -507,6 +505,8 @@ fun AboutScreen(
                         "• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n" +
                         "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• Hyper Helper（设置首页显示 Google 设置）：移植自 HowieHChen/XiaomiHelper（HeaderList.kt），版权归原作者 HowieHChen 所有，基于 AGPL-3.0-or-later 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
+                        "• FanqieHook（:feature-fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n" +
+                        "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
                         "• MIUIX、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
@@ -527,7 +527,6 @@ fun AboutScreen(
 
 @Composable
 private fun AboutGlassCard(
-    isDark: Boolean,
     items: List<AboutCreditItem>,
     onClick: (AboutCreditItem) -> Unit
 ) {

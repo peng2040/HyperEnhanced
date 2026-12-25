@@ -397,8 +397,19 @@ object IcsParser {
     }
 
     private fun parseDurationMillis(raw: String): Long? {
-        val mins = parseTriggerMinutes(raw) ?: return null
-        return mins * 60_000L
+        val trimmed = raw.trim().uppercase()
+        Regex("P(\\d+)W").matchEntire(trimmed)?.let { m ->
+            val weeks = m.groupValues[1].toLongOrNull() ?: 0L
+            if (weeks > 0L) return weeks * 7L * 86_400_000L
+        }
+        val m = Regex("P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?").matchEntire(trimmed)
+            ?: return null
+        val days = m.groupValues[1].toLongOrNull() ?: 0L
+        val hours = m.groupValues[2].toLongOrNull() ?: 0L
+        val mins = m.groupValues[3].toLongOrNull() ?: 0L
+        val secs = m.groupValues[4].toLongOrNull() ?: 0L
+        val totalSec = days * 86_400L + hours * 3_600L + mins * 60L + secs
+        return if (totalSec > 0L) totalSec * 1_000L else null
     }
 
     private fun deterministicUid(summary: String, start: Long, end: Long, location: String): String {

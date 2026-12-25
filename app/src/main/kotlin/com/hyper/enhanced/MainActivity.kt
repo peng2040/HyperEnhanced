@@ -158,16 +158,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
-                onRestartHostPackages = { pkgs, label ->
-                    scope.launch {
-                        val count = repo.restartPackages(pkgs)
-                        if (count >= 0) {
-                            showFeedback("已停止「$label」（共 $count 个作用域进程）")
-                        } else {
-                            showFeedback("重启「$label」失败：未获取 KernelSU Root 权限", isError = true)
-                        }
-                    }
-                },
                 onRestartRegularScopes = {
                     scope.launch {
                         val count = repo.restartRegularScopes()

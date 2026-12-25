@@ -223,4 +223,32 @@ class IcsParserTest {
         val instances = IcsParser.expandOccurrences(ev)
         assertEquals(2, instances.size)
     }
+
+    @Test
+    fun parsesSecondsAndWeeksDuration() {
+        val ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:dur-seconds
+            SUMMARY:秒级时长课程
+            DTSTART;TZID=Asia/Shanghai:20260907T080000
+            DURATION:PT5400S
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:dur-weeks
+            SUMMARY:整周活动
+            DTSTART;VALUE=DATE:20260907
+            DURATION:P1W
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val (_, events) = IcsParser.parse(ics)
+        assertEquals(2, events.size)
+        val secEvent = events.first { it.uid == "dur-seconds" }
+        assertEquals(5_400_000L, secEvent.endEpochMillis - secEvent.startEpochMillis)
+        val weekEvent = events.first { it.uid == "dur-weeks" }
+        assertEquals(7L * 86_400_000L, weekEvent.endEpochMillis - weekEvent.startEpochMillis)
+    }
 }

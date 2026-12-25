@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,6 +45,7 @@ import com.hyper.enhanced.ui.HyperAppTheme
 import com.hyper.enhanced.ui.HyperFeedbackPillOverlay
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +58,8 @@ class IcsImportActivity : ComponentActivity() {
     private var activeBridgeMode by mutableStateOf(MODE_CHOOSER)
     private var activeIncomingUri by mutableStateOf<Uri?>(null)
     private var intentNonce by mutableIntStateOf(0)
+    @Volatile
+    private var isActivityBusy: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +101,11 @@ class IcsImportActivity : ComponentActivity() {
             var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             val isBusy = importing || busyKey != null
+            var pickerLaunched by rememberSaveable(intentNonce) { mutableStateOf(false) }
+
+            SideEffect {
+                isActivityBusy = isBusy
+            }
 
             fun showFeedback(message: String, isError: Boolean = false) {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
@@ -178,7 +187,7 @@ class IcsImportActivity : ComponentActivity() {
                     busyKey = "export"
                     scope.launch {
                         try {
-                            val result = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                            val result = withContext(Dispatchers.IO) {
                                 repo.exportCalendarToUri(targetId, targetName, outputUri)
                             }
                             result
@@ -201,7 +210,8 @@ class IcsImportActivity : ComponentActivity() {
                 prefs = repo.loadPreferences()
                 when (bridgeMode) {
                     MODE_CALENDAR_IMPORT, MODE_XIAOAI_IMPORT -> {
-                        if (selectedUriString == null) {
+                        if (selectedUriString == null && !pickerLaunched) {
+                            pickerLaunched = true
                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                         }
                     }
@@ -219,7 +229,8 @@ class IcsImportActivity : ComponentActivity() {
                         smartAlarmConfig = repo.loadSmartAlarmConfig()
                     }
                     else -> {
-                        if (selectedUriString == null) {
+                        if (selectedUriString == null && !pickerLaunched) {
+                            pickerLaunched = true
                             openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                         }
                     }
@@ -262,7 +273,7 @@ class IcsImportActivity : ComponentActivity() {
                                     busyKey = spec.key
                                     scope.launch {
                                         try {
-                                            val (res, note) = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                            val (res, note) = withContext(Dispatchers.IO) {
                                                 repo.importBuiltInPreset(spec)
                                             }
                                             collections = repo.listManagedCollections()
@@ -284,7 +295,7 @@ class IcsImportActivity : ComponentActivity() {
                                     busyKey = "online_sub"
                                     scope.launch {
                                         try {
-                                            val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                            val res = withContext(Dispatchers.IO) {
                                                 repo.importOnlineSubscription(url, customName, colorInt)
                                             }
                                             res.onSuccess { imp ->
@@ -308,7 +319,7 @@ class IcsImportActivity : ComponentActivity() {
                                     busyKey = "del_${col.calendarId}"
                                     scope.launch {
                                         try {
-                                            val ok = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                            val ok = withContext(Dispatchers.IO) {
                                                 repo.deleteManagedCollection(col.calendarId)
                                             }
                                             collections = repo.listManagedCollections()
@@ -348,7 +359,7 @@ class IcsImportActivity : ComponentActivity() {
                             onConfigChange = { updated ->
                                 smartAlarmConfig = updated
                                 scope.launch {
-                                    withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                    withContext(Dispatchers.IO) {
                                         repo.saveSmartAlarmConfig(updated)
                                     }
                                 }
@@ -363,7 +374,7 @@ class IcsImportActivity : ComponentActivity() {
                                     busyKey = "smart_alarm"
                                     scope.launch {
                                         try {
-                                            val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                            val res = withContext(Dispatchers.IO) {
                                                 repo.saveSmartAlarmConfig(smartAlarmConfig)
                                                 repo.syncSmartAlarms(forceManual = true)
                                             }
@@ -385,7 +396,7 @@ class IcsImportActivity : ComponentActivity() {
                                 busyKey = "smart_alarm"
                                 scope.launch {
                                     try {
-                                        val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                        val res = withContext(Dispatchers.IO) {
                                             repo.disableAllSmartAlarms()
                                         }
                                         smartAlarmConfig = res.config
@@ -431,7 +442,7 @@ class IcsImportActivity : ComponentActivity() {
                                             scope.launch {
                                                 try {
                                                     val renamed = parsed.copy(name = customName)
-                                                    val res = withContext(HyperEnhancedApp.appScope.coroutineContext) {
+                                                    val res = withContext(Dispatchers.IO) {
                                                         repo.executeImport(
                                                             schedule = renamed,
                                                             toCalendar = toCal,
@@ -513,8 +524,10 @@ class IcsImportActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        applyIncomingIntent(intent)
+        if (isActivityBusy) return
+        if (applyIncomingIntent(intent)) {
+            setIntent(intent)
+        }
     }
 
     private fun applyIncomingIntent(intent: Intent?): Boolean {
@@ -528,8 +541,8 @@ class IcsImportActivity : ComponentActivity() {
         }
         val requestedMode = intent?.getStringExtra(EXTRA_BRIDGE_MODE) ?: MODE_CHOOSER
         if (requestedMode != MODE_CHOOSER) {
-            val caller = callingPackage ?: referrer?.host
-            if (caller != null && caller !in TRUSTED_BRIDGE_CALLERS) {
+            val caller = launchedFromPackage ?: callingPackage ?: referrer?.host
+            if (caller == null || caller !in TRUSTED_BRIDGE_CALLERS) {
                 return false
             }
         }

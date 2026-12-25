@@ -113,27 +113,60 @@ class HyperEnhancedRepository(private val context: Context) {
             .getOrDefault(AppThemeMode.SYSTEM)
         val legacyPasskeyMaster = prefs.getBoolean("passkey_master_enabled", true)
         val legacySuperLyricMaster = prefs.getBoolean("superlyric_master_enabled", true)
+        val needsMigration = !prefs.contains("system_master_enabled")
+        val rawPasskeySystemServer = prefs.getBoolean("passkey_system_server", true)
+        val rawPasskeySettings = prefs.getBoolean("passkey_settings", true)
+        val rawSuperLyricSystem = prefs.getBoolean("superlyric_system_service_enabled", true)
+        val rawSuperLyricDisabled = prefs.getStringSet("superlyric_disabled_apps", null)?.toSet() ?: emptySet()
+        val systemMasterEnabled: Boolean
+        val securityCenterMasterEnabled: Boolean
+        val scannerMasterEnabled: Boolean
+        val passkeySystemServer: Boolean
+        val passkeySettings: Boolean
+        val superLyricSystemServiceEnabled: Boolean
+        val superLyricDisabledApps: Set<String>
+        if (needsMigration) {
+            systemMasterEnabled = legacyPasskeyMaster || legacySuperLyricMaster
+            securityCenterMasterEnabled = legacyPasskeyMaster
+            scannerMasterEnabled = legacyPasskeyMaster
+            passkeySystemServer = if (!legacyPasskeyMaster) false else rawPasskeySystemServer
+            passkeySettings = if (!legacyPasskeyMaster) false else rawPasskeySettings
+            superLyricSystemServiceEnabled = if (!legacySuperLyricMaster) false else rawSuperLyricSystem
+            superLyricDisabledApps = if (!legacySuperLyricMaster) {
+                rawSuperLyricDisabled + HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES
+            } else {
+                rawSuperLyricDisabled
+            }
+            prefs.edit()
+                .putBoolean("system_master_enabled", systemMasterEnabled)
+                .putBoolean("security_center_master_enabled", securityCenterMasterEnabled)
+                .putBoolean("scanner_master_enabled", scannerMasterEnabled)
+                .putBoolean("passkey_system_server", passkeySystemServer)
+                .putBoolean("passkey_settings", passkeySettings)
+                .putBoolean("superlyric_system_service_enabled", superLyricSystemServiceEnabled)
+                .putStringSet("superlyric_disabled_apps", HashSet(superLyricDisabledApps))
+                .apply()
+        } else {
+            systemMasterEnabled = prefs.getBoolean("system_master_enabled", true)
+            securityCenterMasterEnabled = prefs.getBoolean("security_center_master_enabled", true)
+            scannerMasterEnabled = prefs.getBoolean("scanner_master_enabled", true)
+            passkeySystemServer = rawPasskeySystemServer
+            passkeySettings = rawPasskeySettings
+            superLyricSystemServiceEnabled = rawSuperLyricSystem
+            superLyricDisabledApps = rawSuperLyricDisabled
+        }
         return ModulePreferences(
             globalEnabled = prefs.getBoolean("global_enabled", true),
-            systemMasterEnabled = prefs.getBoolean(
-                "system_master_enabled",
-                legacyPasskeyMaster || legacySuperLyricMaster
-            ),
+            systemMasterEnabled = systemMasterEnabled,
             calendarMasterEnabled = prefs.getBoolean("cal_master_enabled", true),
             xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
             deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
-            securityCenterMasterEnabled = prefs.getBoolean(
-                "security_center_master_enabled",
-                legacyPasskeyMaster
-            ),
-            scannerMasterEnabled = prefs.getBoolean(
-                "scanner_master_enabled",
-                legacyPasskeyMaster
-            ),
+            securityCenterMasterEnabled = securityCenterMasterEnabled,
+            scannerMasterEnabled = scannerMasterEnabled,
             passkeyMasterEnabled = legacyPasskeyMaster,
             superLyricMasterEnabled = legacySuperLyricMaster,
-            superLyricSystemServiceEnabled = prefs.getBoolean("superlyric_system_service_enabled", true),
-            superLyricDisabledApps = prefs.getStringSet("superlyric_disabled_apps", null)?.toSet() ?: emptySet(),
+            superLyricSystemServiceEnabled = superLyricSystemServiceEnabled,
+            superLyricDisabledApps = superLyricDisabledApps,
             superLyricLogLevel = prefs.getInt("superlyric_log_level", 0).coerceIn(0, 3),
             superLyricDexKitCacheVersion = prefs.getInt("superlyric_dexkit_cache_version", 0).coerceAtLeast(0),
             settingsMasterEnabled = prefs.getBoolean("settings_master_enabled", true),
@@ -158,8 +191,8 @@ class HyperEnhancedRepository(private val context: Context) {
             xiaoAiMusicIncludePackages = prefs.getStringSet("xiaoai_music_include_pkgs", null)?.toSet() ?: emptySet(),
             xiaoAiMusicExcludePackages = prefs.getStringSet("xiaoai_music_exclude_pkgs", null)?.toSet() ?: emptySet(),
             deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true),
-            passkeySystemServer = prefs.getBoolean("passkey_system_server", true),
-            passkeySettings = prefs.getBoolean("passkey_settings", true),
+            passkeySystemServer = passkeySystemServer,
+            passkeySettings = passkeySettings,
             passkeySecurityCenter = prefs.getBoolean("passkey_security_center", true),
             passkeyScanner = prefs.getBoolean("passkey_scanner", true),
             themeMode = themeMode,
@@ -343,7 +376,8 @@ class HyperEnhancedRepository(private val context: Context) {
             targetPath = PasskeyConstants.SYSTEM_CONFIG_PATH,
             content = json
         ).isSuccess
-        val pkgsOk = installedTargets.all { pkg ->
+        var pkgsOk = true
+        for (pkg in installedTargets) {
             val ceOk = RootShell.writeFileForPackage(
                 targetPackage = pkg,
                 targetPath = "/data/data/$pkg/files/hyper_enhanced_hook_config.json",
@@ -362,7 +396,9 @@ class HyperEnhancedRepository(private val context: Context) {
                 ).isSuccess
                 else -> true
             }
-            ceOk && deOk
+            if (!(ceOk && deOk)) {
+                pkgsOk = false
+            }
         }
         sysOk && pkgsOk
     }
@@ -402,7 +438,7 @@ class HyperEnhancedRepository(private val context: Context) {
                 HyperOsEnvironment.PKG_SECURITY_CENTER,
                 HyperOsEnvironment.PKG_XIAOMI_SCANNER,
                 HyperOsEnvironment.PKG_FANQIE
-            )
+            ) + HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES
         )
     }
 
@@ -460,7 +496,8 @@ class HyperEnhancedRepository(private val context: Context) {
                 var total = 0
                 while (true) {
                     val read = input.read(buffer)
-                    if (read <= 0) break
+                    if (read < 0) break
+                    if (read == 0) continue
                     total += read
                     if (total > maxBytes) error(".ics 文件超过 5 MB 限制")
                     out.write(buffer, 0, read)

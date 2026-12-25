@@ -348,7 +348,8 @@ object OnlineIcsFetcher {
             var total = 0
             while (true) {
                 val read = stream.read(buffer)
-                if (read <= 0) break
+                if (read < 0) break
+                if (read == 0) continue
                 total += read
                 require(total <= maxBytes) { "订阅文件超过 5 MB 限制" }
                 out.write(buffer, 0, read)
