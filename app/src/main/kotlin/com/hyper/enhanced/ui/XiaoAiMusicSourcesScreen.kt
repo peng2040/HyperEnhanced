@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,7 +40,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -287,8 +285,7 @@ fun XiaoAiMusicSourcesScreen(
                                         MusicSourceAppRow(
                                             candidate = app,
                                             checked = checked,
-                                            onToggleWithHaptics = { enable ->
-                                                haptics.tick()
+                                            onToggle = { enable ->
                                                 val nextExclude = if (enable) {
                                                     prefs.xiaoAiMusicExcludePackages - app.packageName
                                                 } else {
@@ -369,8 +366,7 @@ fun XiaoAiMusicSourcesScreen(
                                 MusicSourceAppRow(
                                     candidate = app,
                                     checked = checked,
-                                    onToggleWithHaptics = { enable ->
-                                        haptics.tick()
+                                    onToggle = { enable ->
                                         val nextInclude = if (enable) {
                                             prefs.xiaoAiMusicIncludePackages + app.packageName
                                         } else {
@@ -439,7 +435,7 @@ fun XiaoAiMusicSourcesScreen(
 private fun MusicSourceAppRow(
     candidate: LocalMusicAppCandidate,
     checked: Boolean,
-    onToggleWithHaptics: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
@@ -447,13 +443,7 @@ private fun MusicSourceAppRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onToggleWithHaptics
-            )
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .padding(start = 4.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -502,7 +492,7 @@ private fun MusicSourceAppRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = null
+            onCheckedChange = onToggle
         )
     }
 }

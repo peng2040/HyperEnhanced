@@ -46,7 +46,6 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -139,7 +138,7 @@ fun ThemeSettingsScreen(
             // Follow system & Monet toggles
             item {
                 HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
+                    HyperSwitchPreference(
                         title = "跟随系统",
                         checked = prefs.themeMode == AppThemeMode.SYSTEM,
                         onCheckedChange = { followSystem ->
@@ -151,7 +150,7 @@ fun ThemeSettingsScreen(
                             onUpdatePrefs(prefs.copy(themeMode = nextMode))
                         }
                     )
-                    SwitchPreference(
+                    HyperSwitchPreference(
                         title = "启用 Monet 颜色",
                         checked = prefs.enableMonet,
                         onCheckedChange = { enabled ->
@@ -165,7 +164,7 @@ fun ThemeSettingsScreen(
             item { SmallTitle(text = "界面") }
             item {
                 HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
+                    HyperSwitchPreference(
                         title = "模糊",
                         summary = "启用悬浮底栏的实时毛玻璃模糊效果",
                         checked = prefs.enableBlur,
@@ -259,7 +258,7 @@ fun ThemeSettingsScreen(
             item { SmallTitle(text = "导航") }
             item {
                 HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
+                    HyperSwitchPreference(
                         title = "导航栏角标",
                         summary = "在导航栏显示已启用增强项的数量",
                         checked = prefs.showNavBadge,

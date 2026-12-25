@@ -61,7 +61,6 @@ import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.Serializable
@@ -301,13 +300,12 @@ private fun SuperLyricCoreServiceCard(
     }
 
     HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-        SwitchPreference(
+        HyperSwitchPreference(
             title = "系统歌词服务（system）",
             summary = "在 system_server 注册 super_lyric.v4 与 3.x 服务，供 HyperLyric 等接收端连接（修改后需冷重启）",
             checked = prefs.superLyricSystemServiceEnabled,
             enabled = superLyricEnabled,
             onCheckedChange = {
-                haptics.tick()
                 onUpdatePrefs(prefs.copy(superLyricSystemServiceEnabled = it))
             }
         )
@@ -447,19 +445,13 @@ private fun SuperLyricMusicAppRow(
     installed: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val haptics = rememberHyperHaptics()
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val iconBitmap = if (installed) rememberAppIconBitmap(spec.packageName) else null
     val alpha = if (enabled) 1f else 0.5f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .springPressClickable(scaleDown = 0.985f, enabled = enabled) {
-                haptics.tick()
-                onCheckedChange(!checked)
-            }
-            .padding(horizontal = 4.dp, vertical = 9.dp),
+            .padding(start = 4.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -508,10 +500,7 @@ private fun SuperLyricMusicAppRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = {
-                haptics.tick()
-                onCheckedChange(it)
-            }
+            onCheckedChange = onCheckedChange
         )
     }
 }

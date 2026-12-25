@@ -156,7 +156,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -1753,7 +1752,7 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "注入「.ics 文件导入」",
                                 summary = "在小米日历设置页使用原生 Picker 选择 .ics 文件并导入为独立合订集",
                                 checked = prefs.calendarInjectIcsImport,
@@ -1762,7 +1761,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(calendarInjectIcsImport = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "注入「预设与合订集管理」",
                                 summary = "课程表、历史上的今天、法定节假日、农历与在线订阅导入及一键整组删除",
                                 checked = prefs.calendarInjectPresets,
@@ -1771,7 +1770,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(calendarInjectPresets = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "注入「导出日历为 .ics」",
                                 summary = "将任意本地日历或合订集导出为标准 RFC 5545 .ics 文件",
                                 checked = prefs.calendarInjectExport,
@@ -1785,7 +1784,7 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "导入默认行为") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "同名合订集覆盖更新",
                                 summary = "关闭后将保留旧日程并以追加模式写入",
                                 checked = prefs.dedupMode == ImportDedupMode.REPLACE_BY_UID_OR_SOURCE,
@@ -1820,7 +1819,7 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "小爱课程表增强") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "「教务网站导入」原地复活",
                                 summary = "接管小爱课程表设置页已下线的教务导入按钮，直接唤起 .ics 课表导入弹窗",
                                 checked = prefs.xiaoAiReviveAcademicImport,
@@ -1829,7 +1828,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(xiaoAiReviveAcademicImport = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "接管「课程提醒」入口",
                                 summary = "点击小爱课程表「课程提醒」时弹出智能早课/午休起床闹钟控制面板",
                                 checked = prefs.xiaoAiTakeoverCourseReminder,
@@ -1859,7 +1858,7 @@ private fun HostAppDetailScreen(
                             "已手动补充 $includeCount 项 · 排除 $excludeCount 项"
                         }
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "屏蔽可选音乐服务推广",
                                 summary = "隐藏「更多可选音乐服务」中未安装应用的广告推荐卡片与曝光追踪",
                                 checked = prefs.xiaoAiHideMusicAds,
@@ -1868,7 +1867,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(xiaoAiHideMusicAds = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "扩展本地音乐播放源",
                                 summary = "自动识别本机音乐播放器并允许设为默认播放源，支持防重置与语音点歌播控路由",
                                 checked = prefs.xiaoAiCustomMusicSources,
@@ -1926,7 +1925,7 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "作用域功能开关") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "系统框架（system）",
                                 summary = "修复 RequestSession 混合扫码与 GMS 原生 CredMan 选择器（修改后需重启手机）",
                                 checked = prefs.passkeySystemServer,
@@ -1935,7 +1934,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(passkeySystemServer = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "系统设置（com.android.settings）",
                                 summary = "恢复通行密钥/自动填充设置项，并修复 Android 17 第三方管理器开关失灵",
                                 checked = prefs.passkeySettings,
@@ -1944,7 +1943,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(passkeySettings = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "手机管家（com.miui.securitycenter）",
                                 summary = "拦截开机或后台静默重置自动填充与凭据管理服务",
                                 checked = prefs.passkeySecurityCenter,
@@ -1953,7 +1952,7 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(passkeySecurityCenter = it))
                                 }
                             )
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "扫一扫（com.xiaomi.scanner）",
                                 summary = "阻止小米扫一扫劫持 FIDO / Passkey 二维码",
                                 checked = prefs.passkeyScanner,
@@ -2014,13 +2013,12 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "系统设置优化") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "显示 Google 设置",
                                 summary = "在国行 HyperOS 设置首页恢复「Google 服务与偏好设置」入口，重启设置生效",
                                 checked = prefs.settingsShowGoogleEntry,
                                 enabled = settingsEnabled,
                                 onCheckedChange = {
-                                    haptics.tick()
                                     onUpdatePrefs(prefs.copy(settingsShowGoogleEntry = it))
                                 }
                             )
@@ -2045,7 +2043,7 @@ private fun HostAppDetailScreen(
                     item { SmallTitle(text = "设置页注入项") }
                     item {
                         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
+                            HyperSwitchPreference(
                                 title = "注入「课表闹钟与上课倒计时」总控",
                                 summary = "在小米时钟设置页注入防呆入口，随时查看或关闭早课/午休闹钟与实时上课倒计时",
                                 checked = prefs.deskClockInjectAlarmControl,

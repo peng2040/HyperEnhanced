@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +31,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentColors
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.SwitchColors
+import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class HyperCardSurfaceStyle {
@@ -98,4 +106,47 @@ fun Modifier.hyperCeilerInputSurface(cornerRadius: Dp = 14.dp): Modifier {
         .clip(shape)
         .background(fillColor, shape)
         .border(width = 0.75.dp, brush = borderBrush, shape = shape)
+}
+
+val HyperSwitchPreferenceInsideMargin = PaddingValues(
+    start = 16.dp,
+    top = 16.dp,
+    end = 28.dp,
+    bottom = 16.dp
+)
+
+@Composable
+fun HyperSwitchPreference(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    titleColor: BasicComponentColors = BasicComponentDefaults.titleColor(),
+    summaryColor: BasicComponentColors = BasicComponentDefaults.summaryColor(),
+    switchColors: SwitchColors = SwitchDefaults.switchColors(),
+    insideMargin: PaddingValues = HyperSwitchPreferenceInsideMargin,
+    holdDownState: Boolean = false,
+    enabled: Boolean = true
+) {
+    val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+    BasicComponent(
+        modifier = modifier,
+        insideMargin = insideMargin,
+        title = title,
+        titleColor = titleColor,
+        summary = summary,
+        summaryColor = summaryColor,
+        endActions = {
+            Switch(
+                checked = checked,
+                onCheckedChange = currentOnCheckedChange,
+                enabled = enabled,
+                colors = switchColors
+            )
+        },
+        onClick = null,
+        holdDownState = holdDownState,
+        enabled = enabled
+    )
 }

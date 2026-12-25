@@ -70,7 +70,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Share
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -210,13 +209,13 @@ fun IcsImportBottomSheet(
         // Target chooser (only in external .ics chooser mode)
         if (mode == "chooser") {
             HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
+                HyperSwitchPreference(
                     title = "导入到小米日历",
                     summary = "写入独立子日历，随时可在日历设置里一键整组删除",
                     checked = toCalendar,
                     onCheckedChange = { toCalendar = it }
                 )
-                SwitchPreference(
+                HyperSwitchPreference(
                     title = "导入到小爱课程表",
                     summary = "云端建表并自动切换，按 5 / 7 / 3 同步 15 节作息",
                     checked = toXiaoAi,
@@ -268,7 +267,7 @@ fun IcsImportBottomSheet(
         }
 
         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
+            HyperSwitchPreference(
                 title = "同步更新课表起床闹钟",
                 summary = "导入后自动按新课表刷新小米时钟早课与午休起床闹钟",
                 checked = enableReminder,
@@ -736,7 +735,7 @@ fun ClassAlarmControlBottomSheet(
         // Morning alarm config
         SmallTitle(text = "早课起床闹钟")
         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
+            HyperSwitchPreference(
                 title = "开启早课起床闹钟",
                 summary = "上午有课时按第一节课自动设闹钟，上午无课自动关闭",
                 checked = config.morningEnabled,
@@ -759,7 +758,7 @@ fun ClassAlarmControlBottomSheet(
         // Noon nap alarm config
         SmallTitle(text = "午休智能闹钟")
         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
+            HyperSwitchPreference(
                 title = "开启午休起床闹钟",
                 summary = "仅当 12:05–14:20 无课（有午休）且 14:30 有课时开启，中午有课或无午课自动关闭",
                 checked = config.noonEnabled,
@@ -782,7 +781,7 @@ fun ClassAlarmControlBottomSheet(
         // All-class live countdown config
         SmallTitle(text = "全课程实时上课倒计时")
         HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
+            HyperSwitchPreference(
                 title = "开启全课程实时倒计时",
                 summary = "覆盖全天每节课，采用系统原生实时倒计时胶囊/通知，开课后与无课日自动关闭",
                 checked = config.countdownEnabled,
