@@ -52,6 +52,7 @@ data class ModulePreferences(
     val xiaoAiMasterEnabled: Boolean = true,
     val deskClockMasterEnabled: Boolean = true,
     val securityCenterMasterEnabled: Boolean = true,
+    val securityCenterRestoreNetworkAssistant: Boolean = true,
     val scannerMasterEnabled: Boolean = true,
     val passkeyMasterEnabled: Boolean = true,
     val superLyricMasterEnabled: Boolean = true,
@@ -164,6 +165,7 @@ class HyperEnhancedRepository(private val context: Context) {
             xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
             deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
             securityCenterMasterEnabled = securityCenterMasterEnabled,
+            securityCenterRestoreNetworkAssistant = prefs.getBoolean("security_center_restore_network_assistant", true),
             scannerMasterEnabled = scannerMasterEnabled,
             passkeyMasterEnabled = legacyPasskeyMaster,
             superLyricMasterEnabled = legacySuperLyricMaster,
@@ -215,6 +217,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("xiaoai_master_enabled", updated.xiaoAiMasterEnabled)
             .putBoolean("deskclock_master_enabled", updated.deskClockMasterEnabled)
             .putBoolean("security_center_master_enabled", updated.securityCenterMasterEnabled)
+            .putBoolean("security_center_restore_network_assistant", updated.securityCenterRestoreNetworkAssistant)
             .putBoolean("scanner_master_enabled", updated.scannerMasterEnabled)
             .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
             .putBoolean("superlyric_master_enabled", updated.superLyricMasterEnabled)
@@ -283,6 +286,7 @@ class HyperEnhancedRepository(private val context: Context) {
             old.xiaoAiMasterEnabled != new.xiaoAiMasterEnabled ||
             old.deskClockMasterEnabled != new.deskClockMasterEnabled ||
             old.securityCenterMasterEnabled != new.securityCenterMasterEnabled ||
+            old.securityCenterRestoreNetworkAssistant != new.securityCenterRestoreNetworkAssistant ||
             old.scannerMasterEnabled != new.scannerMasterEnabled ||
             old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
             old.superLyricMasterEnabled != new.superLyricMasterEnabled ||
@@ -346,6 +350,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .put("settingsMasterEnabled", updated.settingsMasterEnabled)
             .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
+            .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
+            .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
             .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
             .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
             .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)

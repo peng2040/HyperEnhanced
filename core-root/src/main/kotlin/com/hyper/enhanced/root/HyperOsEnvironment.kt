@@ -61,6 +61,7 @@ object HyperOsEnvironment {
     const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
     const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
     const val KEY_SETTINGS_HEALTH = "settings:google"
+    const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
     val SUPERLYRIC_MUSIC_PACKAGES: List<String> = listOf(
         "com.apple.android.music",
         "cn.wenyu.bodian",
@@ -175,6 +176,11 @@ object HyperOsEnvironment {
             "  read_status \"$KEY_SETTINGS_HEALTH\" \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\"",
             "else",
             "  read_status \"$KEY_SETTINGS_HEALTH\" \"/data/data/com.android.settings/files/hyper_enhanced_settings_status.json\"",
+            "fi",
+            "if [ -r \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_sec_traffic_status.json\" ]; then",
+            "  read_status \"$KEY_SECURITY_CENTER_TRAFFIC_HEALTH\" \"/data/user_de/0/com.miui.securitycenter/files/hyper_enhanced_sec_traffic_status.json\"",
+            "else",
+            "  read_status \"$KEY_SECURITY_CENTER_TRAFFIC_HEALTH\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_sec_traffic_status.json\"",
             "fi",
             "read_status \"$KEY_SUPERLYRIC_SYSTEM_HEALTH\" \"/data/system/hyper_enhanced/superlyric_status.json\"",
             "read_status \"com.dragon.read\" \"/data/data/com.dragon.read/files/hyper_enhanced_hook_status.json\"",

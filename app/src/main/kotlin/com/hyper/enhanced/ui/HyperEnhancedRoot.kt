@@ -400,8 +400,10 @@ private data class HealthCheckTarget(
 private fun healthDisplayName(target: HealthCheckTarget): String = when (target.healthKey) {
     HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH -> "系统框架（超级歌词）"
     HyperOsEnvironment.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
+    HyperOsEnvironment.KEY_SECURITY_CENTER_TRAFFIC_HEALTH -> "手机管家（网络助手）"
     HyperOsEnvironment.PKG_SYSTEM -> "系统框架（通行密钥）"
     HyperOsEnvironment.PKG_SETTINGS -> "系统设置（通行密钥）"
+    HyperOsEnvironment.PKG_SECURITY_CENTER -> "手机管家（通行密钥）"
     else -> scopeDisplayName(target.scopePackage)
 }
 
@@ -595,7 +597,12 @@ fun HyperEnhancedRoot(
                 ).count { it }
             } else 0
             val clock = if (prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl && env?.deskClockInstalled != false) 1 else 0
-            val sec = if (prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter && (env == null || env.securityCenterVersion.isNotBlank())) 1 else 0
+            val sec = if (prefs.securityCenterMasterEnabled && (env == null || env.securityCenterVersion.isNotBlank())) {
+                listOf(
+                    prefs.passkeySecurityCenter,
+                    prefs.securityCenterRestoreNetworkAssistant
+                ).count { it }
+            } else 0
             val scanner = if (prefs.scannerMasterEnabled && prefs.passkeyScanner && (env == null || env.scannerVersion.isNotBlank())) 1 else 0
             val fanqie = if (prefs.fanqieMasterEnabled && env?.fanqieInstalled == true) {
                 listOf(
@@ -1061,7 +1068,18 @@ private fun HomeAppsTab(
         ).count { it }
     } else 0
     val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
-    val secActive = if (globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) 1 else 0
+    val secTargets = remember(prefs) {
+        if (!prefs.globalEnabled || !prefs.securityCenterMasterEnabled) emptyList()
+        else buildList {
+            if (prefs.passkeySecurityCenter) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER, HyperOsEnvironment.PKG_SECURITY_CENTER))
+            }
+            if (prefs.securityCenterRestoreNetworkAssistant) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER, HyperOsEnvironment.KEY_SECURITY_CENTER_TRAFFIC_HEALTH))
+            }
+        }
+    }
+    val secActive = secTargets.size
     val scannerActive = if (globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
     val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
         listOf(
@@ -1087,6 +1105,7 @@ private fun HomeAppsTab(
         xiaoAiActive,
         clockActive,
         secActive,
+        secTargets,
         scannerActive,
         fanqieActive,
         superLyricInstalledVersions
@@ -1096,7 +1115,7 @@ private fun HomeAppsTab(
         val calDiag = diagnoseAppScopes(env, calActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CALENDAR)))
         val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOAI)))
         val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)))
-        val secDiag = diagnoseAppScopes(env, secActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER)))
+        val secDiag = diagnoseAppScopes(env, secActive, secTargets)
         val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)))
         val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)))
 
@@ -1200,8 +1219,8 @@ private fun HomeAppsTab(
                     verifiedVersion = "HyperOS 4",
                     installedVersion = env?.securityCenterVersion.orEmpty().ifBlank { "未知" },
                     installed = env?.securityCenterVersion?.isNotBlank() ?: true,
-                    keywords = "手机管家 安全中心 securitycenter 通行密钥 passkey 防重置 自动填充 凭据管理",
-                    badgeText = "$secActive/1",
+                    keywords = "手机管家 安全中心 securitycenter 网络助手 流量 自动校正 剩余流量 控制中心 运营商 通行密钥 passkey 防重置 自动填充 凭据管理",
+                    badgeText = "$secActive/2",
                     badgeState = secDiag.toRowBadgeState(),
                     failureSummary = secDiag.shortSummary
                 )
@@ -1742,8 +1761,9 @@ private fun HostAppDetailScreen(
         } else 0
         HyperOsEnvironment.PKG_DESKCLOCK ->
             if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
-        HyperOsEnvironment.PKG_SECURITY_CENTER ->
-            if (prefs.globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) 1 else 0
+        HyperOsEnvironment.PKG_SECURITY_CENTER -> if (prefs.globalEnabled && prefs.securityCenterMasterEnabled) {
+            listOf(prefs.passkeySecurityCenter, prefs.securityCenterRestoreNetworkAssistant).count { it }
+        } else 0
         HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
             if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
         HyperOsEnvironment.PKG_FANQIE -> if (prefs.globalEnabled && prefs.fanqieMasterEnabled) {
@@ -1787,7 +1807,15 @@ private fun HostAppDetailScreen(
             HyperOsEnvironment.PKG_DESKCLOCK ->
                 if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)) else emptyList()
             HyperOsEnvironment.PKG_SECURITY_CENTER ->
-                if (prefs.globalEnabled && prefs.securityCenterMasterEnabled && prefs.passkeySecurityCenter) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER)) else emptyList()
+                if (!prefs.globalEnabled || !prefs.securityCenterMasterEnabled) emptyList()
+                else buildList {
+                    if (prefs.passkeySecurityCenter) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER, HyperOsEnvironment.PKG_SECURITY_CENTER))
+                    }
+                    if (prefs.securityCenterRestoreNetworkAssistant) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_SECURITY_CENTER, HyperOsEnvironment.KEY_SECURITY_CENTER_TRAFFIC_HEALTH))
+                    }
+                }
             HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
                 if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)) else emptyList()
             HyperOsEnvironment.PKG_FANQIE ->
@@ -2088,6 +2116,24 @@ private fun HostAppDetailScreen(
                             )
                         }
                     }
+                    item { HyperSmallTitle(text = "网络助手增强") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            HyperSwitchPreference(
+                                title = "恢复网络助手流量自动校正与剩余流量",
+                                summary = "解除运营商服务下线限制，恢复短信自动查询校正，并在控制中心移动数据开关下方显示剩余流量（修改后重启手机管家生效）",
+                                checked = prefs.securityCenterRestoreNetworkAssistant,
+                                enabled = secEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(securityCenterRestoreNetworkAssistant = it))
+                                }
+                            )
+                        }
+                    }
                     item { HyperSmallTitle(text = "说明") }
                     item {
                         HyperCeilerCard(
@@ -2097,7 +2143,7 @@ private fun HostAppDetailScreen(
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
-                                text = "DexKit 特征引擎仅在「手机管家」开关开启时按需延迟加载，结果持久化缓存至设备保护存储。修改开关后重启手机管家生效。",
+                                text = "「恢复网络助手流量自动校正与剩余流量」移植自 ReChronoRain/HyperCeiler（AGPL-3.0），零 DexKit 依赖，同时覆盖手机管家主进程与 .remote 进程；「拦截静默重置自动填充服务」的 DexKit 特征引擎仅在该开关开启时按需延迟加载。修改开关后重启手机管家生效。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
