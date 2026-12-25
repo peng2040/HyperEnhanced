@@ -24,6 +24,8 @@ data class EnvironmentStatus(
     val standaloneHyperPasskeyVersion: String = "",
     val standaloneSuperLyricInstalled: Boolean = false,
     val standaloneSuperLyricVersion: String = "",
+    val standaloneHyperHelperInstalled: Boolean = false,
+    val standaloneHyperHelperVersion: String = "",
     val installedSuperLyricMusicVersions: Map<String, String> = emptyMap(),
     val lsposedScopes: Set<String>? = null,
     val scopeHookHealth: Map<String, Boolean> = emptyMap(),
@@ -49,8 +51,10 @@ object HyperOsEnvironment {
     const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
     const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
+    const val PKG_HYPERHELPER_STANDALONE = "dev.lackluster.mihelper"
     const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
     const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
+    const val KEY_SETTINGS_HEALTH = "settings:google"
     val SUPERLYRIC_MUSIC_PACKAGES: List<String> = listOf(
         "com.apple.android.music",
         "cn.wenyu.bodian",
@@ -95,6 +99,7 @@ object HyperOsEnvironment {
         val scannerVer = getVersionLabel(pm, PKG_XIAOMI_SCANNER)
         val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
         val standaloneSuperLyricVer = getVersionLabel(pm, PKG_SUPERLYRIC_STANDALONE)
+        val standaloneHyperHelperVer = getVersionLabel(pm, PKG_HYPERHELPER_STANDALONE)
         val installedMusicVersions = buildMap {
             for (pkg in SUPERLYRIC_MUSIC_PACKAGES) {
                 val ver = getVersionLabel(pm, pkg)
@@ -120,6 +125,8 @@ object HyperOsEnvironment {
             standaloneHyperPasskeyVersion = standalonePasskeyVer,
             standaloneSuperLyricInstalled = standaloneSuperLyricVer.isNotEmpty(),
             standaloneSuperLyricVersion = standaloneSuperLyricVer,
+            standaloneHyperHelperInstalled = standaloneHyperHelperVer.isNotEmpty(),
+            standaloneHyperHelperVersion = standaloneHyperHelperVer,
             installedSuperLyricMusicVersions = installedMusicVersions,
             lsposedScopes = lsposedScopes,
             scopeHookHealth = healthSnapshot.health,
@@ -152,6 +159,11 @@ object HyperOsEnvironment {
             "  read_status \"com.miui.securitycenter\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
             "fi",
             "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\"",
+            "if [ -r \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\" ]; then",
+            "  read_status \"$KEY_SETTINGS_HEALTH\" \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\"",
+            "else",
+            "  read_status \"$KEY_SETTINGS_HEALTH\" \"/data/data/com.android.settings/files/hyper_enhanced_settings_status.json\"",
+            "fi",
             "read_status \"$KEY_SUPERLYRIC_SYSTEM_HEALTH\" \"/data/system/hyper_enhanced/superlyric_status.json\"",
             *SUPERLYRIC_MUSIC_PACKAGES.map { pkg ->
                 "read_status \"$pkg\" \"/data/data/$pkg/files/hyper_enhanced_hook_status.json\""

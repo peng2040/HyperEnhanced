@@ -20,6 +20,7 @@
         <package android:name="com.xiaomi.scanner" />
         <package android:name="io.github.howard20181.hyperpasskey" />
         <package android:name="com.hchen.superlyric" />
+        <package android:name="dev.lackluster.mihelper" />
         <package android:name="com.lidesheng.hyperlyric" />
         <package android:name="com.apple.android.music" />
         <package android:name="cn.wenyu.bodian" />

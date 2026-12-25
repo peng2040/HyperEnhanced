@@ -65,6 +65,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     private var loadedProcessName: String = ""
 
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
+    private val settingsGoogleHook by lazy { SettingsGoogleEntryHook(this) }
     private val superLyricCoordinator by lazy { SuperLyricHookCoordinator(this) }
     private val xiaoAiMusicCoordinator by lazy {
         XiaoAiMusicSourceHookCoordinator(
@@ -98,7 +99,10 @@ class HyperEnhancedHookEntry : XposedModule() {
             PKG_XIAOAI -> installXiaoAiHooks(param)
             PKG_CALENDAR -> installCalendarHooks(param.classLoader)
             PKG_DESKCLOCK -> installDeskClockHooks(param.classLoader)
-            PasskeyConstants.PKG_SETTINGS,
+            PasskeyConstants.PKG_SETTINGS -> {
+                passkeyCoordinator.onPackageReady(param)
+                settingsGoogleHook.onPackageReady(param)
+            }
             PasskeyConstants.PKG_SECURITY_CENTER,
             PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param)
         }

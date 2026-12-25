@@ -348,6 +348,7 @@ private fun isAppEnvExactMatch(
         HyperOsEnvironment.PKG_XIAOAI -> env.xiaoAiInstalled && isHyperOs4
         HyperOsEnvironment.KEY_PASSKEY_GROUP -> env.sdkInt >= 37 && isHyperOs4
         HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> isHyperOs4
+        HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank() && isHyperOs4
         else -> false
     }
 }
@@ -463,7 +464,8 @@ fun HyperEnhancedRoot(
                 val musicCount = installedMusic.count { it !in prefs.superLyricDisabledApps }
                 sysCount + musicCount
             } else 0
-            cal + xiaoAi + clock + passkey + superLyric
+            val settings = if (prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
+            cal + xiaoAi + clock + passkey + superLyric + settings
         }
     }
 
@@ -939,6 +941,7 @@ private fun HomeAppsTab(
         }
     }
     val superLyricActive = superLyricEnabledScopes.size
+    val settingsActive = if (globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
 
     val allApps = remember(
         env,
@@ -950,7 +953,8 @@ private fun HomeAppsTab(
         superLyricActive,
         superLyricTotal,
         superLyricEnabledScopes,
-        superLyricInstalledMusic
+        superLyricInstalledMusic,
+        settingsActive
     ) {
         val calDiag = diagnoseAppScopes(env, calActive, listOf(HyperOsEnvironment.PKG_CALENDAR))
         val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HyperOsEnvironment.PKG_XIAOAI))
@@ -963,6 +967,12 @@ private fun HomeAppsTab(
             healthKeyMapper = { pkg ->
                 if (pkg == HyperOsEnvironment.PKG_SYSTEM) HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH else pkg
             }
+        )
+        val settingsDiag = diagnoseAppScopes(
+            env = env,
+            activeCount = settingsActive,
+            enabledScopePackages = listOf(HyperOsEnvironment.PKG_SETTINGS),
+            healthKeyMapper = { HyperOsEnvironment.KEY_SETTINGS_HEALTH }
         )
         val calInstalled = env?.calendarInstalled ?: true
         val xiaoAiInstalled = env?.xiaoAiInstalled ?: true
@@ -1033,6 +1043,17 @@ private fun HomeAppsTab(
                 badgeState = superLyricDiag.badgeState,
                 failureSummary = superLyricDiag.shortSummary,
                 customSymbol = MiuixIcons.Symbol.Music1
+            ),
+            HostAppEntry(
+                packageName = HyperOsEnvironment.PKG_SETTINGS,
+                displayName = "设置",
+                verifiedVersion = "HyperOS 4",
+                installedVersion = env?.settingsVersion.orEmpty().ifBlank { "未知" },
+                installed = env?.settingsVersion?.isNotBlank() ?: true,
+                keywords = "设置 系统设置 settings google gms 谷歌 显示 google 设置 hyper helper",
+                badgeText = "$settingsActive/1",
+                badgeState = settingsDiag.badgeState,
+                failureSummary = settingsDiag.shortSummary
             )
         )
     }
@@ -1517,6 +1538,11 @@ private fun HostAppDetailScreen(
                 "已装 ${superLyricInstalledApps.size} 款支持应用"
             }
         )
+        HyperOsEnvironment.PKG_SETTINGS -> Triple(
+            "设置",
+            "HyperOS 4",
+            env?.settingsVersion.orEmpty().ifBlank { "未知" }
+        )
         else -> Triple(
             "时钟",
             "18.28.0",
@@ -1529,6 +1555,7 @@ private fun HostAppDetailScreen(
         HyperOsEnvironment.PKG_XIAOAI -> prefs.xiaoAiMasterEnabled
         HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.passkeyMasterEnabled
         HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.superLyricMasterEnabled
+        HyperOsEnvironment.PKG_SETTINGS -> prefs.settingsMasterEnabled
         else -> prefs.deskClockMasterEnabled
     }
     val onToggleAppMaster: (Boolean) -> Unit = { enabled ->
@@ -1538,6 +1565,7 @@ private fun HostAppDetailScreen(
             HyperOsEnvironment.PKG_XIAOAI -> prefs.copy(xiaoAiMasterEnabled = enabled)
             HyperOsEnvironment.KEY_PASSKEY_GROUP -> prefs.copy(passkeyMasterEnabled = enabled)
             HyperOsEnvironment.KEY_SUPERLYRIC_GROUP -> prefs.copy(superLyricMasterEnabled = enabled)
+            HyperOsEnvironment.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
             else -> prefs.copy(deskClockMasterEnabled = enabled)
         }
         onUpdatePrefs(updated)
@@ -1571,6 +1599,8 @@ private fun HostAppDetailScreen(
             val musicCount = superLyricInstalledApps.count { it.packageName !in prefs.superLyricDisabledApps }
             sysCount + musicCount
         } else 0
+        HyperOsEnvironment.PKG_SETTINGS ->
+            if (prefs.globalEnabled && prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry) 1 else 0
         else -> if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
     }
     val enabledScopePackages = remember(packageName, prefs, superLyricInstalledApps) {
@@ -1595,20 +1625,24 @@ private fun HostAppDetailScreen(
                         if (spec.packageName !in prefs.superLyricDisabledApps) add(spec.packageName)
                     }
                 }
+            HyperOsEnvironment.PKG_SETTINGS ->
+                if (prefs.globalEnabled && prefs.settingsMasterEnabled) listOf(HyperOsEnvironment.PKG_SETTINGS) else emptyList()
             else ->
                 if (prefs.globalEnabled && prefs.deskClockMasterEnabled) listOf(HyperOsEnvironment.PKG_DESKCLOCK) else emptyList()
         }
     }
-    val scopeDiagnostic = remember(env, activeSubCount, enabledScopePackages, isSuperLyricGroup) {
+    val scopeDiagnostic = remember(env, activeSubCount, enabledScopePackages, isSuperLyricGroup, packageName) {
         diagnoseAppScopes(
             env = env,
             activeCount = activeSubCount,
             enabledScopePackages = enabledScopePackages,
             healthKeyMapper = { pkg ->
-                if (isSuperLyricGroup && pkg == HyperOsEnvironment.PKG_SYSTEM) {
-                    HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH
-                } else {
-                    pkg
+                when {
+                    isSuperLyricGroup && pkg == HyperOsEnvironment.PKG_SYSTEM ->
+                        HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH
+                    packageName == HyperOsEnvironment.PKG_SETTINGS && pkg == HyperOsEnvironment.PKG_SETTINGS ->
+                        HyperOsEnvironment.KEY_SETTINGS_HEALTH
+                    else -> pkg
                 }
             }
         )
@@ -1952,6 +1986,59 @@ private fun HostAppDetailScreen(
                         onUpdatePrefs = onUpdatePrefs,
                         onShowFeedback = onShowFeedback
                     )
+                }
+                HyperOsEnvironment.PKG_SETTINGS -> {
+                    val settingsEnabled = prefs.globalEnabled && prefs.settingsMasterEnabled
+                    if (env?.standaloneHyperHelperInstalled == true) {
+                        item(key = "settings_hyperhelper_conflict_card") {
+                            HyperCeilerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "检测到独立版 Hyper Helper",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "当前设备已安装 ${HyperOsEnvironment.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「显示 Google 设置」，请关闭其一以避免重复注入入口。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { SmallTitle(text = "系统设置优化") }
+                    item {
+                        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "显示 Google 设置",
+                                summary = "在国行 HyperOS 设置首页恢复「Google 服务与偏好设置」入口，重启设置生效",
+                                checked = prefs.settingsShowGoogleEntry,
+                                enabled = settingsEnabled,
+                                onCheckedChange = {
+                                    haptics.tick()
+                                    onUpdatePrefs(prefs.copy(settingsShowGoogleEntry = it))
+                                }
+                            )
+                        }
+                    }
+                    item { SmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "直接复用小米设置原生 AddGoogleSettingsHeaders 方法，零 DexKit 依赖；关闭开关后不注册任何 Hook。移植自 HowieHChen/XiaomiHelper（AGPL-3.0-or-later），通行密钥相关设置项仍保留在「通行密钥增强」卡片内。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
                 }
                 else -> {
                     val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled

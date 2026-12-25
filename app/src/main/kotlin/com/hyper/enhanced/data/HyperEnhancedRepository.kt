@@ -53,6 +53,8 @@ data class ModulePreferences(
     val superLyricDisabledApps: Set<String> = emptySet(),
     val superLyricLogLevel: Int = 0,
     val superLyricDexKitCacheVersion: Int = 0,
+    val settingsMasterEnabled: Boolean = true,
+    val settingsShowGoogleEntry: Boolean = false,
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
     val enableModuleReminder: Boolean = true,
@@ -111,6 +113,8 @@ class HyperEnhancedRepository(private val context: Context) {
             superLyricDisabledApps = prefs.getStringSet("superlyric_disabled_apps", null)?.toSet() ?: emptySet(),
             superLyricLogLevel = prefs.getInt("superlyric_log_level", 0).coerceIn(0, 3),
             superLyricDexKitCacheVersion = prefs.getInt("superlyric_dexkit_cache_version", 0).coerceAtLeast(0),
+            settingsMasterEnabled = prefs.getBoolean("settings_master_enabled", true),
+            settingsShowGoogleEntry = prefs.getBoolean("settings_show_google_entry", false),
             importToCalendar = prefs.getBoolean("import_calendar", true),
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
             enableModuleReminder = prefs.getBoolean("enable_reminder", true),
@@ -152,6 +156,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .putStringSet("superlyric_disabled_apps", HashSet(updated.superLyricDisabledApps))
             .putInt("superlyric_log_level", updated.superLyricLogLevel.coerceIn(0, 3))
             .putInt("superlyric_dexkit_cache_version", updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
+            .putBoolean("settings_master_enabled", updated.settingsMasterEnabled)
+            .putBoolean("settings_show_google_entry", updated.settingsShowGoogleEntry)
             .putBoolean("import_calendar", updated.importToCalendar)
             .putBoolean("import_xiaoai", updated.importToXiaoAi)
             .putBoolean("enable_reminder", updated.enableModuleReminder)
@@ -205,6 +211,8 @@ class HyperEnhancedRepository(private val context: Context) {
             old.superLyricDisabledApps != new.superLyricDisabledApps ||
             old.superLyricLogLevel != new.superLyricLogLevel ||
             old.superLyricDexKitCacheVersion != new.superLyricDexKitCacheVersion ||
+            old.settingsMasterEnabled != new.settingsMasterEnabled ||
+            old.settingsShowGoogleEntry != new.settingsShowGoogleEntry ||
             old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
             old.calendarInjectPresets != new.calendarInjectPresets ||
             old.calendarInjectExport != new.calendarInjectExport ||
@@ -228,6 +236,7 @@ class HyperEnhancedRepository(private val context: Context) {
         val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
         val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
         val superLyricOk = updated.globalEnabled && updated.superLyricMasterEnabled
+        val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
         val json = JSONObject()
             .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
             .put("calendarMasterEnabled", updated.calendarMasterEnabled)
@@ -239,6 +248,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .put(SuperLyricConstants.KEY_DISABLED_APPS, JSONArray(updated.superLyricDisabledApps.sorted()))
             .put(SuperLyricConstants.KEY_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
             .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
+            .put("settingsMasterEnabled", updated.settingsMasterEnabled)
+            .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
             .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
             .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
             .put("calendarInjectExport", calOk && updated.calendarInjectExport)
