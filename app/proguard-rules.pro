@@ -36,3 +36,17 @@
 -keep class org.luckypray.dexkit.** { *; }
 -dontwarn org.luckypray.dexkit.**
 -dontwarn sun.misc.Unsafe
+
+# SuperLyric / SuperLyricApi / HookTool / DexkitCache / Gson rules
+-keepattributes Signature,SourceFile,LineNumberTable
+-keep class * extends com.hchen.hooktool.ModuleEntrance { <init>(); }
+-keep class * extends com.hchen.hooktool.AbsModule { <init>(); }
+-keep class com.hchen.superlyricapi.** { *; }
+-keep class com.hchen.dexkitcache.DexkitCache$MemberData { *; }
+-keep class com.hyper.enhanced.superlyric.** { *; }
+-keepclassmembers class com.hchen.superlyric.kernel.parse.SpotifyLyricParser$Json* {
+    <init>();
+    <fields>;
+}
+-dontwarn android.os.ServiceManager
+-dontwarn de.robv.android.xposed.XposedHelpers

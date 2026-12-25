@@ -25,6 +25,7 @@ import com.hyper.enhanced.reminder.SmartClassAlarmConfig
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
 import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,11 @@ data class ModulePreferences(
     val xiaoAiMasterEnabled: Boolean = true,
     val deskClockMasterEnabled: Boolean = true,
     val passkeyMasterEnabled: Boolean = true,
+    val superLyricMasterEnabled: Boolean = true,
+    val superLyricSystemServiceEnabled: Boolean = true,
+    val superLyricDisabledApps: Set<String> = emptySet(),
+    val superLyricLogLevel: Int = 0,
+    val superLyricDexKitCacheVersion: Int = 0,
     val importToCalendar: Boolean = true,
     val importToXiaoAi: Boolean = true,
     val enableModuleReminder: Boolean = true,
@@ -100,6 +106,11 @@ class HyperEnhancedRepository(private val context: Context) {
             xiaoAiMasterEnabled = prefs.getBoolean("xiaoai_master_enabled", true),
             deskClockMasterEnabled = prefs.getBoolean("deskclock_master_enabled", true),
             passkeyMasterEnabled = prefs.getBoolean("passkey_master_enabled", true),
+            superLyricMasterEnabled = prefs.getBoolean("superlyric_master_enabled", true),
+            superLyricSystemServiceEnabled = prefs.getBoolean("superlyric_system_service_enabled", true),
+            superLyricDisabledApps = prefs.getStringSet("superlyric_disabled_apps", null)?.toSet() ?: emptySet(),
+            superLyricLogLevel = prefs.getInt("superlyric_log_level", 0).coerceIn(0, 3),
+            superLyricDexKitCacheVersion = prefs.getInt("superlyric_dexkit_cache_version", 0).coerceAtLeast(0),
             importToCalendar = prefs.getBoolean("import_calendar", true),
             importToXiaoAi = prefs.getBoolean("import_xiaoai", true),
             enableModuleReminder = prefs.getBoolean("enable_reminder", true),
@@ -136,6 +147,11 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("xiaoai_master_enabled", updated.xiaoAiMasterEnabled)
             .putBoolean("deskclock_master_enabled", updated.deskClockMasterEnabled)
             .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
+            .putBoolean("superlyric_master_enabled", updated.superLyricMasterEnabled)
+            .putBoolean("superlyric_system_service_enabled", updated.superLyricSystemServiceEnabled)
+            .putStringSet("superlyric_disabled_apps", HashSet(updated.superLyricDisabledApps))
+            .putInt("superlyric_log_level", updated.superLyricLogLevel.coerceIn(0, 3))
+            .putInt("superlyric_dexkit_cache_version", updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .putBoolean("import_calendar", updated.importToCalendar)
             .putBoolean("import_xiaoai", updated.importToXiaoAi)
             .putBoolean("enable_reminder", updated.enableModuleReminder)
@@ -184,6 +200,11 @@ class HyperEnhancedRepository(private val context: Context) {
             old.xiaoAiMasterEnabled != new.xiaoAiMasterEnabled ||
             old.deskClockMasterEnabled != new.deskClockMasterEnabled ||
             old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
+            old.superLyricMasterEnabled != new.superLyricMasterEnabled ||
+            old.superLyricSystemServiceEnabled != new.superLyricSystemServiceEnabled ||
+            old.superLyricDisabledApps != new.superLyricDisabledApps ||
+            old.superLyricLogLevel != new.superLyricLogLevel ||
+            old.superLyricDexKitCacheVersion != new.superLyricDexKitCacheVersion ||
             old.calendarInjectIcsImport != new.calendarInjectIcsImport ||
             old.calendarInjectPresets != new.calendarInjectPresets ||
             old.calendarInjectExport != new.calendarInjectExport ||
@@ -206,12 +227,18 @@ class HyperEnhancedRepository(private val context: Context) {
         val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
         val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
         val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
+        val superLyricOk = updated.globalEnabled && updated.superLyricMasterEnabled
         val json = JSONObject()
             .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
             .put("calendarMasterEnabled", updated.calendarMasterEnabled)
             .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
             .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
             .put(PasskeyConstants.KEY_PASSKEY_MASTER, updated.passkeyMasterEnabled)
+            .put(SuperLyricConstants.KEY_MASTER_ENABLED, updated.superLyricMasterEnabled)
+            .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, superLyricOk && updated.superLyricSystemServiceEnabled)
+            .put(SuperLyricConstants.KEY_DISABLED_APPS, JSONArray(updated.superLyricDisabledApps.sorted()))
+            .put(SuperLyricConstants.KEY_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
+            .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
             .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
             .put("calendarInjectExport", calOk && updated.calendarInjectExport)
@@ -235,7 +262,8 @@ class HyperEnhancedRepository(private val context: Context) {
             HyperOsEnvironment.PKG_SETTINGS,
             HyperOsEnvironment.PKG_SECURITY_CENTER,
             HyperOsEnvironment.PKG_XIAOMI_SCANNER
-        ).filter { pkg ->
+        ).plus(HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES)
+            .filter { pkg ->
             runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
         }
         val sysOk = RootShell.writeSystemConfig(

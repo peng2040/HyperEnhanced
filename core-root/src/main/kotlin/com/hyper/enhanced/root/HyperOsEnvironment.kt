@@ -22,6 +22,9 @@ data class EnvironmentStatus(
     val scannerVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
     val standaloneHyperPasskeyVersion: String = "",
+    val standaloneSuperLyricInstalled: Boolean = false,
+    val standaloneSuperLyricVersion: String = "",
+    val installedSuperLyricMusicVersions: Map<String, String> = emptyMap(),
     val lsposedScopes: Set<String>? = null,
     val scopeHookHealth: Map<String, Boolean> = emptyMap(),
     val scopeHookPartial: Map<String, Boolean> = emptyMap(),
@@ -45,6 +48,25 @@ object HyperOsEnvironment {
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
     const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
+    const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
+    const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
+    const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
+    val SUPERLYRIC_MUSIC_PACKAGES: List<String> = listOf(
+        "com.apple.android.music",
+        "cn.wenyu.bodian",
+        "com.kugou.android",
+        "com.kugou.android.lite",
+        "cn.kuwo.player",
+        "cn.kuwo.kwmusiccar",
+        "cmccwm.mobilemusic",
+        "com.miui.player",
+        "com.netease.cloudmusic",
+        "com.maxmpz.audioplayer",
+        "com.tencent.qqmusic",
+        "com.salt.music",
+        "com.luna.music",
+        "com.spotify.music"
+    )
 
     suspend fun probe(
         context: Context,
@@ -72,6 +94,13 @@ object HyperOsEnvironment {
         val securityVer = getVersionLabel(pm, PKG_SECURITY_CENTER)
         val scannerVer = getVersionLabel(pm, PKG_XIAOMI_SCANNER)
         val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
+        val standaloneSuperLyricVer = getVersionLabel(pm, PKG_SUPERLYRIC_STANDALONE)
+        val installedMusicVersions = buildMap {
+            for (pkg in SUPERLYRIC_MUSIC_PACKAGES) {
+                val ver = getVersionLabel(pm, pkg)
+                if (ver.isNotEmpty()) put(pkg, ver)
+            }
+        }
         return EnvironmentStatus(
             androidVersion = Build.VERSION.RELEASE ?: "",
             sdkInt = Build.VERSION.SDK_INT,
@@ -89,6 +118,9 @@ object HyperOsEnvironment {
             scannerVersion = scannerVer,
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
             standaloneHyperPasskeyVersion = standalonePasskeyVer,
+            standaloneSuperLyricInstalled = standaloneSuperLyricVer.isNotEmpty(),
+            standaloneSuperLyricVersion = standaloneSuperLyricVer,
+            installedSuperLyricMusicVersions = installedMusicVersions,
             lsposedScopes = lsposedScopes,
             scopeHookHealth = healthSnapshot.health,
             scopeHookPartial = healthSnapshot.partial,
@@ -119,7 +151,11 @@ object HyperOsEnvironment {
             "else",
             "  read_status \"com.miui.securitycenter\" \"/data/data/com.miui.securitycenter/files/hyper_enhanced_hook_status.json\"",
             "fi",
-            "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\""
+            "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\"",
+            "read_status \"$KEY_SUPERLYRIC_SYSTEM_HEALTH\" \"/data/system/hyper_enhanced/superlyric_status.json\"",
+            *SUPERLYRIC_MUSIC_PACKAGES.map { pkg ->
+                "read_status \"$pkg\" \"/data/data/$pkg/files/hyper_enhanced_hook_status.json\""
+            }.toTypedArray()
         ).joinToString("\n")
         val res = RootShell.exec(script)
         if (!res.isSuccess && res.stdout.isEmpty()) return ScopeHealthSnapshot()

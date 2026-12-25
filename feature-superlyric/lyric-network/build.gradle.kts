@@ -1,0 +1,37 @@
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "com.hchen.superlyric.network"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 34
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    testOptions {
+        unitTests.all {
+            it.useJUnitPlatform()
+        }
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    api(project(":feature-superlyric:shared"))
+    api(project(":feature-superlyric:lyric-kernel"))
+    implementation(libs.okhttp)
+    implementation(libs.hooktool)
+    implementation(libs.androidx.annotation)
+
+    testImplementation(platform(libs.junit5.bom))
+    testImplementation(libs.junit5.jupiter)
+    testImplementation(libs.org.json)
+    testRuntimeOnly(libs.junit5.platform.launcher)
+}

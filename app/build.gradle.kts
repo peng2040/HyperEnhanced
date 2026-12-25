@@ -111,6 +111,7 @@ dependencies {
     implementation(project(":feature-xiaoai"))
     implementation(project(":feature-reminder"))
     implementation(project(":feature-passkey"))
+    implementation(project(":feature-superlyric"))
 
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)

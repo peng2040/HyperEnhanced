@@ -15,6 +15,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.hyper.enhanced.passkey.PasskeyConstants
 import com.hyper.enhanced.passkey.PasskeyHookCoordinator
+import com.hyper.enhanced.superlyric.SuperLyricHookCoordinator
+import com.hyper.enhanced.superlyric.SuperLyricRegistry
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONArray
@@ -60,6 +62,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     private var beanCache: BeanCache? = null
 
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
+    private val superLyricCoordinator by lazy { SuperLyricHookCoordinator(this) }
     private val xiaoAiMusicCoordinator by lazy {
         XiaoAiMusicSourceHookCoordinator(
             module = this,
@@ -74,13 +77,19 @@ class HyperEnhancedHookEntry : XposedModule() {
         runCatching {
             super.onModuleLoaded(param)
         }
+        superLyricCoordinator.onModuleLoaded(param.processName)
     }
 
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         passkeyCoordinator.onSystemServerStarting(param)
+        superLyricCoordinator.onSystemServerStarting(param)
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        if (SuperLyricRegistry.isSupportedMusicPackage(param.packageName)) {
+            superLyricCoordinator.onPackageReady(param)
+            return
+        }
         if (!param.isFirstPackage) return
         when (param.packageName) {
             PKG_XIAOAI -> installXiaoAiHooks(param)
