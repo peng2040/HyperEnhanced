@@ -361,12 +361,12 @@ private fun LegalGateContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_background_img),
+                        painter = painterResource(id = R.drawable.ic_launcher_background),
                         contentDescription = null,
                         modifier = Modifier.matchParentSize()
                     )
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_foreground_img),
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
                         contentDescription = "HyperEnhanced 图标",
                         modifier = Modifier.size(114.dp)
                     )
