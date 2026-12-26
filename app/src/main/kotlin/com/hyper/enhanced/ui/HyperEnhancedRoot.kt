@@ -264,6 +264,23 @@ internal fun buildRelatedSettings(
     if (scheduleGroup.any { it.packageName == currentPackage }) {
         scheduleGroup.forEach(::addLink)
     }
+    if (currentPackage == HyperOsEnvironment.PKG_CONTACTS) {
+        addLink(
+            RelatedSettingLink(
+                packageName = HyperOsEnvironment.PKG_SECURITY_CENTER,
+                title = "手机管家 · 网络助手恢复",
+                summary = "联动解除网络助手服务下线限制并恢复控制中心剩余流量显示"
+            )
+        )
+    } else if (currentPackage == HyperOsEnvironment.PKG_SECURITY_CENTER) {
+        addLink(
+            RelatedSettingLink(
+                packageName = HyperOsEnvironment.PKG_CONTACTS,
+                title = "通讯录与拨号 · 营业厅离线恢复",
+                summary = "联动屏蔽营业厅顶部红色下线提示并恢复套餐/余额显示"
+            )
+        )
+    }
     if (currentPackage == HyperOsEnvironment.PKG_SYSTEM) {
         SuperLyricConstants.SUPPORTED_MUSIC_APPS
             .filter { it.packageName in installedMusicPackages }
@@ -412,6 +429,8 @@ private fun healthDisplayName(target: HealthCheckTarget): String = when (target.
     HyperOsEnvironment.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH -> "系统界面（控制中心音量步长）"
     HyperOsEnvironment.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
     HyperOsEnvironment.KEY_SECURITY_CENTER_TRAFFIC_HEALTH -> "手机管家（网络助手）"
+    HyperOsEnvironment.KEY_CONTACTS_OFFLINE_HEALTH -> "通讯录与拨号（营业厅离线恢复）"
+    HyperOsEnvironment.PKG_CONTACTS -> "通讯录与拨号（营业厅去广告）"
     HyperOsEnvironment.PKG_SYSTEM -> "系统框架（通行密钥）"
     HyperOsEnvironment.PKG_SETTINGS -> "系统设置（通行密钥）"
     HyperOsEnvironment.PKG_SECURITY_CENTER -> "手机管家（通行密钥）"
@@ -619,7 +638,12 @@ fun HyperEnhancedRoot(
                 ).count { it }
             } else 0
             val scanner = if (prefs.scannerMasterEnabled && prefs.passkeyScanner && (env == null || env.scannerVersion.isNotBlank())) 1 else 0
-            val contacts = if (prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds && (env == null || env.contactsVersion.isNotBlank())) 1 else 0
+            val contacts = if (prefs.contactsMasterEnabled && (env == null || env.contactsVersion.isNotBlank())) {
+                listOf(
+                    prefs.contactsBlockBusinessHallAds,
+                    prefs.contactsDisableOfflineConfig
+                ).count { it }
+            } else 0
             val fanqie = if (prefs.fanqieMasterEnabled && env?.fanqieInstalled == true) {
                 listOf(
                     prefs.fanqieBlockAds,
@@ -1111,7 +1135,18 @@ private fun HomeAppsTab(
     }
     val secActive = secTargets.size
     val scannerActive = if (globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
-    val contactsActive = if (globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) 1 else 0
+    val contactsTargets = remember(prefs) {
+        if (!prefs.globalEnabled || !prefs.contactsMasterEnabled) emptyList()
+        else buildList {
+            if (prefs.contactsBlockBusinessHallAds) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS, HyperOsEnvironment.PKG_CONTACTS))
+            }
+            if (prefs.contactsDisableOfflineConfig) {
+                add(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS, HyperOsEnvironment.KEY_CONTACTS_OFFLINE_HEALTH))
+            }
+        }
+    }
+    val contactsActive = contactsTargets.size
     val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
         listOf(
             prefs.fanqieBlockAds,
@@ -1140,6 +1175,7 @@ private fun HomeAppsTab(
         secTargets,
         scannerActive,
         contactsActive,
+        contactsTargets,
         fanqieActive,
         superLyricInstalledVersions
     ) {
@@ -1151,7 +1187,7 @@ private fun HomeAppsTab(
         val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)))
         val secDiag = diagnoseAppScopes(env, secActive, secTargets)
         val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)))
-        val contactsDiag = diagnoseAppScopes(env, contactsActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS)))
+        val contactsDiag = diagnoseAppScopes(env, contactsActive, contactsTargets)
         val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)))
 
         fun ScopeDiagnostic.toRowBadgeState(): HookBadgeState =
@@ -1293,8 +1329,8 @@ private fun HomeAppsTab(
                     verifiedVersion = "HyperOS 4",
                     installedVersion = env?.contactsVersion.orEmpty().ifBlank { "未知" },
                     installed = env?.contactsVersion?.isNotBlank() ?: true,
-                    keywords = "通讯录 拨号 电话 小米营业厅 营业厅 广告 去广告 充话费 更多服务 0元领副卡 contacts businesshall hyperceiler",
-                    badgeText = "$contactsActive/1",
+                    keywords = "通讯录 拨号 电话 小米营业厅 营业厅 广告 去广告 充话费 更多服务 0元领副卡 离线 下线 红色提示 套餐查询 话费提醒 余额 流量 contacts businesshall hyperceiler",
+                    badgeText = "$contactsActive/2",
                     badgeState = contactsDiag.toRowBadgeState(),
                     failureSummary = contactsDiag.shortSummary
                 )
@@ -1849,8 +1885,9 @@ private fun HostAppDetailScreen(
         } else 0
         HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
             if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
-        HyperOsEnvironment.PKG_CONTACTS ->
-            if (prefs.globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) 1 else 0
+        HyperOsEnvironment.PKG_CONTACTS -> if (prefs.globalEnabled && prefs.contactsMasterEnabled) {
+            listOf(prefs.contactsBlockBusinessHallAds, prefs.contactsDisableOfflineConfig).count { it }
+        } else 0
         HyperOsEnvironment.PKG_FANQIE -> if (prefs.globalEnabled && prefs.fanqieMasterEnabled) {
             listOf(
                 prefs.fanqieBlockAds,
@@ -1914,7 +1951,15 @@ private fun HostAppDetailScreen(
             HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
                 if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)) else emptyList()
             HyperOsEnvironment.PKG_CONTACTS ->
-                if (prefs.globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS)) else emptyList()
+                if (!prefs.globalEnabled || !prefs.contactsMasterEnabled) emptyList()
+                else buildList {
+                    if (prefs.contactsBlockBusinessHallAds) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS, HyperOsEnvironment.PKG_CONTACTS))
+                    }
+                    if (prefs.contactsDisableOfflineConfig) {
+                        add(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS, HyperOsEnvironment.KEY_CONTACTS_OFFLINE_HEALTH))
+                    }
+                }
             HyperOsEnvironment.PKG_FANQIE ->
                 if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)) else emptyList()
             in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES ->
@@ -2604,6 +2649,15 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(contactsBlockBusinessHallAds = it))
                                 }
                             )
+                            HyperSwitchPreference(
+                                title = "屏蔽下线红色提示并恢复数据显示",
+                                summary = "禁用运营商服务下线离线配置，隐藏顶部红色提示横幅，恢复套餐剩余流量、刷新时间与话费余额显示",
+                                checked = prefs.contactsDisableOfflineConfig,
+                                enabled = contactsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(contactsDisableOfflineConfig = it))
+                                }
+                            )
                         }
                     }
                     item { HyperSmallTitle(text = "说明") }
@@ -2615,7 +2669,7 @@ private fun HostAppDetailScreen(
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
-                                text = "移植自 ReChronoRain/HyperCeiler（BusinessHallAdBlock，AGPL-3.0），零 DexKit 依赖。请在 LSPosed 管理器中勾选「通讯录与拨号（com.android.contacts）」作用域并重启通讯录与拨号生效。",
+                                text = "「屏蔽小米营业厅广告」与「屏蔽下线红色提示并恢复数据显示」移植自 ReChronoRain/HyperCeiler（BusinessHallAdBlock / DisableNetworkAssistantOfflineInfoManager，AGPL-3.0），零 DexKit 依赖。请在 LSPosed 管理器中勾选「通讯录与拨号（com.android.contacts）」作用域并重启通讯录与拨号生效。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

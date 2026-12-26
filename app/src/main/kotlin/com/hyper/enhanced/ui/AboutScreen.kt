@@ -82,7 +82,7 @@ private val INTEGRATED_MODULES = listOf(
     ),
     AboutCreditItem(
         title = "HyperCeiler",
-        summary = "ReChronoRain | BgEffect、About、网络助手、媒体音量阶数与小米营业厅去广告 · AGPL-3.0",
+        summary = "ReChronoRain | BgEffect、About、网络助手、媒体音量阶数、营业厅去广告与离线配置禁用 · AGPL-3.0",
         url = "https://github.com/ReChronoRain/HyperCeiler"
     ),
     AboutCreditItem(
@@ -504,7 +504,7 @@ fun AboutScreen(
                     text = "• HyperPasskey（:feature-passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
                         "• SuperLyric（:feature-superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n" +
                         "• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n" +
-                        "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
+                        "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告与离线配置禁用）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• Hyper Helper（设置首页显示 Google 设置）：移植自 HowieHChen/XiaomiHelper（HeaderList.kt），版权归原作者 HowieHChen 所有，基于 AGPL-3.0-or-later 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
                         "• FanqieHook（:feature-fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n" +
                         "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +

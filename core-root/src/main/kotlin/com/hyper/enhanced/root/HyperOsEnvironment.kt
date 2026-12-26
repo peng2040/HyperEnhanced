@@ -69,6 +69,7 @@ object HyperOsEnvironment {
     const val KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH = "systemui:media_volume"
     const val KEY_SETTINGS_HEALTH = "settings:google"
     const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
+    const val KEY_CONTACTS_OFFLINE_HEALTH = "contacts:offline"
     val SUPERLYRIC_MUSIC_PACKAGES: List<String> = listOf(
         "com.apple.android.music",
         "cn.wenyu.bodian",

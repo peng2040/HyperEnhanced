@@ -79,6 +79,31 @@ class ContactsBusinessHallAdBlockConfigTest {
     }
 
     @Test
+    fun offlineBypassRespectsIndependentThreeLayerGating() {
+        assertTrue(ContactsBusinessHallConfig.parseFromJson(null).isOfflineBypassEffective)
+        assertTrue(
+            ContactsBusinessHallConfig.parseFromJson(
+                """{"globalEnabled":true,"contactsMasterEnabled":true,"contactsBlockBusinessHallAds":false,"contactsDisableOfflineConfig":true}"""
+            ).isOfflineBypassEffective
+        )
+        assertFalse(
+            ContactsBusinessHallConfig.parseFromJson(
+                """{"globalEnabled":false,"contactsMasterEnabled":true,"contactsDisableOfflineConfig":true}"""
+            ).isOfflineBypassEffective
+        )
+        assertFalse(
+            ContactsBusinessHallConfig.parseFromJson(
+                """{"globalEnabled":true,"contactsMasterEnabled":false,"contactsDisableOfflineConfig":true}"""
+            ).isOfflineBypassEffective
+        )
+        assertFalse(
+            ContactsBusinessHallConfig.parseFromJson(
+                """{"globalEnabled":true,"contactsMasterEnabled":true,"contactsDisableOfflineConfig":false}"""
+            ).isOfflineBypassEffective
+        )
+    }
+
+    @Test
     fun findsObfuscatedAbstractItemCountAndIgnoresOtherIntGetters() {
         val baseMethod = ContactsBusinessHallAdBlockHook.findAbstractZeroArgIntMethod(
             FakeRecyclerViewAdapter::class.java

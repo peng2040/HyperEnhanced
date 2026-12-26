@@ -3,10 +3,13 @@
  *
  * Adapted from HyperCeiler (https://github.com/ReChronoRain/HyperCeiler)
  *   com.sevtinge.hyperceiler.libhook.rules.contacts.BusinessHallAdBlock
+ *   com.sevtinge.hyperceiler.libhook.rules.contacts.DisableNetworkAssistantOfflineInfoManager
  * Copyright (C) 2023-2026 HyperCeiler Contributors
  * Modified for HyperEnhanced integration (2026-12-26):
  *   - Ported to native libxposed 102 API with zero DexKit dependency.
  *   - Strict three-layer gating with zero-side-effect disabling and live toggle checks.
+ *   - Added OffLineData$BaseData constructor + isOffline()/getIsOffline() bypass to hide
+ *     the red offline notice banner and restore normal package/balance data display.
  *   - Added R8-proof dynamic resolution for HyperOS 4 (MIUIContactsT 18.30.00.60+):
  *     * Layer 2 hooks RecyclerView#setAdapter and fingerprints ContainerAdapter by field types,
  *       resolving getItemCount via RecyclerView$Adapter's unique abstract zero-arg int method.
@@ -45,10 +48,17 @@ import java.util.concurrent.ConcurrentHashMap
 internal data class ContactsBusinessHallConfig(
     val globalEnabled: Boolean = true,
     val masterEnabled: Boolean = true,
-    val blockBusinessHallAds: Boolean = true
+    val blockBusinessHallAds: Boolean = true,
+    val disableOfflineConfig: Boolean = true
 ) {
-    val isEffective: Boolean
+    val isAdBlockEffective: Boolean
         get() = globalEnabled && masterEnabled && blockBusinessHallAds
+
+    val isOfflineBypassEffective: Boolean
+        get() = globalEnabled && masterEnabled && disableOfflineConfig
+
+    val isEffective: Boolean
+        get() = isAdBlockEffective
 
     companion object {
         private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
@@ -64,7 +74,8 @@ internal data class ContactsBusinessHallConfig(
             return ContactsBusinessHallConfig(
                 globalEnabled = values["globalEnabled"] ?: true,
                 masterEnabled = values["contactsMasterEnabled"] ?: true,
-                blockBusinessHallAds = values["contactsBlockBusinessHallAds"] ?: true
+                blockBusinessHallAds = values["contactsBlockBusinessHallAds"] ?: true,
+                disableOfflineConfig = values["contactsDisableOfflineConfig"] ?: true
             )
         }
     }
@@ -111,68 +122,189 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
 
         val appInfo = param.applicationInfo
         val dataDir = appInfo.deviceProtectedDataDir ?: appInfo.dataDir ?: ""
-        val statusPath = if (dataDir.isNotBlank()) {
+        val adStatusPath = if (dataDir.isNotBlank()) {
             "$dataDir/files/$STATUS_FILENAME"
         } else {
             DE_STATUS_PATH
         }
+        val offlineStatusPath = if (dataDir.isNotBlank()) {
+            "$dataDir/files/$OFFLINE_STATUS_FILENAME"
+        } else {
+            DE_OFFLINE_STATUS_PATH
+        }
 
         val config = loadConfig(dataDir)
-        if (!config.isEffective) {
-            module.log(Log.INFO, TAG, "Contacts BusinessHall ad block disabled by config, skipping registration")
-            writeStatus(statusPath, ok = true)
-            return
-        }
-
         val classLoader = param.classLoader
-        val missingLayers = ArrayList<String>()
-        var hitCount = 0
 
-        if (hookAdGetters(classLoader, dataDir)) {
-            hitCount++
+        if (!config.isAdBlockEffective) {
+            module.log(Log.INFO, TAG, "Contacts BusinessHall ad block disabled by config, skipping registration")
+            writeStatus(adStatusPath, ok = true)
         } else {
-            missingLayers.add("Layer1(推荐数据)")
+            val missingLayers = ArrayList<String>()
+            var hitCount = 0
+
+            if (hookAdGetters(classLoader, dataDir)) {
+                hitCount++
+            } else {
+                missingLayers.add("Layer1(推荐数据)")
+            }
+
+            if (hookProductActivityData(classLoader, dataDir)) {
+                hitCount++
+            } else {
+                missingLayers.add("Layer1.5(商品活动)")
+            }
+
+            if (hookContainerAdapter(classLoader, dataDir)) {
+                hitCount++
+            } else {
+                missingLayers.add("Layer2(首页容器)")
+            }
+
+            if (hookRecommendPopup(classLoader, dataDir)) {
+                hitCount++
+            } else {
+                missingLayers.add("Layer3(推荐弹窗)")
+            }
+
+            if (hookSimTabText(classLoader, dataDir)) {
+                hitCount++
+            } else {
+                missingLayers.add("Layer4(SIM标签)")
+            }
+
+            val totalLayers = 5
+            val ok = hitCount > 0
+            val partial = hitCount in 1 until totalLayers
+            val statusError = when {
+                !ok -> "营业厅目标类未命中（全部 5 层失败）"
+                partial -> "未命中：${missingLayers.joinToString("、")}"
+                else -> null
+            }
+
+            module.log(
+                if (ok) Log.INFO else Log.ERROR,
+                TAG,
+                "Contacts BusinessHall ad block installed ($hitCount/$totalLayers layers, missing=$missingLayers)"
+            )
+            writeStatus(adStatusPath, ok = ok, partial = partial, error = statusError)
         }
 
-        if (hookProductActivityData(classLoader, dataDir)) {
-            hitCount++
+        if (!config.isOfflineBypassEffective) {
+            module.log(Log.INFO, TAG, "Contacts offline config bypass disabled by config, skipping registration")
+            writeStatus(offlineStatusPath, ok = true)
         } else {
-            missingLayers.add("Layer1.5(商品活动)")
+            hookOfflineInfoManager(classLoader, dataDir, offlineStatusPath)
+        }
+    }
+
+    // ===== Offline Info Bypass =====
+
+    private fun hookOfflineInfoManager(
+        classLoader: ClassLoader,
+        dataDir: String,
+        statusPath: String
+    ) {
+        var ctorHooked = false
+        var isOfflineHooked = false
+        var lastError: String? = null
+
+        runCatching {
+            val baseDataClass = findClassIfExists(classLoader, CLS_OFFLINE_BASE_DATA)
+                ?: findClassIfExists(classLoader, CLS_OFFLINE_BASE_DATA.replace('$', '.'))
+            if (baseDataClass == null) {
+                lastError = "Missing class $CLS_OFFLINE_BASE_DATA"
+                module.log(Log.ERROR, TAG, lastError!!)
+                return@runCatching
+            }
+
+            val isOfflineField = runCatching {
+                baseDataClass.getDeclaredField("isOffline").apply { isAccessible = true }
+            }.getOrNull()
+
+            for (ctor in baseDataClass.declaredConstructors) {
+                runCatching {
+                    val builder = module.hook(ctor)
+                    if (module.apiVersion >= 102) {
+                        builder.setId("contacts_offline:ctor_${ctor.parameterTypes.size}")
+                    }
+                    builder.intercept { chain ->
+                        val result = chain.proceed()
+                        if (isOfflineField != null && loadConfig(dataDir).isOfflineBypassEffective) {
+                            val instance = chain.thisObject
+                            if (instance != null) {
+                                runCatching { isOfflineField.setBoolean(instance, false) }.getOrNull()
+                            }
+                        }
+                        result
+                    }
+                    ctorHooked = true
+                }.onFailure { t ->
+                    module.log(Log.WARN, TAG, "Offline bypass ctor hook failed: ${t.message}")
+                }
+            }
+
+            isOfflineHooked = hookZeroArgBooleanReturnFalse(
+                targetClass = baseDataClass,
+                methodName = "isOffline",
+                hookId = "contacts_offline:isOffline",
+                dataDir = dataDir
+            )
+            hookZeroArgBooleanReturnFalse(
+                targetClass = baseDataClass,
+                methodName = "getIsOffline",
+                hookId = "contacts_offline:getIsOffline",
+                dataDir = dataDir
+            )
+        }.onFailure { t ->
+            lastError = t.message ?: t.javaClass.simpleName
+            module.log(Log.ERROR, TAG, "Offline bypass error: $lastError", t)
         }
 
-        if (hookContainerAdapter(classLoader, dataDir)) {
-            hitCount++
-        } else {
-            missingLayers.add("Layer2(首页容器)")
-        }
-
-        if (hookRecommendPopup(classLoader, dataDir)) {
-            hitCount++
-        } else {
-            missingLayers.add("Layer3(推荐弹窗)")
-        }
-
-        if (hookSimTabText(classLoader, dataDir)) {
-            hitCount++
-        } else {
-            missingLayers.add("Layer4(SIM标签)")
-        }
-
-        val totalLayers = 5
-        val ok = hitCount > 0
-        val partial = hitCount in 1 until totalLayers
+        val ok = isOfflineHooked || ctorHooked
+        val partial = ok && !isOfflineHooked
         val statusError = when {
-            !ok -> "营业厅目标类未命中（全部 5 层失败）"
-            partial -> "未命中：${missingLayers.joinToString("、")}"
+            !ok -> lastError ?: "OffLineData\$BaseData 未命中"
+            partial -> "isOffline() 未命中（仅构造器生效）"
             else -> null
         }
-
         module.log(
             if (ok) Log.INFO else Log.ERROR,
             TAG,
-            "Contacts BusinessHall ad block installed ($hitCount/$totalLayers layers, missing=$missingLayers)"
+            "Contacts offline bypass installed (ctor=$ctorHooked, isOffline=$isOfflineHooked)"
         )
         writeStatus(statusPath, ok = ok, partial = partial, error = statusError)
+    }
+
+    private fun hookZeroArgBooleanReturnFalse(
+        targetClass: Class<*>,
+        methodName: String,
+        hookId: String,
+        dataDir: String
+    ): Boolean {
+        val method = targetClass.declaredMethods.firstOrNull { m ->
+            m.name == methodName &&
+                m.parameterTypes.isEmpty() &&
+                (m.returnType == Boolean::class.javaPrimitiveType ||
+                    m.returnType == Boolean::class.javaObjectType)
+        } ?: return false
+        return runCatching {
+            val builder = module.hook(method)
+            if (module.apiVersion >= 102) {
+                builder.setId(hookId)
+            }
+            builder.intercept { chain ->
+                if (loadConfig(dataDir).isOfflineBypassEffective) {
+                    false
+                } else {
+                    chain.proceed()
+                }
+            }
+            true
+        }.getOrElse { t ->
+            module.log(Log.WARN, TAG, "Offline bypass hook ${targetClass.name}#$methodName failed: ${t.message}")
+            false
+        }
     }
 
     // ===== Layer 1 =====
@@ -753,10 +885,13 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         const val PKG_CONTACTS = "com.android.contacts"
         const val CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
         const val STATUS_FILENAME = "hyper_enhanced_hook_status.json"
+        const val OFFLINE_STATUS_FILENAME = "hyper_enhanced_contacts_offline_status.json"
         const val DE_CONFIG_PATH = "/data/user_de/0/com.android.contacts/files/$CONFIG_FILENAME"
         const val CE_CONFIG_PATH = "/data/data/com.android.contacts/files/$CONFIG_FILENAME"
         const val DE_STATUS_PATH = "/data/user_de/0/com.android.contacts/files/$STATUS_FILENAME"
+        const val DE_OFFLINE_STATUS_PATH = "/data/user_de/0/com.android.contacts/files/$OFFLINE_STATUS_FILENAME"
 
+        private const val CLS_OFFLINE_BASE_DATA = "com.mobile.businesshall.bean.OffLineData\$BaseData"
         private const val CLS_RECOMMEND_DATA = "com.mobile.businesshall.bean.RecommendResponse\$Data"
         private const val CLS_CONTACT_NO_CARD =
             "com.mobile.businesshall.bean.RecommendResponse\$Data\$ContactNoCard"

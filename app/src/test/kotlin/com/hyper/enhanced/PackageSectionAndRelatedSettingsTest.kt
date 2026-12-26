@@ -21,14 +21,25 @@ class PackageSectionAndRelatedSettingsTest {
         )
         passkeyPackages.forEach { current ->
             val links = buildRelatedSettings(current, installedMusicPackages = emptySet())
-            val expected = passkeyPackages.filter { it != current }.toSet()
+            val expected = buildSet {
+                addAll(passkeyPackages.filter { it != current })
+                if (current == HyperOsEnvironment.PKG_SECURITY_CENTER) {
+                    add(HyperOsEnvironment.PKG_CONTACTS)
+                }
+            }
             assertEquals(
-                "For $current, expected the other 3 passkey packages",
+                "For $current, expected related packages mismatch",
                 expected,
                 links.map { it.packageName }.toSet()
             )
-            assertEquals(3, links.size)
+            assertEquals(expected.size, links.size)
         }
+    }
+
+    @Test
+    fun contactsLinksToSecurityCenter() {
+        val links = buildRelatedSettings(HyperOsEnvironment.PKG_CONTACTS, installedMusicPackages = emptySet())
+        assertEquals(listOf(HyperOsEnvironment.PKG_SECURITY_CENTER), links.map { it.packageName })
     }
 
     @Test

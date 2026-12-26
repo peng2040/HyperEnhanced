@@ -64,6 +64,7 @@ data class ModulePreferences(
     val scannerMasterEnabled: Boolean = true,
     val contactsMasterEnabled: Boolean = true,
     val contactsBlockBusinessHallAds: Boolean = true,
+    val contactsDisableOfflineConfig: Boolean = true,
     val passkeyMasterEnabled: Boolean = true,
     val superLyricMasterEnabled: Boolean = true,
     val superLyricSystemServiceEnabled: Boolean = true,
@@ -185,6 +186,7 @@ class HyperEnhancedRepository(private val context: Context) {
             scannerMasterEnabled = scannerMasterEnabled,
             contactsMasterEnabled = prefs.getBoolean("contacts_master_enabled", true),
             contactsBlockBusinessHallAds = prefs.getBoolean("contacts_block_business_hall_ads", true),
+            contactsDisableOfflineConfig = prefs.getBoolean("contacts_disable_offline_config", true),
             passkeyMasterEnabled = legacyPasskeyMaster,
             superLyricMasterEnabled = legacySuperLyricMaster,
             superLyricSystemServiceEnabled = superLyricSystemServiceEnabled,
@@ -251,6 +253,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("scanner_master_enabled", updated.scannerMasterEnabled)
             .putBoolean("contacts_master_enabled", updated.contactsMasterEnabled)
             .putBoolean("contacts_block_business_hall_ads", updated.contactsBlockBusinessHallAds)
+            .putBoolean("contacts_disable_offline_config", updated.contactsDisableOfflineConfig)
             .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
             .putBoolean("superlyric_master_enabled", updated.superLyricMasterEnabled)
             .putBoolean("superlyric_system_service_enabled", updated.superLyricSystemServiceEnabled)
@@ -327,6 +330,7 @@ class HyperEnhancedRepository(private val context: Context) {
             old.scannerMasterEnabled != new.scannerMasterEnabled ||
             old.contactsMasterEnabled != new.contactsMasterEnabled ||
             old.contactsBlockBusinessHallAds != new.contactsBlockBusinessHallAds ||
+            old.contactsDisableOfflineConfig != new.contactsDisableOfflineConfig ||
             old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
             old.superLyricMasterEnabled != new.superLyricMasterEnabled ||
             old.superLyricSystemServiceEnabled != new.superLyricSystemServiceEnabled ||
@@ -411,6 +415,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
             .put("contactsMasterEnabled", updated.contactsMasterEnabled)
             .put("contactsBlockBusinessHallAds", contactsOk && updated.contactsBlockBusinessHallAds)
+            .put("contactsDisableOfflineConfig", contactsOk && updated.contactsDisableOfflineConfig)
             .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
             .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
             .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
