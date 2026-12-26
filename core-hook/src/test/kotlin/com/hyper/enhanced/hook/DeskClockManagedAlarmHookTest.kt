@@ -12,7 +12,7 @@ class DeskClockManagedAlarmHookTest {
     )
 
     @Test
-    fun partitionAlarmItems_collapsedHidesManagedAndOrphanedNormalTitle() {
+    fun filterManagedAlarmItems_hidesManagedAndOrphanedNormalTitle() {
         val raw = listOf(
             FakeBean(id = -1, type = 1),
             FakeBean(id = 100, type = 2),
@@ -21,9 +21,8 @@ class DeskClockManagedAlarmHookTest {
             FakeBean(id = 5, type = 3, managed = true)
         )
 
-        val collapsed = DeskClockManagedAlarmHook.partitionAlarmItems(
+        val filtered = DeskClockManagedAlarmHook.filterManagedAlarmItems(
             items = raw,
-            expanded = false,
             typeOf = { it.type },
             idOf = { it.id },
             isManaged = { it.managed }
@@ -31,12 +30,12 @@ class DeskClockManagedAlarmHookTest {
 
         assertEquals(
             listOf(FakeBean(id = -1, type = 1), FakeBean(id = 100, type = 2)),
-            collapsed
+            filtered
         )
     }
 
     @Test
-    fun partitionAlarmItems_collapsedKeepsNormalTitleWhenRegularAlarmsExist() {
+    fun filterManagedAlarmItems_keepsNormalTitleWhenRegularAlarmsExist() {
         val raw = listOf(
             FakeBean(id = -1, type = 1),
             FakeBean(id = 100, type = 2),
@@ -46,9 +45,8 @@ class DeskClockManagedAlarmHookTest {
             FakeBean(id = 11, type = 3, managed = false)
         )
 
-        val collapsed = DeskClockManagedAlarmHook.partitionAlarmItems(
+        val filtered = DeskClockManagedAlarmHook.filterManagedAlarmItems(
             items = raw,
-            expanded = false,
             typeOf = { it.type },
             idOf = { it.id },
             isManaged = { it.managed }
@@ -62,46 +60,12 @@ class DeskClockManagedAlarmHookTest {
                 FakeBean(id = 10, type = 3, managed = false),
                 FakeBean(id = 11, type = 3, managed = false)
             ),
-            collapsed
+            filtered
         )
     }
 
     @Test
-    fun partitionAlarmItems_expandedPlacesManagedAtTopOfNormalAlarms() {
-        val raw = listOf(
-            FakeBean(id = -1, type = 1),
-            FakeBean(id = 100, type = 2),
-            FakeBean(id = -2, type = 1),
-            FakeBean(id = 10, type = 3, managed = false),
-            FakeBean(id = 5, type = 3, managed = true),
-            FakeBean(id = 11, type = 3, managed = false),
-            FakeBean(id = 4, type = 3, managed = true)
-        )
-
-        val expanded = DeskClockManagedAlarmHook.partitionAlarmItems(
-            items = raw,
-            expanded = true,
-            typeOf = { it.type },
-            idOf = { it.id },
-            isManaged = { it.managed }
-        )
-
-        assertEquals(
-            listOf(
-                FakeBean(id = -1, type = 1),
-                FakeBean(id = 100, type = 2),
-                FakeBean(id = -2, type = 1),
-                FakeBean(id = 5, type = 3, managed = true),
-                FakeBean(id = 4, type = 3, managed = true),
-                FakeBean(id = 10, type = 3, managed = false),
-                FakeBean(id = 11, type = 3, managed = false)
-            ),
-            expanded
-        )
-    }
-
-    @Test
-    fun formatManagedBannerSummary_sortsMorningFirstAndReflectsEnabledState() {
+    fun formatManagedBannerState_sortsMorningFirstAndMatchesHomeBadgeSemantics() {
         val noonDisabled = ManagedAlarmSummaryItem(
             id = 4,
             externalId = DeskClockManagedAlarmHook.EXTERNAL_ID_NOON,
@@ -119,30 +83,33 @@ class DeskClockManagedAlarmHookTest {
             label = "早课起床"
         )
 
-        val (allOffBadge, allOffSummary) = DeskClockManagedAlarmHook.formatManagedBannerSummary(
-            listOf(noonDisabled, morningDisabled),
-            expanded = false
+        val allOff = DeskClockManagedAlarmHook.formatManagedBannerState(
+            listOf(noonDisabled, morningDisabled)
         )
-        assertEquals("2 个未开启", allOffBadge)
-        assertEquals("早课 07:20 · 午休 14:05 · 当前未开启", allOffSummary)
+        assertEquals("0/2", allOff.badgeText)
+        assertEquals(ManagedBannerBadgeKind.ALL_DISABLED, allOff.badgeKind)
+        assertEquals("早课 07:20 · 午休 14:05", allOff.summaryText)
 
-        val (mixedBadge, mixedSummary) = DeskClockManagedAlarmHook.formatManagedBannerSummary(
-            listOf(noonDisabled, morningDisabled.copy(enabled = true)),
-            expanded = true
+        val partial = DeskClockManagedAlarmHook.formatManagedBannerState(
+            listOf(noonDisabled, morningDisabled.copy(enabled = true))
         )
-        assertEquals("1/2 已开启", mixedBadge)
-        assertEquals("早课 07:20(已开) · 午休 14:05(未开)", mixedSummary)
+        assertEquals("1/2", partial.badgeText)
+        assertEquals(ManagedBannerBadgeKind.PARTIAL, partial.badgeKind)
+        assertEquals("早课 07:20 · 午休 14:05", partial.summaryText)
 
-        val (allOnBadge, allOnSummary) = DeskClockManagedAlarmHook.formatManagedBannerSummary(
-            listOf(noonDisabled.copy(enabled = true), morningDisabled.copy(enabled = true)),
-            expanded = false
+        val allOn = DeskClockManagedAlarmHook.formatManagedBannerState(
+            listOf(noonDisabled.copy(enabled = true), morningDisabled.copy(enabled = true))
         )
-        assertEquals("2/2 已开启", allOnBadge)
-        assertEquals("早课 07:20 · 午休 14:05", allOnSummary)
+        assertEquals("2/2", allOn.badgeText)
+        assertEquals(ManagedBannerBadgeKind.ALL_ENABLED, allOn.badgeKind)
+        assertEquals("早课 07:20 · 午休 14:05", allOn.summaryText)
     }
 
     @Test
-    fun formatManagedBannerSummary_emptyReturnsBlank() {
-        assertEquals("" to "", DeskClockManagedAlarmHook.formatManagedBannerSummary(emptyList(), false))
+    fun formatManagedBannerState_emptyReturnsBlank() {
+        val empty = DeskClockManagedAlarmHook.formatManagedBannerState(emptyList())
+        assertEquals("", empty.badgeText)
+        assertEquals(ManagedBannerBadgeKind.ALL_DISABLED, empty.badgeKind)
+        assertEquals("", empty.summaryText)
     }
 }

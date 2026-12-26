@@ -3096,7 +3096,7 @@ private fun HostAppDetailScreen(
                             )
                             HyperSwitchPreference(
                                 title = "闹钟页托管提示与折叠收纳",
-                                summary = "在时钟闹钟列表顶部折叠收纳 HyperEnhanced 托管闹钟（默认收起，可一键展开或直达管理），展开条目自动标注「HyperEnhanced 托管」徽标",
+                                summary = "在时钟闹钟列表顶部折叠收纳 HyperEnhanced 托管闹钟（默认收起，点击原地展开控制开关或前往管理）",
                                 checked = prefs.deskClockShowManagedAlarmHint,
                                 enabled = clockEnabled,
                                 onCheckedChange = {

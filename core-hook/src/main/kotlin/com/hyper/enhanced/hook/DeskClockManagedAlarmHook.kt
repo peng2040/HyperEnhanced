@@ -4,19 +4,27 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.TextUtils
+import android.text.format.DateFormat
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import android.widget.Switch
 import android.widget.TextView
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.util.Calendar
 import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
@@ -31,6 +39,18 @@ internal data class ManagedAlarmSummaryItem(
     val label: String
 )
 
+internal enum class ManagedBannerBadgeKind {
+    ALL_ENABLED,
+    PARTIAL,
+    ALL_DISABLED
+}
+
+internal data class ManagedBannerState(
+    val badgeText: String,
+    val badgeKind: ManagedBannerBadgeKind,
+    val summaryText: String
+)
+
 internal object DeskClockManagedAlarmHook {
 
     const val EXTERNAL_ID_MORNING = 910401
@@ -40,8 +60,8 @@ internal object DeskClockManagedAlarmHook {
     private const val ALARM_URI_STRING = "content://com.android.deskclock/alarm"
     private const val ALARM_FRAGMENT_CLASS = "com.android.deskclock.alarm.AlarmClockFragment"
     private const val ALARM_ADAPTER_CLASS = "com.android.deskclock.alarm.AlarmAdapter"
+    private const val ALARM_HELPER_CLASS = "com.android.deskclock.util.AlarmHelper"
     private const val TAG_BANNER = "he_managed_alarm_banner"
-    private const val TAG_BADGE = "he_managed_badge"
 
     private const val TYPE_TITLE = 1
     private const val TYPE_NORMAL_ALARM = 3
@@ -50,16 +70,18 @@ internal object DeskClockManagedAlarmHook {
     private data class FragmentState(
         var expanded: Boolean = false,
         var rawBeans: List<Any> = emptyList(),
+        var rawAlarmsById: Map<Int, Any> = emptyMap(),
         var managedItems: List<ManagedAlarmSummaryItem> = emptyList(),
-        var bannerView: View? = null,
+        var cardView: LinearLayout? = null,
         var badgeView: TextView? = null,
         var summaryView: TextView? = null,
-        var toggleView: TextView? = null
+        var arrowView: TextView? = null,
+        var expandedContainer: LinearLayout? = null,
+        var rowsContainer: LinearLayout? = null
     )
 
     private data class AdapterState(
-        var fragmentRef: WeakReference<Any> = WeakReference(null),
-        var isInternalRefresh: Boolean = false
+        var fragmentRef: WeakReference<Any> = WeakReference(null)
     )
 
     private val fragmentStates = Collections.synchronizedMap(WeakHashMap<Any, FragmentState>())
@@ -84,76 +106,62 @@ internal object DeskClockManagedAlarmHook {
         )
     }
 
-    internal fun formatManagedBannerSummary(
-        items: List<ManagedAlarmSummaryItem>,
-        @Suppress("UNUSED_PARAMETER") expanded: Boolean
-    ): Pair<String, String> {
-        if (items.isEmpty()) return "" to ""
+    internal fun formatManagedBannerState(items: List<ManagedAlarmSummaryItem>): ManagedBannerState {
+        if (items.isEmpty()) {
+            return ManagedBannerState(
+                badgeText = "",
+                badgeKind = ManagedBannerBadgeKind.ALL_DISABLED,
+                summaryText = ""
+            )
+        }
         val sorted = sortManagedAlarmItems(items)
         val enabledCount = sorted.count { it.enabled }
-        val badgeText = if (enabledCount > 0) {
-            "$enabledCount/${sorted.size} 已开启"
-        } else {
-            "${sorted.size} 个未开启"
+        val badgeKind = when {
+            enabledCount == 0 -> ManagedBannerBadgeKind.ALL_DISABLED
+            enabledCount == sorted.size -> ManagedBannerBadgeKind.ALL_ENABLED
+            else -> ManagedBannerBadgeKind.PARTIAL
         }
-        val mixed = enabledCount in 1 until sorted.size
-        val parts = sorted.map { item ->
-            val slotName = when (item.externalId) {
-                EXTERNAL_ID_MORNING -> "早课"
-                EXTERNAL_ID_NOON -> "午休"
-                else -> item.label.trim().ifBlank { "闹钟" }
-            }
-            val timeText = String.format(Locale.US, "%02d:%02d", item.hour, item.minutes)
-            if (mixed) {
-                val stateLabel = if (item.enabled) "已开" else "未开"
-                "$slotName $timeText($stateLabel)"
-            } else {
-                "$slotName $timeText"
-            }
+        val summaryText = sorted.joinToString(" · ") { item ->
+            val slotName = slotDisplayName(item)
+            val timeText = formatTime24(item.hour, item.minutes)
+            "$slotName $timeText"
         }
-        val summaryText = if (enabledCount == 0) {
-            "${parts.joinToString(" · ")} · 当前未开启"
-        } else {
-            parts.joinToString(" · ")
-        }
-        return badgeText to summaryText
+        return ManagedBannerState(
+            badgeText = "$enabledCount/${sorted.size}",
+            badgeKind = badgeKind,
+            summaryText = summaryText
+        )
     }
 
-    internal fun <T> partitionAlarmItems(
+    internal fun <T> filterManagedAlarmItems(
         items: List<T>,
-        expanded: Boolean,
         typeOf: (T) -> Int,
         idOf: (T) -> Int,
         isManaged: (T) -> Boolean
     ): List<T> {
-        val managedNormal = items.filter { typeOf(it) == TYPE_NORMAL_ALARM && isManaged(it) }
-        if (managedNormal.isEmpty()) return items
-        if (!expanded) {
-            val hasRegularNormal = items.any { typeOf(it) == TYPE_NORMAL_ALARM && !isManaged(it) }
-            return items.filter { item ->
-                val type = typeOf(item)
-                when {
-                    type == TYPE_NORMAL_ALARM && isManaged(item) -> false
-                    type == TYPE_TITLE && idOf(item) == ID_NORMAL_ALARM_TITLE && !hasRegularNormal -> false
-                    else -> true
-                }
-            }
-        }
-        val result = ArrayList<T>(items.size)
-        var insertedManaged = false
-        for (item in items) {
+        val hasManaged = items.any { typeOf(it) == TYPE_NORMAL_ALARM && isManaged(it) }
+        if (!hasManaged) return items
+        val hasRegularNormal = items.any { typeOf(it) == TYPE_NORMAL_ALARM && !isManaged(it) }
+        return items.filter { item ->
             val type = typeOf(item)
-            if (type == TYPE_NORMAL_ALARM && isManaged(item)) continue
-            if (type == TYPE_NORMAL_ALARM && !insertedManaged) {
-                result.addAll(managedNormal)
-                insertedManaged = true
+            when {
+                type == TYPE_NORMAL_ALARM && isManaged(item) -> false
+                type == TYPE_TITLE && idOf(item) == ID_NORMAL_ALARM_TITLE && !hasRegularNormal -> false
+                else -> true
             }
-            result.add(item)
         }
-        if (!insertedManaged) {
-            result.addAll(managedNormal)
+    }
+
+    private fun slotDisplayName(item: ManagedAlarmSummaryItem): String {
+        return when (item.externalId) {
+            EXTERNAL_ID_MORNING -> "早课"
+            EXTERNAL_ID_NOON -> "午休"
+            else -> item.label.trim().ifBlank { "闹钟" }
         }
-        return result
+    }
+
+    private fun formatTime24(hour: Int, minutes: Int): String {
+        return String.format(Locale.US, "%02d:%02d", hour, minutes)
     }
 
     fun install(
@@ -165,12 +173,12 @@ internal object DeskClockManagedAlarmHook {
         logError: (String, Throwable?) -> Unit
     ): Boolean {
         var hookedCount = 0
-        runCatching {
+        try {
             val fragmentClass = classLoader.loadClass(ALARM_FRAGMENT_CLASS)
             val adapterClass = classLoader.loadClass(ALARM_ADAPTER_CLASS)
 
             // Hook AlarmClockFragment.updateLayout(View) to link fragment <-> adapter early
-            runCatching {
+            try {
                 val updateLayoutMethod = fragmentClass.getDeclaredMethod("updateLayout", View::class.java)
                 module.hook(updateLayoutMethod).intercept { chain ->
                     val res = chain.proceed()
@@ -182,7 +190,7 @@ internal object DeskClockManagedAlarmHook {
                 }
                 hookedCount++
                 logInfo("Hooked $ALARM_FRAGMENT_CLASS.updateLayout")
-            }.onFailure { t ->
+            } catch (t: Throwable) {
                 logError("Failed to hook $ALARM_FRAGMENT_CLASS.updateLayout: ${t.message}", t)
             }
 
@@ -198,14 +206,15 @@ internal object DeskClockManagedAlarmHook {
                 }
                 val res = chain.proceed()
                 if (fragment != null) {
-                    runCatching {
+                    try {
                         updateFragmentBanner(
                             fragment = fragment,
                             enabled = isFeatureEnabled(),
+                            classLoader = classLoader,
                             onOpenAlarmControl = onOpenAlarmControl,
                             logError = logError
                         )
-                    }.onFailure { t ->
+                    } catch (t: Throwable) {
                         logError("DeskClock banner update after onAlarmLoaded failed: ${t.message}", t)
                     }
                 }
@@ -217,7 +226,7 @@ internal object DeskClockManagedAlarmHook {
             // Hook AlarmClockFragment.onAlarmChanged(Boolean)
             val onAlarmChangedMethod = fragmentClass.getDeclaredMethod(
                 "onAlarmChanged",
-                java.lang.Boolean::class.java
+                Boolean::class.javaObjectType
             )
             module.hook(onAlarmChangedMethod).intercept { chain ->
                 val fragment = chain.thisObject
@@ -229,14 +238,15 @@ internal object DeskClockManagedAlarmHook {
                 }
                 val res = chain.proceed()
                 if (fragment != null) {
-                    runCatching {
+                    try {
                         updateFragmentBanner(
                             fragment = fragment,
                             enabled = isFeatureEnabled(),
+                            classLoader = classLoader,
                             onOpenAlarmControl = onOpenAlarmControl,
                             logError = logError
                         )
-                    }.onFailure { t ->
+                    } catch (t: Throwable) {
                         logError("DeskClock banner update after onAlarmChanged failed: ${t.message}", t)
                     }
                 }
@@ -280,25 +290,20 @@ internal object DeskClockManagedAlarmHook {
                     refreshManagedAlarmIds(context)
                 }
 
-                val managedItems = extractManagedItems(rawBeans)
-                val expanded = if (fragment != null) {
+                val (managedItems, rawAlarmsById) = extractManagedItemsAndRawAlarms(rawBeans)
+                if (fragment != null) {
                     val fragState = getFragmentState(fragment)
-                    if (!adapterState.isInternalRefresh) {
-                        fragState.rawBeans = rawBeans
-                    }
+                    fragState.rawBeans = rawBeans
                     fragState.managedItems = managedItems
-                    fragState.expanded
-                } else {
-                    false
+                    fragState.rawAlarmsById = rawAlarmsById
                 }
 
-                val filtered = partitionAlarmItems(
+                val filtered = filterManagedAlarmItems(
                     items = rawBeans,
-                    expanded = expanded,
                     typeOf = { readIntField(it, "type", -999) },
                     idOf = { readIntField(it, "id", 0) },
                     isManaged = { bean ->
-                        val alarm = readFieldValue(bean, "alarm") ?: return@partitionAlarmItems false
+                        val alarm = readFieldValue(bean, "alarm") ?: return@filterManagedAlarmItems false
                         val alarmId = readIntField(alarm, "id", -1)
                         managedExternalIdByAlarmId.containsKey(alarmId)
                     }
@@ -307,35 +312,7 @@ internal object DeskClockManagedAlarmHook {
             }
             hookedCount++
             logInfo("Hooked $ALARM_ADAPTER_CLASS.initData")
-
-            // Hook AlarmAdapter.onBindViewHolder(RecyclerView.ViewHolder, int) (2-arg overload only)
-            val onBindMethod = adapterClass.declaredMethods.firstOrNull { method ->
-                method.name == "onBindViewHolder" &&
-                    method.parameterCount == 2 &&
-                    method.parameterTypes[1] == Int::class.javaPrimitiveType
-            } ?: throw NoSuchMethodException("$ALARM_ADAPTER_CLASS.onBindViewHolder(ViewHolder, int)")
-            module.hook(onBindMethod).intercept { chain ->
-                val res = chain.proceed()
-                val adapter = chain.thisObject ?: return@intercept res
-                val holder = chain.args.getOrNull(0) ?: return@intercept res
-                val position = chain.args.getOrNull(1) as? Int ?: return@intercept res
-                if (!holder.javaClass.name.contains("AlarmViewHolder")) return@intercept res
-                runCatching {
-                    bindManagedBadge(
-                        adapter = adapter,
-                        holder = holder,
-                        position = position,
-                        enabled = isFeatureEnabled(),
-                        onOpenAlarmControl = onOpenAlarmControl
-                    )
-                }.onFailure { t ->
-                    logError("DeskClock badge bind failed: ${t.message}", t)
-                }
-                res
-            }
-            hookedCount++
-            logInfo("Hooked $ALARM_ADAPTER_CLASS.onBindViewHolder")
-        }.onFailure { t ->
+        } catch (t: Throwable) {
             logError("DeskClock managed alarm hook installation failed: ${t.message}", t)
         }
         return hookedCount > 0
@@ -358,16 +335,18 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun extractFragmentContext(fragment: Any): Context? {
-        runCatching {
+        try {
             val getContext = fragment.javaClass.getMethod("getContext")
             val ctx = getContext.invoke(fragment) as? Context
             if (ctx != null) return ctx
+        } catch (_: Throwable) {
+            // Fall through to mActivity
         }
         return readFieldValue(fragment, "mActivity") as? Context
     }
 
     private fun refreshManagedAlarmIds(context: Context) {
-        runCatching {
+        try {
             val uri = Uri.parse(ALARM_URI_STRING)
             val projection = arrayOf("_id", "external_id")
             val selection = "external_id IN ($EXTERNAL_ID_MORNING, $EXTERNAL_ID_NOON)"
@@ -388,12 +367,17 @@ internal object DeskClockManagedAlarmHook {
             }
             managedExternalIdByAlarmId.clear()
             managedExternalIdByAlarmId.putAll(next)
+        } catch (_: Throwable) {
+            // Keep existing cached IDs if provider query fails transiently
         }
     }
 
-    private fun extractManagedItems(rawBeans: List<Any>): List<ManagedAlarmSummaryItem> {
-        if (managedExternalIdByAlarmId.isEmpty()) return emptyList()
+    private fun extractManagedItemsAndRawAlarms(
+        rawBeans: List<Any>
+    ): Pair<List<ManagedAlarmSummaryItem>, Map<Int, Any>> {
+        if (managedExternalIdByAlarmId.isEmpty()) return emptyList<ManagedAlarmSummaryItem>() to emptyMap()
         val items = ArrayList<ManagedAlarmSummaryItem>()
+        val rawMap = HashMap<Int, Any>()
         for (bean in rawBeans) {
             if (readIntField(bean, "type", -999) != TYPE_NORMAL_ALARM) continue
             val alarm = readFieldValue(bean, "alarm") ?: continue
@@ -413,8 +397,9 @@ internal object DeskClockManagedAlarmHook {
                     label = label
                 )
             )
+            rawMap[alarmId] = alarm
         }
-        return sortManagedAlarmItems(items)
+        return sortManagedAlarmItems(items) to rawMap
     }
 
     private fun forceHideBlankPage(fragment: Any) {
@@ -427,32 +412,38 @@ internal object DeskClockManagedAlarmHook {
     private fun updateFragmentBanner(
         fragment: Any,
         enabled: Boolean,
+        classLoader: ClassLoader,
         onOpenAlarmControl: (Context) -> Unit,
         logError: (String, Throwable?) -> Unit
     ) {
         val state = getFragmentState(fragment)
         if (!enabled || state.managedItems.isEmpty()) {
-            state.bannerView?.visibility = View.GONE
-            (state.bannerView?.parent as? View)?.requestLayout()
+            state.cardView?.visibility = View.GONE
+            (state.cardView?.parent as? View)?.requestLayout()
             return
         }
         val context = extractFragmentContext(fragment) ?: return
         val headerWrapper = findHeaderWrapper(fragment, context) ?: return
-        val banner = ensureBannerView(
+        val card = ensureCardView(
             fragment = fragment,
             state = state,
             context = context,
             headerWrapper = headerWrapper,
+            classLoader = classLoader,
             onOpenAlarmControl = onOpenAlarmControl,
             logError = logError
         )
-        syncBannerHorizontalMargins(fragment, banner, context)
-        val (badgeText, summaryText) = formatManagedBannerSummary(state.managedItems, state.expanded)
-        state.badgeView?.text = badgeText
-        state.summaryView?.text = summaryText
-        state.toggleView?.text = if (state.expanded) "收起 ▴" else "展开 ▾"
-        banner.visibility = View.VISIBLE
-        banner.requestLayout()
+        syncCardHorizontalMargins(fragment, card, context)
+        renderCardContent(
+            fragment = fragment,
+            state = state,
+            context = context,
+            classLoader = classLoader,
+            onOpenAlarmControl = onOpenAlarmControl,
+            logError = logError
+        )
+        card.visibility = View.VISIBLE
+        card.requestLayout()
         headerWrapper.requestLayout()
         requestAdsorberEvaluate(fragment)
     }
@@ -474,16 +465,17 @@ internal object DeskClockManagedAlarmHook {
         return scrollView?.parent as? ViewGroup
     }
 
-    private fun ensureBannerView(
+    private fun ensureCardView(
         fragment: Any,
         state: FragmentState,
         context: Context,
         headerWrapper: ViewGroup,
+        classLoader: ClassLoader,
         onOpenAlarmControl: (Context) -> Unit,
         logError: (String, Throwable?) -> Unit
-    ): View {
-        val existing = headerWrapper.findViewWithTag<View>(TAG_BANNER)
-        if (existing != null && existing === state.bannerView) {
+    ): LinearLayout {
+        val existing = headerWrapper.findViewWithTag<LinearLayout>(TAG_BANNER)
+        if (existing != null && existing === state.cardView) {
             return existing
         }
         val night = isNightMode(context)
@@ -502,65 +494,78 @@ internal object DeskClockManagedAlarmHook {
             if (night) "miuix_default_color_primary_dark" else "miuix_default_color_primary_light",
             if (night) Color.parseColor("#FF3482FF") else Color.parseColor("#FF0D84FF")
         )
-        val chipBgColor = Color.argb(
-            if (night) 48 else 28,
-            Color.red(accentColor),
-            Color.green(accentColor),
-            Color.blue(accentColor)
-        )
+        val dividerColor = if (night) {
+            Color.argb(20, 255, 255, 255)
+        } else {
+            Color.argb(15, 0, 0, 0)
+        }
 
         val card = LinearLayout(context).apply {
             tag = TAG_BANNER
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12))
+            orientation = LinearLayout.VERTICAL
             background = createCardBackground(context, night)
             elevation = 0f
+            clipToOutline = true
         }
 
-        val leftCol = LinearLayout(context).apply {
+        // Compact header area with generous breathing room
+        val header = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(context, 10)
-            }
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(context, 18), dp(context, 14), dp(context, 18), dp(context, 14))
         }
 
-        val titleRow = LinearLayout(context).apply {
+        val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
         val titleTv = TextView(context).apply {
-            text = "HyperEnhanced 托管闹钟"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            text = "HyperEnhanced"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(primaryTextColor)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val badgeTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(accentColor)
-            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minWidth = dp(context, 42)
             isSingleLine = true
-            setPadding(dp(context, 7), dp(context, 2), dp(context, 7), dp(context, 2))
-            background = createRoundedDrawable(chipBgColor, dp(context, 10).toFloat())
+            setPadding(dp(context, 8), dp(context, 3), dp(context, 8), dp(context, 3))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val arrowTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(secondaryTextColor)
+            isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp(context, 8)
+                marginStart = dp(context, 10)
             }
         }
 
-        titleRow.addView(titleTv)
-        titleRow.addView(badgeTv)
+        topRow.addView(titleTv)
+        topRow.addView(badgeTv)
+        topRow.addView(arrowTv)
 
         val summaryTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(secondaryTextColor)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -568,58 +573,87 @@ internal object DeskClockManagedAlarmHook {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(context, 3)
+                topMargin = dp(context, 6)
             }
         }
 
-        leftCol.addView(titleRow)
-        leftCol.addView(summaryTv)
+        header.addView(topRow)
+        header.addView(summaryTv)
 
-        val rightRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // Inline expandable body (directly below HyperEnhanced header)
+        val expandedContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
-        val manageBtn = TextView(context).apply {
-            text = "管理"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        val rowsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val manageDivider = View(context).apply {
+            setBackgroundColor(dividerColor)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1
+            ).apply {
+                marginStart = dp(context, 18)
+                marginEnd = dp(context, 18)
+            }
+        }
+
+        val manageRow = TextView(context).apply {
+            text = "前往管理  ›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(accentColor)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            isSingleLine = true
+            gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
-            background = createRoundedDrawable(chipBgColor, dp(context, 12).toFloat())
+            setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 13))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setOnClickListener {
                 onOpenAlarmControl(it.context)
             }
         }
 
-        val toggleTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(secondaryTextColor)
-            isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = dp(context, 8)
+        expandedContainer.addView(rowsContainer)
+        expandedContainer.addView(manageDivider)
+        expandedContainer.addView(manageRow)
+
+        header.setOnClickListener {
+            try {
+                state.expanded = !state.expanded
+                val transition = AutoTransition().apply { duration = 200L }
+                TransitionManager.beginDelayedTransition(card, transition)
+                renderCardContent(
+                    fragment = fragment,
+                    state = state,
+                    context = context,
+                    classLoader = classLoader,
+                    onOpenAlarmControl = onOpenAlarmControl,
+                    logError = logError
+                )
+                card.requestLayout()
+                headerWrapper.requestLayout()
+                requestAdsorberEvaluate(fragment)
+            } catch (t: Throwable) {
+                logError("DeskClock toggle inline managed alarms failed: ${t.message}", t)
             }
         }
 
-        rightRow.addView(manageBtn)
-        rightRow.addView(toggleTv)
-
-        card.addView(leftCol)
-        card.addView(rightRow)
-
-        card.setOnClickListener {
-            runCatching {
-                toggleFragmentExpanded(fragment)
-            }.onFailure { t ->
-                logError("DeskClock toggle managed alarms failed: ${t.message}", t)
-            }
-        }
+        card.addView(header)
+        card.addView(expandedContainer)
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -628,18 +662,417 @@ internal object DeskClockManagedAlarmHook {
             val hMargin = dp(context, 12)
             marginStart = hMargin
             marginEnd = hMargin
-            bottomMargin = dp(context, 10)
+            bottomMargin = dp(context, 12)
         }
         headerWrapper.addView(card, params)
-        state.bannerView = card
+
+        state.cardView = card
         state.badgeView = badgeTv
         state.summaryView = summaryTv
-        state.toggleView = toggleTv
+        state.arrowView = arrowTv
+        state.expandedContainer = expandedContainer
+        state.rowsContainer = rowsContainer
         return card
     }
 
-    private fun syncBannerHorizontalMargins(fragment: Any, banner: View, context: Context) {
-        val lp = banner.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+    private fun renderCardContent(
+        fragment: Any,
+        state: FragmentState,
+        context: Context,
+        classLoader: ClassLoader,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        val night = isNightMode(context)
+        val bannerState = formatManagedBannerState(state.managedItems)
+        val (badgeBg, badgeFg) = resolveBadgeColors(bannerState.badgeKind, night)
+
+        state.badgeView?.apply {
+            text = bannerState.badgeText
+            setTextColor(badgeFg)
+            background = createRoundedDrawable(badgeBg, dp(context, 10).toFloat())
+        }
+        state.arrowView?.text = if (state.expanded) "▴" else "▾"
+        state.summaryView?.apply {
+            text = bannerState.summaryText
+            visibility = if (state.expanded) View.GONE else View.VISIBLE
+        }
+
+        val expandedContainer = state.expandedContainer ?: return
+        val rowsContainer = state.rowsContainer ?: return
+        if (!state.expanded) {
+            expandedContainer.visibility = View.GONE
+            return
+        }
+
+        expandedContainer.visibility = View.VISIBLE
+        rowsContainer.removeAllViews()
+        val dividerColor = if (night) {
+            Color.argb(20, 255, 255, 255)
+        } else {
+            Color.argb(15, 0, 0, 0)
+        }
+        val is24Hour = queryIs24HourMode(context, classLoader)
+        for (item in sortManagedAlarmItems(state.managedItems)) {
+            val divider = View(context).apply {
+                setBackgroundColor(dividerColor)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    1
+                ).apply {
+                    marginStart = dp(context, 18)
+                    marginEnd = dp(context, 18)
+                }
+            }
+            rowsContainer.addView(divider)
+            val row = createAlarmRowView(
+                fragment = fragment,
+                state = state,
+                item = item,
+                context = context,
+                night = night,
+                is24Hour = is24Hour,
+                onOpenAlarmControl = onOpenAlarmControl,
+                logError = logError
+            )
+            rowsContainer.addView(row)
+        }
+    }
+
+    private fun createAlarmRowView(
+        fragment: Any,
+        state: FragmentState,
+        item: ManagedAlarmSummaryItem,
+        context: Context,
+        night: Boolean,
+        is24Hour: Boolean,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ): View {
+        val (timeText, amPmText) = formatDisplayTime(item.hour, item.minutes, is24Hour)
+        val noteText = item.label.trim().ifBlank { slotDisplayName(item) }
+        val timeColor = resolveColor(
+            context,
+            if (item.enabled) "alarm_item_time_display_color_enable" else "alarm_item_time_display_color_disable",
+            if (night) {
+                if (item.enabled) Color.WHITE else Color.argb(77, 255, 255, 255)
+            } else {
+                if (item.enabled) Color.parseColor("#FF1A1A1A") else Color.argb(77, 0, 0, 0)
+            }
+        )
+        val infoColor = resolveColor(
+            context,
+            if (item.enabled) "alarm_item_info_enable" else "alarm_item_info_disable",
+            if (night) {
+                if (item.enabled) Color.argb(153, 255, 255, 255) else Color.argb(77, 255, 255, 255)
+            } else {
+                if (item.enabled) Color.argb(128, 0, 0, 0) else Color.argb(77, 0, 0, 0)
+            }
+        )
+
+        val inflated = inflateNativeAlarmRow(
+            context = context,
+            parent = state.rowsContainer,
+            timeText = timeText,
+            amPmText = amPmText,
+            noteText = noteText,
+            enabled = item.enabled,
+            is24Hour = is24Hour,
+            timeColor = timeColor,
+            infoColor = infoColor,
+            onToggle = { checked ->
+                handleAlarmToggle(
+                    fragment = fragment,
+                    state = state,
+                    item = item,
+                    checked = checked,
+                    logError = logError
+                )
+            },
+            onRowClick = { onOpenAlarmControl(context) }
+        )
+        if (inflated != null) return inflated
+
+        return buildFallbackAlarmRow(
+            context = context,
+            timeText = timeText,
+            amPmText = amPmText,
+            noteText = noteText,
+            enabled = item.enabled,
+            is24Hour = is24Hour,
+            timeColor = timeColor,
+            infoColor = infoColor,
+            onToggle = { checked ->
+                handleAlarmToggle(
+                    fragment = fragment,
+                    state = state,
+                    item = item,
+                    checked = checked,
+                    logError = logError
+                )
+            },
+            onRowClick = { onOpenAlarmControl(context) }
+        )
+    }
+
+    private fun inflateNativeAlarmRow(
+        context: Context,
+        parent: ViewGroup?,
+        timeText: String,
+        amPmText: String,
+        noteText: String,
+        enabled: Boolean,
+        is24Hour: Boolean,
+        timeColor: Int,
+        infoColor: Int,
+        onToggle: (Boolean) -> Unit,
+        onRowClick: () -> Unit
+    ): View? {
+        return try {
+            val layoutId = context.resources.getIdentifier("alarm_time", "layout", context.packageName)
+            if (layoutId == 0) return null
+            val row = LayoutInflater.from(context).inflate(layoutId, parent, false)
+            row.background = null
+            row.minimumHeight = 0
+            row.setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 12))
+            row.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            row.isClickable = true
+            row.isFocusable = true
+            row.setOnClickListener { onRowClick() }
+
+            val timeId = context.resources.getIdentifier("time_display", "id", context.packageName)
+            val amPmId = context.resources.getIdentifier("am_pm", "id", context.packageName)
+            val daysId = context.resources.getIdentifier("days_of_week", "id", context.packageName)
+            val lineId = context.resources.getIdentifier("days_of_week_right_line", "id", context.packageName)
+            val labelId = context.resources.getIdentifier("label", "id", context.packageName)
+            val futureId = context.resources.getIdentifier("alarm_in_future", "id", context.packageName)
+            val switchId = context.resources.getIdentifier("clock_onoff", "id", context.packageName)
+
+            val timeTv = if (timeId != 0) row.findViewById<TextView>(timeId) else null
+            val amPmTv = if (amPmId != 0) row.findViewById<TextView>(amPmId) else null
+            val daysTv = if (daysId != 0) row.findViewById<TextView>(daysId) else null
+            val switchView = if (switchId != 0) row.findViewById<CompoundButton>(switchId) else null
+            if (timeTv == null || switchView == null) return null
+
+            if (lineId != 0) row.findViewById<View>(lineId)?.visibility = View.GONE
+            if (labelId != 0) row.findViewById<View>(labelId)?.visibility = View.GONE
+            if (futureId != 0) row.findViewById<View>(futureId)?.visibility = View.GONE
+            row.findViewById<View>(android.R.id.checkbox)?.visibility = View.GONE
+
+            val timeLp = timeTv.layoutParams as? RelativeLayout.LayoutParams
+            val amPmLp = amPmTv?.layoutParams as? RelativeLayout.LayoutParams
+            timeLp?.removeRule(RelativeLayout.END_OF)
+            amPmLp?.removeRule(RelativeLayout.END_OF)
+            if (is24Hour || amPmTv == null) {
+                amPmTv?.visibility = View.GONE
+            } else {
+                amPmTv.text = amPmText
+                amPmTv.setTextColor(timeColor)
+                amPmTv.visibility = View.VISIBLE
+                timeLp?.addRule(RelativeLayout.END_OF, amPmTv.id)
+            }
+            if (timeLp != null) timeTv.layoutParams = timeLp
+            if (amPmTv != null && amPmLp != null) amPmTv.layoutParams = amPmLp
+
+            timeTv.text = timeText
+            timeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            timeTv.setTextColor(timeColor)
+
+            if (daysTv != null) {
+                daysTv.text = noteText
+                daysTv.maxWidth = Int.MAX_VALUE
+                daysTv.setTextColor(infoColor)
+                daysTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                daysTv.visibility = View.VISIBLE
+            }
+
+            bindSwitchToggle(switchView, enabled, onToggle)
+            row
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun buildFallbackAlarmRow(
+        context: Context,
+        timeText: String,
+        amPmText: String,
+        noteText: String,
+        enabled: Boolean,
+        is24Hour: Boolean,
+        timeColor: Int,
+        infoColor: Int,
+        onToggle: (Boolean) -> Unit,
+        onRowClick: () -> Unit
+    ): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener { onRowClick() }
+        }
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(context, 12)
+            }
+        }
+        val timeLine = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        if (!is24Hour && amPmText.isNotEmpty()) {
+            timeLine.addView(TextView(context).apply {
+                text = amPmText
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(timeColor)
+                setPadding(0, 0, dp(context, 4), dp(context, 3))
+            })
+        }
+        timeLine.addView(TextView(context).apply {
+            text = timeText
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            setTextColor(timeColor)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        val noteTv = TextView(context).apply {
+            text = noteText
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(infoColor)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(context, 2)
+            }
+        }
+        textCol.addView(timeLine)
+        textCol.addView(noteTv)
+
+        val toggle = Switch(context)
+        bindSwitchToggle(toggle, enabled, onToggle)
+
+        row.addView(textCol)
+        row.addView(toggle)
+        return row
+    }
+
+    private fun bindSwitchToggle(
+        switchView: CompoundButton,
+        enabled: Boolean,
+        onToggle: (Boolean) -> Unit
+    ) {
+        switchView.setOnCheckedChangeListener(null)
+        val performMethod = try {
+            switchView.javaClass.getMethod(
+                "setOnPerformCheckedChangeListener",
+                CompoundButton.OnCheckedChangeListener::class.java
+            )
+        } catch (_: Throwable) {
+            null
+        }
+        try {
+            performMethod?.invoke(switchView, null)
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        switchView.isChecked = enabled
+        val listener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
+            onToggle(isChecked)
+        }
+        if (performMethod != null) {
+            try {
+                performMethod.invoke(switchView, listener)
+                return
+            } catch (_: Throwable) {
+                // Fall back to standard listener
+            }
+        }
+        switchView.setOnCheckedChangeListener(listener)
+    }
+
+    private fun handleAlarmToggle(
+        fragment: Any,
+        state: FragmentState,
+        item: ManagedAlarmSummaryItem,
+        checked: Boolean,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        val rawAlarm = state.rawAlarmsById[item.id] ?: return
+        try {
+            val updateMethod = try {
+                fragment.javaClass.getMethod(
+                    "updateAlarm",
+                    Boolean::class.javaPrimitiveType,
+                    rawAlarm.javaClass
+                )
+            } catch (_: NoSuchMethodException) {
+                fragment.javaClass.declaredMethods.firstOrNull { m ->
+                    m.name == "updateAlarm" &&
+                        m.parameterCount == 2 &&
+                        m.parameterTypes[0] == Boolean::class.javaPrimitiveType
+                }?.also { it.isAccessible = true }
+            } ?: return
+            updateMethod.invoke(fragment, checked, rawAlarm)
+
+            try {
+                fragment.javaClass.getMethod("setNextAlertTime").invoke(fragment)
+            } catch (_: Throwable) {
+                // Non-fatal
+            }
+
+            state.managedItems = state.managedItems.map { existing ->
+                if (existing.id == item.id) existing.copy(enabled = checked) else existing
+            }
+            val bannerState = formatManagedBannerState(state.managedItems)
+            val context = extractFragmentContext(fragment)
+            if (context != null) {
+                val (badgeBg, badgeFg) = resolveBadgeColors(bannerState.badgeKind, isNightMode(context))
+                state.badgeView?.apply {
+                    text = bannerState.badgeText
+                    setTextColor(badgeFg)
+                    background = createRoundedDrawable(badgeBg, dp(context, 10).toFloat())
+                }
+            }
+        } catch (t: Throwable) {
+            logError("DeskClock inline alarm toggle failed: ${t.message}", t)
+        }
+    }
+
+    private fun formatDisplayTime(hour: Int, minutes: Int, is24Hour: Boolean): Pair<String, String> {
+        if (is24Hour) return formatTime24(hour, minutes) to ""
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minutes)
+        }
+        val formatted = DateFormat.format("hh:mm", cal).toString()
+        val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "上午" else "下午"
+        return formatted to amPm
+    }
+
+    private fun queryIs24HourMode(context: Context, classLoader: ClassLoader): Boolean {
+        return try {
+            val helper = classLoader.loadClass(ALARM_HELPER_CLASS)
+            val result = helper.getMethod("get24HourMode").invoke(null) as? Boolean
+            result ?: DateFormat.is24HourFormat(context)
+        } catch (_: Throwable) {
+            DateFormat.is24HourFormat(context)
+        }
+    }
+
+    private fun syncCardHorizontalMargins(fragment: Any, card: View, context: Context) {
+        val lp = card.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val listView = readFieldValue(fragment, "mAlarmLv") as? View
         val defaultMargin = dp(context, 12)
         val start = listView?.paddingStart?.takeIf { it > 0 } ?: defaultMargin
@@ -647,139 +1080,47 @@ internal object DeskClockManagedAlarmHook {
         if (lp.marginStart != start || lp.marginEnd != end) {
             lp.marginStart = start
             lp.marginEnd = end
-            banner.layoutParams = lp
+            card.layoutParams = lp
         }
-    }
-
-    private fun toggleFragmentExpanded(fragment: Any) {
-        val state = getFragmentState(fragment)
-        state.expanded = !state.expanded
-        val adapter = readFieldValue(fragment, "mAlarmAdapter")
-        if (adapter != null && state.rawBeans.isNotEmpty()) {
-            val adapterState = synchronized(adapterStates) {
-                adapterStates.getOrPut(adapter) { AdapterState(WeakReference(fragment)) }
-            }
-            adapterState.isInternalRefresh = true
-            try {
-                val initData = adapter.javaClass.getMethod("initData", List::class.java)
-                initData.invoke(adapter, state.rawBeans)
-            } finally {
-                adapterState.isInternalRefresh = false
-            }
-            val notify = adapter.javaClass.getMethod("notifyDataSetChanged")
-            notify.invoke(adapter)
-        }
-        val (badgeText, summaryText) = formatManagedBannerSummary(state.managedItems, state.expanded)
-        state.badgeView?.text = badgeText
-        state.summaryView?.text = summaryText
-        state.toggleView?.text = if (state.expanded) "收起 ▴" else "展开 ▾"
-        runCatching {
-            val updateBlank = fragment.javaClass.getDeclaredMethod("updateBlankPage")
-            updateBlank.isAccessible = true
-            updateBlank.invoke(fragment)
-        }
-        if (state.managedItems.isNotEmpty()) {
-            forceHideBlankPage(fragment)
-        }
-        requestAdsorberEvaluate(fragment)
     }
 
     private fun requestAdsorberEvaluate(fragment: Any) {
         val adsorber = readFieldValue(fragment, "mAdsorber") ?: return
-        runCatching {
+        try {
             adsorber.javaClass.getMethod("requestEvaluate").invoke(adsorber)
+        } catch (_: Throwable) {
+            // Non-fatal
         }
     }
 
-    private fun bindManagedBadge(
-        adapter: Any,
-        holder: Any,
-        position: Int,
-        enabled: Boolean,
-        onOpenAlarmControl: (Context) -> Unit
-    ) {
-        val itemView = readFieldValue(holder, "itemView") as? RelativeLayout ?: return
-        val existingBadge = itemView.findViewWithTag<TextView>(TAG_BADGE)
-        if (!enabled) {
-            existingBadge?.visibility = View.GONE
-            return
+    private fun resolveBadgeColors(kind: ManagedBannerBadgeKind, night: Boolean): Pair<Int, Int> {
+        return when (kind) {
+            ManagedBannerBadgeKind.ALL_ENABLED -> if (night) {
+                Color.parseColor("#FF1D3D27") to Color.parseColor("#FF4ADE80")
+            } else {
+                Color.parseColor("#FFE6F4EA") to Color.parseColor("#FF1E7E34")
+            }
+            ManagedBannerBadgeKind.PARTIAL -> if (night) {
+                Color.parseColor("#FF362814") to Color.parseColor("#FFF5B94C")
+            } else {
+                Color.parseColor("#FFFFF4E2") to Color.parseColor("#FFB45309")
+            }
+            ManagedBannerBadgeKind.ALL_DISABLED -> if (night) {
+                Color.argb(26, 255, 255, 255) to Color.argb(153, 255, 255, 255)
+            } else {
+                Color.argb(15, 0, 0, 0) to Color.parseColor("#FF6B7280")
+            }
         }
-        val bean = runCatching {
-            adapter.javaClass.getMethod("getBean", Int::class.javaPrimitiveType).invoke(adapter, position)
-        }.getOrNull()
-        val alarm = bean?.let { readFieldValue(it, "alarm") }
-        val alarmId = alarm?.let { readIntField(it, "id", -1) } ?: -1
-        val isManaged = alarmId >= 0 && managedExternalIdByAlarmId.containsKey(alarmId)
-        if (!isManaged) {
-            existingBadge?.visibility = View.GONE
-            return
-        }
-
-        val context = itemView.context
-        val badge = existingBadge ?: createItemBadge(context, itemView, onOpenAlarmControl)
-        badge.visibility = View.VISIBLE
     }
 
-    private fun createItemBadge(
-        context: Context,
-        container: RelativeLayout,
-        onOpenAlarmControl: (Context) -> Unit
-    ): TextView {
-        val night = isNightMode(context)
-        val accentColor = resolveColor(
-            context,
-            if (night) "miuix_default_color_primary_dark" else "miuix_default_color_primary_light",
-            if (night) Color.parseColor("#FF3482FF") else Color.parseColor("#FF0D84FF")
-        )
-        val bgColor = Color.argb(
-            if (night) 48 else 28,
-            Color.red(accentColor),
-            Color.green(accentColor),
-            Color.blue(accentColor)
-        )
-        val timeDisplayId = context.resources.getIdentifier("time_display", "id", context.packageName)
-        val switchId = context.resources.getIdentifier("clock_onoff", "id", context.packageName)
-
-        val badge = TextView(context).apply {
-            tag = TAG_BADGE
-            text = "HyperEnhanced 托管"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(accentColor)
-            setTypeface(typeface, Typeface.BOLD)
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(context, 7), dp(context, 2), dp(context, 7), dp(context, 2))
-            background = createRoundedDrawable(bgColor, dp(context, 10).toFloat())
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                onOpenAlarmControl(it.context)
-            }
-        }
-        val params = RelativeLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            if (timeDisplayId != 0) {
-                addRule(RelativeLayout.END_OF, timeDisplayId)
-                addRule(RelativeLayout.ALIGN_BASELINE, timeDisplayId)
-            }
-            if (switchId != 0) {
-                addRule(RelativeLayout.START_OF, switchId)
-            }
-            marginStart = dp(context, 8)
-            marginEnd = dp(context, 8)
-        }
-        container.addView(badge, params)
-        return badge
-    }
-
-    private fun createCardBackground(context: Context, night: Boolean): android.graphics.drawable.Drawable {
+    private fun createCardBackground(context: Context, night: Boolean): Drawable {
         val bgId = context.resources.getIdentifier("alarm_item_background", "drawable", context.packageName)
         if (bgId != 0) {
-            runCatching {
+            try {
                 val drawable = context.getDrawable(bgId)
                 if (drawable != null) return drawable.mutate()
+            } catch (_: Throwable) {
+                // Fall back to generated rounded background
             }
         }
         return createRoundedDrawable(
@@ -799,7 +1140,11 @@ internal object DeskClockManagedAlarmHook {
     private fun resolveColor(context: Context, name: String, fallback: Int): Int {
         val id = context.resources.getIdentifier(name, "color", context.packageName)
         if (id == 0) return fallback
-        return runCatching { context.getColor(id) }.getOrDefault(fallback)
+        return try {
+            context.getColor(id)
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 
     private fun isNightMode(context: Context): Boolean {
@@ -833,20 +1178,29 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun readFieldValue(target: Any, name: String): Any? {
-        return findField(target.javaClass, name)?.let { field ->
-            runCatching { field.get(target) }.getOrNull()
+        val field = findField(target.javaClass, name) ?: return null
+        return try {
+            field.get(target)
+        } catch (_: Throwable) {
+            null
         }
     }
 
     private fun readIntField(target: Any, name: String, fallback: Int): Int {
-        return findField(target.javaClass, name)?.let { field ->
-            runCatching { field.getInt(target) }.getOrDefault(fallback)
-        } ?: fallback
+        val field = findField(target.javaClass, name) ?: return fallback
+        return try {
+            field.getInt(target)
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 
     private fun readBooleanField(target: Any, name: String, fallback: Boolean): Boolean {
-        return findField(target.javaClass, name)?.let { field ->
-            runCatching { field.getBoolean(target) }.getOrDefault(fallback)
-        } ?: fallback
+        val field = findField(target.javaClass, name) ?: return fallback
+        return try {
+            field.getBoolean(target)
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 }
