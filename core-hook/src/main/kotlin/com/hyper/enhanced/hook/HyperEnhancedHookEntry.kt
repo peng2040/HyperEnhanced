@@ -126,44 +126,80 @@ class HyperEnhancedHookEntry : XposedModule() {
 
     private fun installDeskClockHooks(classLoader: ClassLoader) {
         val config = loadHostConfig(PKG_DESKCLOCK)
-        if (!isEffectiveEnabled(config, "deskClockMasterEnabled", "deskClockInjectAlarmControl")) {
+        val injectControlEnabled = isEffectiveEnabled(
+            config,
+            "deskClockMasterEnabled",
+            "deskClockInjectAlarmControl"
+        )
+        val showManagedHintEnabled = isEffectiveEnabled(
+            config,
+            "deskClockMasterEnabled",
+            "deskClockShowManagedAlarmHint"
+        )
+        if (!injectControlEnabled && !showManagedHintEnabled) {
             logInfo("DeskClock hooks disabled by config, skipping registration")
             writeHookStatus(PKG_DESKCLOCK, ok = true)
             return
         }
         logInfo("Installing HyperEnhanced hooks in $PKG_DESKCLOCK")
-        val targetActivities = listOf(
-            DESKCLOCK_SETTINGS_ACTIVITY,
-            DESKCLOCK_ALARM_SETTINGS_ACTIVITY
-        )
         var hookedCount = 0
         var lastErr: String? = null
-        for (actName in targetActivities) {
-            runCatching {
-                val actClass = classLoader.loadClass(actName)
-                val onCreateMethod = actClass.getDeclaredMethod("onCreate", android.os.Bundle::class.java)
-                hook(onCreateMethod).intercept { chain ->
-                    val result = chain.proceed()
-                    val activity = chain.thisObject as? Activity
-                    if (activity != null) {
-                        val actRef = WeakReference(activity)
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val act = actRef.get() ?: return@postDelayed
-                            if (act.isFinishing || act.isDestroyed) return@postDelayed
-                            runCatching {
-                                injectIntoDeskClockSettingsActivity(classLoader, act)
-                            }.onFailure { t ->
-                                logError("DeskClock settings injection failed ($actName): ${t.message}", t)
-                            }
-                        }, 350L)
+        if (injectControlEnabled) {
+            val targetActivities = listOf(
+                DESKCLOCK_SETTINGS_ACTIVITY,
+                DESKCLOCK_ALARM_SETTINGS_ACTIVITY
+            )
+            for (actName in targetActivities) {
+                runCatching {
+                    val actClass = classLoader.loadClass(actName)
+                    val onCreateMethod = actClass.getDeclaredMethod("onCreate", android.os.Bundle::class.java)
+                    hook(onCreateMethod).intercept { chain ->
+                        val result = chain.proceed()
+                        val activity = chain.thisObject as? Activity
+                        if (activity != null) {
+                            val actRef = WeakReference(activity)
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                val act = actRef.get() ?: return@postDelayed
+                                if (act.isFinishing || act.isDestroyed) return@postDelayed
+                                runCatching {
+                                    injectIntoDeskClockSettingsActivity(classLoader, act)
+                                }.onFailure { t ->
+                                    logError("DeskClock settings injection failed ($actName): ${t.message}", t)
+                                }
+                            }, 350L)
+                        }
+                        result
                     }
-                    result
+                    hookedCount++
+                    logInfo("Hooked $actName.onCreate")
+                }.onFailure { t ->
+                    lastErr = t.message ?: t.javaClass.simpleName
+                    logError("Failed to hook $actName.onCreate: ${t.message}", t)
                 }
+            }
+        }
+        if (showManagedHintEnabled) {
+            val installedManaged = DeskClockManagedAlarmHook.install(
+                module = this,
+                classLoader = classLoader,
+                isFeatureEnabled = {
+                    val latest = loadHostConfig(PKG_DESKCLOCK)
+                    isEffectiveEnabled(
+                        latest,
+                        "deskClockMasterEnabled",
+                        "deskClockShowManagedAlarmHint"
+                    )
+                },
+                onOpenAlarmControl = { ctx ->
+                    launchBridgeActivity(ctx, BRIDGE_MODE_CLASS_ALARM_CONTROL)
+                },
+                logInfo = ::logInfo,
+                logError = { msg, t -> logError(msg, t) }
+            )
+            if (installedManaged) {
                 hookedCount++
-                logInfo("Hooked $actName.onCreate")
-            }.onFailure { t ->
-                lastErr = t.message ?: t.javaClass.simpleName
-                logError("Failed to hook $actName.onCreate: ${t.message}", t)
+            } else if (lastErr == null) {
+                lastErr = "DeskClock managed alarm hook failed"
             }
         }
         writeHookStatus(

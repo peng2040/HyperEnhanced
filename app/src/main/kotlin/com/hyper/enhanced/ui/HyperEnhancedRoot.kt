@@ -673,7 +673,12 @@ fun HyperEnhancedRoot(
                     prefs.xiaoAiCustomMusicSources
                 ).count { it }
             } else 0
-            val clock = if (prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl && env?.deskClockInstalled != false) 1 else 0
+            val clock = if (prefs.deskClockMasterEnabled && env?.deskClockInstalled != false) {
+                listOf(
+                    prefs.deskClockInjectAlarmControl,
+                    prefs.deskClockShowManagedAlarmHint
+                ).count { it }
+            } else 0
             val sec = if (prefs.securityCenterMasterEnabled && (env == null || env.securityCenterVersion.isNotBlank())) {
                 listOf(
                     prefs.passkeySecurityCenter,
@@ -1162,7 +1167,12 @@ private fun HomeAppsTab(
             prefs.xiaoAiCustomMusicSources
         ).count { it }
     } else 0
-    val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
+    val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled) {
+        listOf(
+            prefs.deskClockInjectAlarmControl,
+            prefs.deskClockShowManagedAlarmHint
+        ).count { it }
+    } else 0
     val secTargets = remember(prefs) {
         if (!prefs.globalEnabled || !prefs.securityCenterMasterEnabled) emptyList()
         else buildList {
@@ -1331,8 +1341,8 @@ private fun HomeAppsTab(
                     verifiedVersion = "18.28.0",
                     installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
                     installed = env?.deskClockInstalled ?: true,
-                    keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆",
-                    badgeText = "$clockActive/1",
+                    keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆 托管闹钟 折叠 收纳 徽标",
+                    badgeText = "$clockActive/2",
                     badgeState = clockDiag.toRowBadgeState(),
                     failureSummary = clockDiag.shortSummary
                 )
@@ -1926,8 +1936,12 @@ private fun HostAppDetailScreen(
                 prefs.xiaoAiCustomMusicSources
             ).count { it }
         } else 0
-        HyperOsEnvironment.PKG_DESKCLOCK ->
-            if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) 1 else 0
+        HyperOsEnvironment.PKG_DESKCLOCK -> if (prefs.globalEnabled && prefs.deskClockMasterEnabled) {
+            listOf(
+                prefs.deskClockInjectAlarmControl,
+                prefs.deskClockShowManagedAlarmHint
+            ).count { it }
+        } else 0
         HyperOsEnvironment.PKG_SECURITY_CENTER -> if (prefs.globalEnabled && prefs.securityCenterMasterEnabled) {
             listOf(prefs.passkeySecurityCenter, prefs.securityCenterRestoreNetworkAssistant).count { it }
         } else 0
@@ -1985,7 +1999,9 @@ private fun HostAppDetailScreen(
             HyperOsEnvironment.PKG_XIAOAI ->
                 if (prefs.globalEnabled && prefs.xiaoAiMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOAI)) else emptyList()
             HyperOsEnvironment.PKG_DESKCLOCK ->
-                if (prefs.globalEnabled && prefs.deskClockMasterEnabled && prefs.deskClockInjectAlarmControl) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)) else emptyList()
+                if (prefs.globalEnabled && prefs.deskClockMasterEnabled &&
+                    (prefs.deskClockInjectAlarmControl || prefs.deskClockShowManagedAlarmHint)
+                ) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)) else emptyList()
             HyperOsEnvironment.PKG_SECURITY_CENTER ->
                 if (!prefs.globalEnabled || !prefs.securityCenterMasterEnabled) emptyList()
                 else buildList {
@@ -3076,6 +3092,15 @@ private fun HostAppDetailScreen(
                                 enabled = clockEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(deskClockInjectAlarmControl = it))
+                                }
+                            )
+                            HyperSwitchPreference(
+                                title = "闹钟页托管提示与折叠收纳",
+                                summary = "在时钟闹钟列表顶部折叠收纳 HyperEnhanced 托管闹钟（默认收起，可一键展开或直达管理），展开条目自动标注「HyperEnhanced 托管」徽标",
+                                checked = prefs.deskClockShowManagedAlarmHint,
+                                enabled = clockEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(deskClockShowManagedAlarmHint = it))
                                 }
                             )
                         }

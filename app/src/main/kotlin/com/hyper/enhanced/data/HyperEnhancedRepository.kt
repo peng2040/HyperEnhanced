@@ -103,6 +103,7 @@ data class ModulePreferences(
     val xiaoAiMusicIncludePackages: Set<String> = emptySet(),
     val xiaoAiMusicExcludePackages: Set<String> = emptySet(),
     val deskClockInjectAlarmControl: Boolean = true,
+    val deskClockShowManagedAlarmHint: Boolean = true,
     val passkeySystemServer: Boolean = true,
     val passkeySettings: Boolean = true,
     val passkeySecurityCenter: Boolean = true,
@@ -239,6 +240,7 @@ class HyperEnhancedRepository(private val context: Context) {
             xiaoAiMusicIncludePackages = prefs.getStringSet("xiaoai_music_include_pkgs", null)?.toSet() ?: emptySet(),
             xiaoAiMusicExcludePackages = prefs.getStringSet("xiaoai_music_exclude_pkgs", null)?.toSet() ?: emptySet(),
             deskClockInjectAlarmControl = prefs.getBoolean("deskclock_inject_alarm_control", true),
+            deskClockShowManagedAlarmHint = prefs.getBoolean("deskclock_show_managed_alarm_hint", true),
             passkeySystemServer = passkeySystemServer,
             passkeySettings = passkeySettings,
             passkeySecurityCenter = prefs.getBoolean("passkey_security_center", true),
@@ -326,6 +328,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putStringSet("xiaoai_music_include_pkgs", HashSet(updated.xiaoAiMusicIncludePackages))
             .putStringSet("xiaoai_music_exclude_pkgs", HashSet(updated.xiaoAiMusicExcludePackages))
             .putBoolean("deskclock_inject_alarm_control", updated.deskClockInjectAlarmControl)
+            .putBoolean("deskclock_show_managed_alarm_hint", updated.deskClockShowManagedAlarmHint)
             .putBoolean("passkey_system_server", updated.passkeySystemServer)
             .putBoolean("passkey_settings", updated.passkeySettings)
             .putBoolean("passkey_security_center", updated.passkeySecurityCenter)
@@ -406,6 +409,7 @@ class HyperEnhancedRepository(private val context: Context) {
             old.xiaoAiMusicIncludePackages != new.xiaoAiMusicIncludePackages ||
             old.xiaoAiMusicExcludePackages != new.xiaoAiMusicExcludePackages ||
             old.deskClockInjectAlarmControl != new.deskClockInjectAlarmControl ||
+            old.deskClockShowManagedAlarmHint != new.deskClockShowManagedAlarmHint ||
             old.passkeySystemServer != new.passkeySystemServer ||
             old.passkeySettings != new.passkeySettings ||
             old.passkeySecurityCenter != new.passkeySecurityCenter ||
@@ -495,6 +499,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("xiaoAiMusicIncludePackages", JSONArray(updated.xiaoAiMusicIncludePackages.sorted()))
             .put("xiaoAiMusicExcludePackages", JSONArray(updated.xiaoAiMusicExcludePackages.sorted()))
             .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
+            .put("deskClockShowManagedAlarmHint", clockOk && updated.deskClockShowManagedAlarmHint)
             .put(PasskeyConstants.KEY_SYSTEM_SERVER, effPasskeySystem)
             .put(PasskeyConstants.KEY_SETTINGS, effPasskeySettings)
             .put(PasskeyConstants.KEY_SECURITY_CENTER, effPasskeySecurity)
