@@ -1,8 +1,10 @@
 package com.hyper.enhanced.reminder
 
 import android.content.Context
-import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.AllowedRootBroadcast
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
@@ -94,7 +96,7 @@ object DeskClockAlarmSyncer {
         val countdown = ClassCountdownPlanner.evaluate(source.items, config, now)
         applyCountdownState(context, countdown)
 
-        if (!RootShell.isRootGranted()) {
+        if (!RootRouter.isRootGranted(RootCaller.FEATURE_REMINDER)) {
             val plan = ClassAlarmPlanner.buildPlan(source.items, config, now)
             if (config.countdownEnabled) {
                 ClassReminderScheduler.scheduleNextSmartSync(context, plan.nextRolloverEpochMillis)
@@ -134,7 +136,10 @@ object DeskClockAlarmSyncer {
             existing[extId] = sorted.first()
             // Deduplicate any stale ghost rows sharing the same managed external_id
             for (dup in sorted.drop(1)) {
-                RootShell.exec("content delete --uri $ALARM_URI/${dup.id}")
+                RootRouter.dispatch(
+                    RootAction.DeleteManagedDeskClockAlarm(rowId = dup.id),
+                    RootCaller.FEATURE_REMINDER
+                )
             }
         }
 
@@ -168,7 +173,10 @@ object DeskClockAlarmSyncer {
         val (noonOk, noonErr) = upsertAlarmSlot(EXTERNAL_ID_NOON, plan.noon, existing[EXTERNAL_ID_NOON])
 
         // Notify Xiaomi DeskClock AlarmInitReceiver to recalculate system next alert
-        RootShell.sendBroadcastAsRoot(ACTION_MIUI_ALARM_CHANGED, HyperOsEnvironment.PKG_DESKCLOCK)
+        RootRouter.dispatch(
+            RootAction.SendWhitelistedBroadcast(AllowedRootBroadcast.DESKCLOCK_ALARM_CHANGED),
+            RootCaller.FEATURE_REMINDER
+        )
 
         // Re-read latest user preferences under lock so concurrent UI/dismiss edits aren't clobbered
         val latest = store.loadSmartAlarmConfig()
@@ -286,34 +294,29 @@ object DeskClockAlarmSyncer {
         slotPlan: PlannedSlotAlarm,
         existingRow: DeskClockAlarmRow?
     ): Pair<Boolean, String?> {
-        val enabledInt = if (slotPlan.shouldEnable) 1 else 0
         val hour = slotPlan.triggerTime?.hour ?: existingRow?.hour ?: if (slotPlan.slot == AlarmSlot.MORNING) 7 else 14
         val minutes = slotPlan.triggerTime?.minute ?: existingRow?.minutes ?: if (slotPlan.slot == AlarmSlot.MORNING) 20 else 5
         val alarmTime = if (slotPlan.shouldEnable) slotPlan.triggerEpochMillis else 0L
-        val escapedMessage = escapeContentBindValue(slotPlan.label.take(48))
-        val escapedAlert = escapeContentBindValue(DEFAULT_ALERT_URI)
 
         if (existingRow == null) {
             if (!slotPlan.shouldEnable) {
                 // Keep DeskClock alarm list clean when this slot doesn't need to be enabled yet
                 return true to null
             }
-            val cmd = buildString {
-                append("content insert --uri $ALARM_URI ")
-                append("--bind hour:i:$hour ")
-                append("--bind minutes:i:$minutes ")
-                append("--bind daysofweek:i:0 ")
-                append("--bind alarmtime:l:$alarmTime ")
-                append("--bind enabled:i:1 ")
-                append("--bind vibrate:i:1 ")
-                append("--bind 'message:s:$escapedMessage' ")
-                append("--bind 'alert:s:$escapedAlert' ")
-                append("--bind type:i:0 ")
-                append("--bind deleteAfterUse:i:0 ")
-                append("--bind skiptime:i:0 ")
-                append("--bind external_id:i:$externalId")
-            }
-            val res = RootShell.exec(cmd)
+            val res = RootRouter.dispatch(
+                RootAction.UpsertManagedDeskClockAlarm(
+                    existingRowId = null,
+                    externalId = externalId,
+                    hour = hour,
+                    minutes = minutes,
+                    alarmTime = alarmTime,
+                    enabled = true,
+                    message = slotPlan.label.take(48),
+                    alertUri = DEFAULT_ALERT_URI,
+                    resetSkipTime = true
+                ),
+                RootCaller.FEATURE_REMINDER
+            )
             return if (res.isSuccess) {
                 true to null
             } else {
@@ -321,22 +324,20 @@ object DeskClockAlarmSyncer {
             }
         } else {
             val timeChanged = existingRow.hour != hour || existingRow.minutes != minutes
-            val cmd = buildString {
-                append("content update --uri $ALARM_URI/${existingRow.id} ")
-                append("--bind hour:i:$hour ")
-                append("--bind minutes:i:$minutes ")
-                append("--bind daysofweek:i:0 ")
-                append("--bind alarmtime:l:$alarmTime ")
-                append("--bind enabled:i:$enabledInt ")
-                append("--bind 'message:s:$escapedMessage' ")
-                append("--bind type:i:0 ")
-                append("--bind deleteAfterUse:i:0 ")
-                if (timeChanged) {
-                    append("--bind skiptime:i:0 ")
-                }
-                append("--bind external_id:i:$externalId")
-            }
-            val res = RootShell.exec(cmd)
+            val res = RootRouter.dispatch(
+                RootAction.UpsertManagedDeskClockAlarm(
+                    existingRowId = existingRow.id,
+                    externalId = externalId,
+                    hour = hour,
+                    minutes = minutes,
+                    alarmTime = alarmTime,
+                    enabled = slotPlan.shouldEnable,
+                    message = slotPlan.label.take(48),
+                    alertUri = DEFAULT_ALERT_URI,
+                    resetSkipTime = timeChanged
+                ),
+                RootCaller.FEATURE_REMINDER
+            )
             return if (res.isSuccess) {
                 true to null
             } else {
@@ -346,8 +347,10 @@ object DeskClockAlarmSyncer {
     }
 
     internal suspend fun queryManagedAlarmsResult(): Result<Map<Int, List<DeskClockAlarmRow>>> {
-        val cmd = "content query --uri $ALARM_URI --where \"external_id IN ($EXTERNAL_ID_MORNING,$EXTERNAL_ID_NOON)\""
-        val res = RootShell.exec(cmd)
+        val res = RootRouter.dispatch(
+            RootAction.QueryManagedDeskClockAlarms,
+            RootCaller.FEATURE_REMINDER
+        )
         if (!res.isSuccess) {
             return Result.failure(IllegalStateException(res.outputText.ifBlank { "code=${res.code}" }))
         }

@@ -10,7 +10,9 @@ import android.provider.CalendarContract
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.IcsEvent
 import com.hyper.enhanced.ics.ImportDedupMode
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,7 +41,10 @@ object CalendarImporter {
 
     suspend fun listAllReadableCalendars(context: Context): List<CalendarAccountInfo> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) {
-            RootShell.grantModulePermissions(context.packageName)
+            RootRouter.dispatch(
+                RootAction.GrantSelfPermissions(context.packageName),
+                RootCaller.FEATURE_CALENDAR
+            )
         }
         if (!hasCalendarPermission(context)) return@withContext emptyList()
 
@@ -88,7 +93,10 @@ object CalendarImporter {
 
     suspend fun listManagedCollections(context: Context): List<CalendarCollectionInfo> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) {
-            RootShell.grantModulePermissions(context.packageName)
+            RootRouter.dispatch(
+                RootAction.GrantSelfPermissions(context.packageName),
+                RootCaller.FEATURE_CALENDAR
+            )
         }
         if (!hasCalendarPermission(context)) return@withContext emptyList()
 
@@ -131,7 +139,10 @@ object CalendarImporter {
 
     suspend fun deleteCollection(context: Context, calendarId: Long): Boolean = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) {
-            RootShell.grantModulePermissions(context.packageName)
+            RootRouter.dispatch(
+                RootAction.GrantSelfPermissions(context.packageName),
+                RootCaller.FEATURE_CALENDAR
+            )
         }
         if (!hasCalendarPermission(context)) return@withContext false
 
@@ -162,7 +173,10 @@ object CalendarImporter {
         if (preferredCalendarId != null) {
             return withContext(Dispatchers.IO) {
                 if (!hasCalendarPermission(context)) {
-                    RootShell.grantModulePermissions(context.packageName)
+                    RootRouter.dispatch(
+                        RootAction.GrantSelfPermissions(context.packageName),
+                        RootCaller.FEATURE_CALENDAR
+                    )
                 }
                 if (!hasCalendarPermission(context)) {
                     return@withContext CalendarImportResult(
@@ -207,7 +221,10 @@ object CalendarImporter {
         replaceExisting: Boolean = true
     ): CalendarImportResult = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) {
-            RootShell.grantModulePermissions(context.packageName)
+            RootRouter.dispatch(
+                RootAction.GrantSelfPermissions(context.packageName),
+                RootCaller.FEATURE_CALENDAR
+            )
         }
         if (!hasCalendarPermission(context)) {
             return@withContext CalendarImportResult(
