@@ -3127,6 +3127,12 @@ private fun HyperBottomNavigationBar(
         items.map { it.symbol.toImageVector() }
     }
 
+    // MIUIX FloatingNavigationBar applies the external modifier to its inner Row, so a
+    // BoxScope.align() passed through would be lost. Anchor both variants here instead.
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.BottomCenter
+    ) {
     if (enableBlur && enableLiquidGlass) {
         val glassItems = remember(items, navVectors, homeBadgeCount) {
             items.mapIndexed { idx, item ->
@@ -3158,7 +3164,7 @@ private fun HyperBottomNavigationBar(
             onSelect = onSelect,
             backdrop = backdrop,
             defaultWindowInsetsPadding = true,
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
         )
@@ -3173,7 +3179,7 @@ private fun HyperBottomNavigationBar(
             if (isDark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight
         }
         val barModifier = if (enableBlur) {
-            modifier
+            Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { floatingBarShape },
@@ -3186,7 +3192,7 @@ private fun HyperBottomNavigationBar(
                     stroke = floatingStroke
                 )
         } else {
-            modifier
+            Modifier
         }
         FloatingNavigationBar(
             modifier = barModifier,
@@ -3219,6 +3225,7 @@ private fun HyperBottomNavigationBar(
                 )
             }
         }
+    }
     }
 }
 
