@@ -11,9 +11,7 @@ package com.hyper.enhanced.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,10 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -37,14 +33,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -59,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.BuildConfig
 import com.hyper.enhanced.R
+import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -129,6 +127,11 @@ private val OPEN_SOURCE_REFERENCES = listOf(
         url = "https://github.com/compose-miuix-ui/miuix"
     ),
     AboutCreditItem(
+        title = "Hybrid Mount",
+        summary = "Hybrid-Mount | DynamicLogo 几何与动效 · Apache-2.0",
+        url = "https://github.com/Hybrid-Mount/meta-hybrid_mount"
+    ),
+    AboutCreditItem(
         title = "libxposed",
         summary = "libxposed | Apache-2.0",
         url = "https://github.com/libxposed/api"
@@ -180,6 +183,7 @@ private val EnhancedItalicFont = FontFamily(
 
 @Composable
 fun AboutScreen(
+    prefs: ModulePreferences,
     isActiveTabProvider: () -> Boolean,
     bottomNavPadding: Dp,
     onOpenOnboarding: () -> Unit = {}
@@ -190,6 +194,22 @@ fun AboutScreen(
     val density = LocalDensity.current
     val baseBg = MiuixTheme.colorScheme.background
     val isDark = baseBg.luminance() < 0.5f
+    val auroraState = rememberHyperAuroraState()
+    val rootOrigin = remember { mutableStateOf(Offset.Zero) }
+    val monetPrimary = MiuixTheme.colorScheme.primary
+    val monetSecondary = MiuixTheme.colorScheme.secondary
+    val monetTertiary = MiuixTheme.colorScheme.primaryVariant
+    val auroraMonetColors = remember(prefs.enableMonet, monetPrimary, monetSecondary, monetTertiary) {
+        if (prefs.enableMonet) {
+            HyperAuroraMonetColors(
+                primary = monetPrimary,
+                secondary = monetSecondary,
+                tertiary = monetTertiary
+            )
+        } else {
+            null
+        }
+    }
 
     val appVersion = remember(context) {
         runCatching {
@@ -215,6 +235,9 @@ fun AboutScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(baseBg)
+            .onGloballyPositioned { coords ->
+                rootOrigin.value = coords.positionInRoot()
+            }
     ) {
         // Golden proportion matching HyperCeiler app_logo_area_height (389dp)
         val heroAreaHeight = (maxHeight * 0.44f).coerceIn(360.dp, 420.dp)
@@ -233,6 +256,8 @@ fun AboutScreen(
             baseBackground = baseBg,
             animate = shouldAnimateAurora,
             heroHeightDp = heroAreaHeight,
+            monetColors = auroraMonetColors,
+            state = auroraState,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -270,20 +295,15 @@ fun AboutScreen(
                         }
                     }
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(88.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFFCBEED7)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                            contentDescription = "HyperEnhanced 图标",
-                            modifier = Modifier.size(132.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(18.dp))
+                    HyperDynamicLogo(
+                        auroraState = auroraState,
+                        rootOriginProvider = { rootOrigin.value },
+                        showTrack = prefs.dynamicLogoShowTrack,
+                        opacityPercent = prefs.dynamicLogoOpacityPercent,
+                        animate = shouldAnimateAurora,
+                        size = 132.dp
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = buildAnnotatedString {
                             withStyle(
@@ -510,6 +530,7 @@ fun AboutScreen(
                         "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
+                        "• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：移植自 Hybrid-Mount/meta-hybrid_mount（webui/src/components/DynamicLogo.vue），基于 Apache-2.0 协议。\n" +
                         "• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary

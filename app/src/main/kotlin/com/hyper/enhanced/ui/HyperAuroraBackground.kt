@@ -10,6 +10,8 @@
  *     to the About page with zero AndroidView bleed or recomposition per frame.
  *   - Removed unbound uTex/uTexBitmap sampler uniforms and guarded zero-alpha division.
  *   - Added smooth bottom fade into the host page background color.
+ *   - Exposed shared HyperAuroraState (2026-12-26) so HyperDynamicLogo samples the exact
+ *     same coordinates, palette, and animation clock as the aurora background.
  *
  * Licensed under GNU AGPL-3.0 (compatible with GPL-3.0 section 13).
  */
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -40,27 +44,39 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.floor
 
+@Stable
+data class HyperAuroraMonetColors(
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color
+)
+
+@Composable
+fun rememberHyperAuroraState(): HyperAuroraState = remember { HyperAuroraState() }
+
 @Composable
 fun HyperAuroraBackground(
     baseBackground: Color,
     animate: Boolean,
     heroHeightDp: Dp = 440.dp,
+    monetColors: HyperAuroraMonetColors? = null,
+    state: HyperAuroraState = rememberHyperAuroraState(),
     modifier: Modifier = Modifier
 ) {
     val isDark = baseBackground.luminance() < 0.5f
     val heroHeightPx = with(LocalDensity.current) { heroHeightDp.toPx() }
-    val state = remember { HyperBgEffectState() }
 
     // Push config after composition succeeds to avoid mutating MutableState during composition
     SideEffect {
         state.configure(
             isDark = isDark,
             baseBackground = baseBackground,
-            heroHeightPx = heroHeightPx
+            heroHeightPx = heroHeightPx,
+            monetColors = monetColors
         )
     }
 
-    // Tick shader uniforms strictly inside the graphicsLayer phase (~60fps cap, zero recomposition)
+    // Tick shader uniforms strictly inside the graphicsLayer/draw phase (~60fps cap, zero recomposition)
     LaunchedEffect(animate, state) {
         if (!animate) {
             state.publishCurrentFrame()
@@ -104,7 +120,7 @@ fun HyperAuroraBackground(
     )
 }
 
-private data class BgEffectPreset(
+internal data class BgEffectPreset(
     val uTranslateY: Float,
     val uPoints: FloatArray,
     val uAlphaMulti: Float,
@@ -189,21 +205,77 @@ private object HyperBgEffectPresets {
             0.12f, 0.16f, 0.7f, 0.6f
         )
     )
+
+    private fun mixRgb(a: Color, b: Color, t: Float): Color = Color(
+        red = a.red + (b.red - a.red) * t,
+        green = a.green + (b.green - a.green) * t,
+        blue = a.blue + (b.blue - a.blue) * t,
+        alpha = 1f
+    )
+
+    private fun pack4(c0: Color, a0: Float, c1: Color, a1: Float, c2: Color, a2: Float, c3: Color, a3: Float): FloatArray =
+        floatArrayOf(
+            c0.red, c0.green, c0.blue, a0,
+            c1.red, c1.green, c1.blue, a1,
+            c2.red, c2.green, c2.blue, a2,
+            c3.red, c3.green, c3.blue, a3
+        )
+
+    fun buildMonetPreset(isDark: Boolean, monet: HyperAuroraMonetColors): BgEffectPreset {
+        val base = if (isDark) PHONE_DARK else PHONE_LIGHT
+        val p = monet.primary
+        val s = monet.secondary
+        val t = monet.tertiary
+        return if (isDark) {
+            val d1 = mixRgb(p, Color(0xFF0A0D18), 0.32f)
+            val d2 = mixRgb(s, Color(0xFF0D0E1B), 0.36f)
+            val d3 = mixRgb(t, Color(0xFF100C18), 0.30f)
+            val d4 = mixRgb(p, t, 0.48f).let { mixRgb(it, Color(0xFF090C14), 0.36f) }
+            base.copy(
+                gradientColors1 = pack4(d1, 0.46f, d2, 0.52f, d3, 0.50f, d4, 0.44f),
+                gradientColors2 = pack4(d4, 0.50f, d3, 0.52f, d1, 0.48f, d2, 0.50f),
+                gradientColors3 = pack4(d3, 0.46f, d1, 0.50f, d2, 0.52f, d4, 0.54f)
+            )
+        } else {
+            val l1 = mixRgb(p, Color.White, 0.62f)
+            val l2 = mixRgb(s, Color.White, 0.66f)
+            val l3 = mixRgb(t, Color.White, 0.60f)
+            val l4 = mixRgb(p, t, 0.50f).let { mixRgb(it, Color.White, 0.68f) }
+            base.copy(
+                gradientColors1 = pack4(l1, 1.0f, l2, 1.0f, l3, 1.0f, l4, 1.0f),
+                gradientColors2 = pack4(l4, 1.0f, l1, 1.0f, l2, 1.0f, l3, 1.0f),
+                gradientColors3 = pack4(l3, 1.0f, l4, 1.0f, l1, 1.0f, l2, 1.0f)
+            )
+        }
+    }
 }
 
-private class HyperBgEffectState {
+@Stable
+class HyperAuroraState {
     private val shader: RuntimeShader? = runCatching { RuntimeShader(BG_FRAG_AGSL) }.getOrNull()
-    private val uColors = FloatArray(16)
-    private val uBound = floatArrayOf(0.0f, 0.32f, 1.0f, 0.68f)
 
-    val renderEffectState = mutableStateOf<ComposeRenderEffect?>(null)
+    internal val uColors = FloatArray(16)
+    internal val uBound = floatArrayOf(0.0f, 0.32f, 1.0f, 0.68f)
+    internal var preset: BgEffectPreset = HyperBgEffectPresets.PHONE_DARK
+        private set
+    internal var viewWidth: Int = 0
+        private set
+    internal var viewHeight: Int = 0
+        private set
+    internal var animTime: Float = 0f
+        private set
+    internal var isDarkMode: Boolean = true
+        private set
+    internal var baseColor: Color = Color.Black
+        private set
 
-    private var preset: BgEffectPreset = HyperBgEffectPresets.PHONE_DARK
+    internal val renderEffectState = mutableStateOf<ComposeRenderEffect?>(null)
+    internal val frameTick = mutableLongStateOf(0L)
+
     private var configuredDark: Boolean? = null
     private var configuredBaseColor: Color = Color.Unspecified
     private var configuredHeroPx: Float = -1f
-    private var viewWidth: Int = 0
-    private var viewHeight: Int = 0
+    private var configuredMonet: HyperAuroraMonetColors? = null
 
     private var startColor: FloatArray = preset.gradientColors2
     private var endColor: FloatArray = preset.gradientColors2
@@ -213,7 +285,6 @@ private class HyperBgEffectState {
     private var colorInterpElapsed: Float = 0f
     private var colorInterpActive: Boolean = false
 
-    private var animTime: Float = 0f
     private var gradientSpeed: Float = 1.0f
     private var speedBoostElapsed: Float = 0f
     private var speedBoostActive: Boolean = false
@@ -221,31 +292,48 @@ private class HyperBgEffectState {
     private var pingPongTime: Float = 0f
     private var timeDirection: Float = 1f
 
-    fun configure(isDark: Boolean, baseBackground: Color, heroHeightPx: Float) {
+    fun configure(
+        isDark: Boolean,
+        baseBackground: Color,
+        heroHeightPx: Float,
+        monetColors: HyperAuroraMonetColors?
+    ) {
         val themeChanged = configuredDark != isDark
         val baseChanged = configuredBaseColor != baseBackground
         val heroChanged = abs(configuredHeroPx - heroHeightPx) > 1f
-        if (!themeChanged && !baseChanged && !heroChanged) return
+        val monetChanged = configuredMonet != monetColors
+        if (!themeChanged && !baseChanged && !heroChanged && !monetChanged) return
 
         configuredBaseColor = baseBackground
         configuredHeroPx = heroHeightPx
+        configuredMonet = monetColors
+        isDarkMode = isDark
+        baseColor = baseBackground
 
-        if (themeChanged) {
+        if (themeChanged || monetChanged) {
             configuredDark = isDark
-            preset = if (isDark) HyperBgEffectPresets.PHONE_DARK else HyperBgEffectPresets.PHONE_LIGHT
+            preset = if (monetColors != null) {
+                HyperBgEffectPresets.buildMonetPreset(isDark, monetColors)
+            } else if (isDark) {
+                HyperBgEffectPresets.PHONE_DARK
+            } else {
+                HyperBgEffectPresets.PHONE_LIGHT
+            }
             startColor = preset.gradientColors2
             endColor = preset.gradientColors2
             System.arraycopy(startColor, 0, uColors, 0, 16)
-            cycleCount = 0f
-            prevPhase = 0f
-            colorInterpT = 0f
-            colorInterpElapsed = 0f
-            colorInterpActive = false
-            animTime = 0f
-            pingPongTime = 0f
-            timeDirection = 1f
-            gradientSpeed = preset.gradientSpeedRest
-            speedBoostActive = false
+            if (themeChanged) {
+                cycleCount = 0f
+                prevPhase = 0f
+                colorInterpT = 0f
+                colorInterpElapsed = 0f
+                colorInterpActive = false
+                animTime = 0f
+                pingPongTime = 0f
+                timeDirection = 1f
+                gradientSpeed = preset.gradientSpeedRest
+                speedBoostActive = false
+            }
             pushStaticUniforms()
         }
 
@@ -281,11 +369,13 @@ private class HyperBgEffectState {
     }
 
     fun publishCurrentFrame() {
-        val s = shader ?: return
-        if (viewWidth <= 0 || viewHeight <= 0) return
-        s.setFloatUniform("uAnimTime", animTime)
-        s.setFloatUniform("uColors", uColors)
-        renderEffectState.value = AndroidRenderEffect.createShaderEffect(s).asComposeRenderEffect()
+        val s = shader
+        if (s != null && viewWidth > 0 && viewHeight > 0) {
+            s.setFloatUniform("uAnimTime", animTime)
+            s.setFloatUniform("uColors", uColors)
+            renderEffectState.value = AndroidRenderEffect.createShaderEffect(s).asComposeRenderEffect()
+        }
+        frameTick.longValue = frameTick.longValue + 1L
     }
 
     private fun pushStaticUniforms() {

@@ -47,6 +47,8 @@ class ThemePreferencesTest {
         assertEquals(0, loaded.monetKeyColorIndex)
         assertEquals(0, loaded.monetPaletteStyle)
         assertEquals(0, loaded.monetColorSpec)
+        assertTrue(loaded.dynamicLogoShowTrack)
+        assertEquals(85, loaded.dynamicLogoOpacityPercent)
     }
 
     @Test
@@ -60,7 +62,9 @@ class ThemePreferencesTest {
             monetPaletteStyle = ThemePaletteStyle.Vibrant.ordinal,
             monetColorSpec = ThemeColorSpec.Spec2025.ordinal,
             enableBlur = true,
-            enableLiquidGlass = false
+            enableLiquidGlass = false,
+            dynamicLogoShowTrack = false,
+            dynamicLogoOpacityPercent = 62
         )
         repo.savePreferences(updated, base)
 
@@ -71,6 +75,8 @@ class ThemePreferencesTest {
         assertEquals(ThemePaletteStyle.Vibrant.ordinal, reloaded.monetPaletteStyle)
         assertEquals(ThemeColorSpec.Spec2025.ordinal, reloaded.monetColorSpec)
         assertFalse(reloaded.enableLiquidGlass)
+        assertFalse(reloaded.dynamicLogoShowTrack)
+        assertEquals(62, reloaded.dynamicLogoOpacityPercent)
         assertFalse(repo.hasHookConfigChanged(base, updated))
         assertFalse(repo.hasNonThemeConfigChanged(base, updated))
     }
@@ -99,12 +105,14 @@ class ThemePreferencesTest {
             .putInt("monet_key_color_index", 99)
             .putInt("monet_palette_style", -5)
             .putInt("monet_color_spec", 42)
+            .putInt("dynamic_logo_opacity_percent", 180)
             .commit()
 
         val loaded = HyperEnhancedRepository(context).loadPreferences()
         assertEquals(7, loaded.monetKeyColorIndex)
         assertEquals(0, loaded.monetPaletteStyle)
         assertEquals(1, loaded.monetColorSpec)
+        assertEquals(100, loaded.dynamicLogoOpacityPercent)
         assertEquals(ModulePreferences().enableMonet, loaded.enableMonet)
     }
 }

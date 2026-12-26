@@ -81,6 +81,9 @@ fun ThemeSettingsScreen(
             UI_SCALE_STEPS.minByOrNull { abs(it - prefs.uiScalePercent) } ?: 100
         )
     }
+    var previewLogoOpacity by remember(prefs.dynamicLogoOpacityPercent) {
+        mutableIntStateOf(prefs.dynamicLogoOpacityPercent.coerceIn(0, 100))
+    }
 
     Scaffold(
         topBar = {
@@ -319,6 +322,94 @@ fun ThemeSettingsScreen(
                             onValueChangeFinished = {
                                 if (prefs.uiScalePercent != previewScale) {
                                     onUpdatePrefs(prefs.copy(uiScalePercent = previewScale))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // Dynamic logo section
+            item { SmallTitle(text = "关于页动态图标", insideMargin = ThemeSmallTitleMargin) }
+            item {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    HyperSwitchPreference(
+                        title = "动态图标轨道圆",
+                        summary = "显示线条转动遵循的 3 条细轨道圆",
+                        checked = prefs.dynamicLogoShowTrack,
+                        onCheckedChange = { enabled ->
+                            onUpdatePrefs(prefs.copy(dynamicLogoShowTrack = enabled))
+                        }
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "弧与核心透明度",
+                                    style = MiuixTheme.textStyles.headline2,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "无极调节 3 条转动弧与中央圆点的不透明度",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (previewLogoOpacity != 85 || prefs.dynamicLogoOpacityPercent != 85) {
+                                            haptics.tick()
+                                            previewLogoOpacity = 85
+                                            onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = 85))
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "$previewLogoOpacity%",
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Next,
+                                    contentDescription = "重置为 85%",
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        Slider(
+                            value = previewLogoOpacity.toFloat(),
+                            onValueChange = { raw ->
+                                previewLogoOpacity = raw.roundToInt().coerceIn(0, 100)
+                            },
+                            valueRange = 0f..100f,
+                            onValueChangeFinished = {
+                                if (prefs.dynamicLogoOpacityPercent != previewLogoOpacity) {
+                                    onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = previewLogoOpacity))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

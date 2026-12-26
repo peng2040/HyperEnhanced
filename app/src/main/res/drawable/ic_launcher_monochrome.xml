@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monochrome themed launcher icon layer adapted from Hybrid Mount DynamicLogo.vue (Apache-2.0).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle concentric guide tracks -->
+    <path
+        android:pathData="M54,29 A25,25 0 1 1 53.99,29 Z"
+        android:strokeWidth="0.7"
+        android:strokeColor="#48FFFFFF"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M54,35 A19,19 0 1 1 53.99,35 Z"
+        android:strokeWidth="0.7"
+        android:strokeColor="#48FFFFFF"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M54,41 A13,13 0 1 1 53.99,41 Z"
+        android:strokeWidth="0.7"
+        android:strokeColor="#48FFFFFF"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Outer, mid, inner arcs -->
+    <path
+        android:pathData="M54,29 A25,25 0 0 1 79,54"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFFFF"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M54,73 A19,19 0 0 1 54,35"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFFFF"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M41,54 A13,13 0 0 1 67,54"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFFFF"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Center core circle -->
+    <path
+        android:pathData="M54,49 A5,5 0 1 1 53.99,49 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

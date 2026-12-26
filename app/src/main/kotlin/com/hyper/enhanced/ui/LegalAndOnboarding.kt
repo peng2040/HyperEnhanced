@@ -358,7 +358,7 @@ private fun LegalGateContent(
                     modifier = Modifier
                         .size(76.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFFCBEED7)),
+                        .background(Color(0xFF0E1220)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(

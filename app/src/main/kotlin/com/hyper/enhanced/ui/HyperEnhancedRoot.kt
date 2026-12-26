@@ -785,6 +785,7 @@ fun HyperEnhancedRoot(
                                         }
                                     )
                                     else -> AboutScreen(
+                                        prefs = prefs,
                                         isActiveTabProvider = isAboutActiveProvider,
                                         bottomNavPadding = bottomNavPadding,
                                         onOpenOnboarding = { replayOnboarding = true }

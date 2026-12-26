@@ -106,6 +106,8 @@ data class ModulePreferences(
     val monetColorSpec: Int = 0,
     val enableBlur: Boolean = true,
     val enableLiquidGlass: Boolean = true,
+    val dynamicLogoShowTrack: Boolean = true,
+    val dynamicLogoOpacityPercent: Int = 85,
     val uiScalePercent: Int = 100,
     val showNavBadge: Boolean = true,
     val legalAccepted: Boolean = false,
@@ -232,6 +234,8 @@ class HyperEnhancedRepository(private val context: Context) {
             monetColorSpec = prefs.getInt("monet_color_spec", 0).coerceIn(0, 1),
             enableBlur = prefs.getBoolean("enable_blur", true),
             enableLiquidGlass = prefs.getBoolean("enable_liquid_glass", true),
+            dynamicLogoShowTrack = prefs.getBoolean("dynamic_logo_show_track", true),
+            dynamicLogoOpacityPercent = prefs.getInt("dynamic_logo_opacity_percent", 85).coerceIn(0, 100),
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
             showNavBadge = prefs.getBoolean("show_nav_badge", true),
             legalAccepted = prefs.getBoolean("legal_accepted", false),
@@ -303,6 +307,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .putInt("monet_color_spec", updated.monetColorSpec.coerceIn(0, 1))
             .putBoolean("enable_blur", updated.enableBlur)
             .putBoolean("enable_liquid_glass", updated.enableLiquidGlass)
+            .putBoolean("dynamic_logo_show_track", updated.dynamicLogoShowTrack)
+            .putInt("dynamic_logo_opacity_percent", updated.dynamicLogoOpacityPercent.coerceIn(0, 100))
             .putInt("ui_scale_percent", updated.uiScalePercent.coerceIn(85, 110))
             .putBoolean("show_nav_badge", updated.showNavBadge)
             .putBoolean("legal_accepted", updated.legalAccepted)
