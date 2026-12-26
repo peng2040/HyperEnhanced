@@ -62,6 +62,8 @@ data class ModulePreferences(
     val securityCenterMasterEnabled: Boolean = true,
     val securityCenterRestoreNetworkAssistant: Boolean = true,
     val scannerMasterEnabled: Boolean = true,
+    val contactsMasterEnabled: Boolean = true,
+    val contactsBlockBusinessHallAds: Boolean = true,
     val passkeyMasterEnabled: Boolean = true,
     val superLyricMasterEnabled: Boolean = true,
     val superLyricSystemServiceEnabled: Boolean = true,
@@ -181,6 +183,8 @@ class HyperEnhancedRepository(private val context: Context) {
             securityCenterMasterEnabled = securityCenterMasterEnabled,
             securityCenterRestoreNetworkAssistant = prefs.getBoolean("security_center_restore_network_assistant", true),
             scannerMasterEnabled = scannerMasterEnabled,
+            contactsMasterEnabled = prefs.getBoolean("contacts_master_enabled", true),
+            contactsBlockBusinessHallAds = prefs.getBoolean("contacts_block_business_hall_ads", true),
             passkeyMasterEnabled = legacyPasskeyMaster,
             superLyricMasterEnabled = legacySuperLyricMaster,
             superLyricSystemServiceEnabled = superLyricSystemServiceEnabled,
@@ -245,6 +249,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("security_center_master_enabled", updated.securityCenterMasterEnabled)
             .putBoolean("security_center_restore_network_assistant", updated.securityCenterRestoreNetworkAssistant)
             .putBoolean("scanner_master_enabled", updated.scannerMasterEnabled)
+            .putBoolean("contacts_master_enabled", updated.contactsMasterEnabled)
+            .putBoolean("contacts_block_business_hall_ads", updated.contactsBlockBusinessHallAds)
             .putBoolean("passkey_master_enabled", updated.passkeyMasterEnabled)
             .putBoolean("superlyric_master_enabled", updated.superLyricMasterEnabled)
             .putBoolean("superlyric_system_service_enabled", updated.superLyricSystemServiceEnabled)
@@ -319,6 +325,8 @@ class HyperEnhancedRepository(private val context: Context) {
             old.securityCenterMasterEnabled != new.securityCenterMasterEnabled ||
             old.securityCenterRestoreNetworkAssistant != new.securityCenterRestoreNetworkAssistant ||
             old.scannerMasterEnabled != new.scannerMasterEnabled ||
+            old.contactsMasterEnabled != new.contactsMasterEnabled ||
+            old.contactsBlockBusinessHallAds != new.contactsBlockBusinessHallAds ||
             old.passkeyMasterEnabled != new.passkeyMasterEnabled ||
             old.superLyricMasterEnabled != new.superLyricMasterEnabled ||
             old.superLyricSystemServiceEnabled != new.superLyricSystemServiceEnabled ||
@@ -360,6 +368,7 @@ class HyperEnhancedRepository(private val context: Context) {
         val homeOk = updated.globalEnabled && updated.miuiHomeMasterEnabled
         val secOk = updated.globalEnabled && updated.securityCenterMasterEnabled
         val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
+        val contactsOk = updated.globalEnabled && updated.contactsMasterEnabled
         val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
         val effPasskeySystem = systemOk && updated.passkeySystemServer
         val effPasskeySettings = settingsOk && updated.passkeySettings
@@ -400,6 +409,8 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("miuiHomeFixPredictiveBack", homeOk && updated.miuiHomeFixPredictiveBack)
             .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
             .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
+            .put("contactsMasterEnabled", updated.contactsMasterEnabled)
+            .put("contactsBlockBusinessHallAds", contactsOk && updated.contactsBlockBusinessHallAds)
             .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
             .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
             .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
@@ -430,6 +441,7 @@ class HyperEnhancedRepository(private val context: Context) {
             HyperOsEnvironment.PKG_SETTINGS,
             HyperOsEnvironment.PKG_SECURITY_CENTER,
             HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+            HyperOsEnvironment.PKG_CONTACTS,
             HyperOsEnvironment.PKG_FANQIE
         ).plus(HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES)
             .filter { pkg ->
@@ -503,6 +515,7 @@ class HyperEnhancedRepository(private val context: Context) {
                 HyperOsEnvironment.PKG_SETTINGS,
                 HyperOsEnvironment.PKG_SECURITY_CENTER,
                 HyperOsEnvironment.PKG_XIAOMI_SCANNER,
+                HyperOsEnvironment.PKG_CONTACTS,
                 HyperOsEnvironment.PKG_FANQIE
             ) + HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES
         )

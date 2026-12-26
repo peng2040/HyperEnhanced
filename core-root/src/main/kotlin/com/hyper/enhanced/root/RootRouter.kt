@@ -208,6 +208,7 @@ object RootRouter {
         add(HyperOsEnvironment.PKG_SETTINGS)
         add(HyperOsEnvironment.PKG_SECURITY_CENTER)
         add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
+        add(HyperOsEnvironment.PKG_CONTACTS)
         add(HyperOsEnvironment.PKG_FANQIE)
         addAll(HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES)
     }
@@ -216,7 +217,8 @@ object RootRouter {
         HyperOsEnvironment.PKG_SYSTEMUI,
         HyperOsEnvironment.PKG_MIUI_HOME,
         HyperOsEnvironment.PKG_SETTINGS,
-        HyperOsEnvironment.PKG_SECURITY_CENTER
+        HyperOsEnvironment.PKG_SECURITY_CENTER,
+        HyperOsEnvironment.PKG_CONTACTS
     )
 
     val FORCE_STOPPABLE_HOST_PACKAGES: Set<String> =
@@ -616,6 +618,11 @@ object RootRouter {
             "  read_status \"${HyperOsEnvironment.PKG_MIUI_HOME}\" \"/data/data/com.miui.home/files/hyper_enhanced_hook_status.json\"",
             "fi",
             "read_status \"com.xiaomi.scanner\" \"/data/data/com.xiaomi.scanner/files/hyper_enhanced_hook_status.json\"",
+            "if [ -r \"/data/user_de/0/com.android.contacts/files/hyper_enhanced_hook_status.json\" ]; then",
+            "  read_status \"${HyperOsEnvironment.PKG_CONTACTS}\" \"/data/user_de/0/com.android.contacts/files/hyper_enhanced_hook_status.json\"",
+            "else",
+            "  read_status \"${HyperOsEnvironment.PKG_CONTACTS}\" \"/data/data/com.android.contacts/files/hyper_enhanced_hook_status.json\"",
+            "fi",
             "if [ -r \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\" ]; then",
             "  read_status \"${HyperOsEnvironment.KEY_SETTINGS_HEALTH}\" \"/data/user_de/0/com.android.settings/files/hyper_enhanced_settings_status.json\"",
             "else",

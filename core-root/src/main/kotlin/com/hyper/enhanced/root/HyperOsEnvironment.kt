@@ -21,6 +21,7 @@ data class EnvironmentStatus(
     val miuiHomeVersion: String = "",
     val securityCenterVersion: String = "",
     val scannerVersion: String = "",
+    val contactsVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
     val standaloneHyperPasskeyVersion: String = "",
     val standaloneSuperLyricInstalled: Boolean = false,
@@ -55,6 +56,7 @@ object HyperOsEnvironment {
     const val PKG_SETTINGS = "com.android.settings"
     const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
+    const val PKG_CONTACTS = "com.android.contacts"
     const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
     const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
@@ -113,6 +115,7 @@ object HyperOsEnvironment {
         val miuiHomeVer = getVersionLabel(pm, PKG_MIUI_HOME)
         val securityVer = getVersionLabel(pm, PKG_SECURITY_CENTER)
         val scannerVer = getVersionLabel(pm, PKG_XIAOMI_SCANNER)
+        val contactsVer = getVersionLabel(pm, PKG_CONTACTS)
         val standalonePasskeyVer = getVersionLabel(pm, PKG_PASSKEY_STANDALONE)
         val standaloneSuperLyricVer = getVersionLabel(pm, PKG_SUPERLYRIC_STANDALONE)
         val standaloneHyperHelperVer = getVersionLabel(pm, PKG_HYPERHELPER_STANDALONE)
@@ -140,6 +143,7 @@ object HyperOsEnvironment {
             miuiHomeVersion = miuiHomeVer,
             securityCenterVersion = securityVer,
             scannerVersion = scannerVer,
+            contactsVersion = contactsVer,
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
             standaloneHyperPasskeyVersion = standalonePasskeyVer,
             standaloneSuperLyricInstalled = standaloneSuperLyricVer.isNotEmpty(),

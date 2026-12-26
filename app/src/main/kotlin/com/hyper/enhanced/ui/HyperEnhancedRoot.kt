@@ -315,7 +315,7 @@ private enum class PowerMenuAction(
         title = "重启常规作用域",
         summary = "不含 SystemUI 与系统框架",
         dialogTitle = "确认重启常规作用域？",
-        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫、番茄小说及已安装的超级歌词音乐应用进程，使最新配置生效（不含 SystemUI 与系统框架）。",
+        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫、通讯录与拨号、番茄小说及已安装的超级歌词音乐应用进程，使最新配置生效（不含 SystemUI 与系统框架）。",
         confirmLabel = "确认重启"
     ),
     RESTART_SYSTEM_UI(
@@ -373,6 +373,7 @@ private fun scopeDisplayName(pkg: String): String = when (pkg) {
     HyperOsEnvironment.PKG_SETTINGS -> "系统设置"
     HyperOsEnvironment.PKG_SECURITY_CENTER -> "手机管家"
     HyperOsEnvironment.PKG_XIAOMI_SCANNER -> "扫一扫"
+    HyperOsEnvironment.PKG_CONTACTS -> "通讯录与拨号"
     HyperOsEnvironment.PKG_FANQIE -> "番茄小说"
     else -> SuperLyricConstants.SUPPORTED_MUSIC_APPS.firstOrNull { it.packageName == pkg }?.displayName ?: pkg
 }
@@ -387,6 +388,7 @@ private fun isScopeInstalled(env: EnvironmentStatus, pkg: String): Boolean = whe
     HyperOsEnvironment.PKG_SETTINGS -> env.settingsVersion.isNotBlank()
     HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
     HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
+    HyperOsEnvironment.PKG_CONTACTS -> env.contactsVersion.isNotBlank()
     HyperOsEnvironment.PKG_FANQIE -> env.fanqieInstalled
     in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> env.installedSuperLyricMusicVersions.containsKey(pkg)
     else -> true
@@ -517,6 +519,7 @@ private fun isAppEnvExactMatch(
         HyperOsEnvironment.PKG_MIUI_HOME -> env.miuiHomeVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank() && isHyperOs4
+        HyperOsEnvironment.PKG_CONTACTS -> env.contactsVersion.isNotBlank() && isHyperOs4
         HyperOsEnvironment.PKG_FANQIE -> {
             val code = Regex("""\((\d+)\)""").find(env.fanqieVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
             env.fanqieInstalled && code != null && code in FanqieConstants.AUDITED_VERSION_CODES
@@ -616,6 +619,7 @@ fun HyperEnhancedRoot(
                 ).count { it }
             } else 0
             val scanner = if (prefs.scannerMasterEnabled && prefs.passkeyScanner && (env == null || env.scannerVersion.isNotBlank())) 1 else 0
+            val contacts = if (prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds && (env == null || env.contactsVersion.isNotBlank())) 1 else 0
             val fanqie = if (prefs.fanqieMasterEnabled && env?.fanqieInstalled == true) {
                 listOf(
                     prefs.fanqieBlockAds,
@@ -626,7 +630,7 @@ fun HyperEnhancedRoot(
             } else 0
             val music = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
                 .count { it !in prefs.superLyricDisabledApps }
-            sys + settings + home + cal + xiaoAi + clock + sec + scanner + fanqie + music
+            sys + settings + home + cal + xiaoAi + clock + sec + scanner + contacts + fanqie + music
         }
     }
 
@@ -1107,6 +1111,7 @@ private fun HomeAppsTab(
     }
     val secActive = secTargets.size
     val scannerActive = if (globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
+    val contactsActive = if (globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) 1 else 0
     val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
         listOf(
             prefs.fanqieBlockAds,
@@ -1134,6 +1139,7 @@ private fun HomeAppsTab(
         secActive,
         secTargets,
         scannerActive,
+        contactsActive,
         fanqieActive,
         superLyricInstalledVersions
     ) {
@@ -1145,6 +1151,7 @@ private fun HomeAppsTab(
         val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_DESKCLOCK)))
         val secDiag = diagnoseAppScopes(env, secActive, secTargets)
         val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)))
+        val contactsDiag = diagnoseAppScopes(env, contactsActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS)))
         val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)))
 
         fun ScopeDiagnostic.toRowBadgeState(): HookBadgeState =
@@ -1277,6 +1284,19 @@ private fun HomeAppsTab(
                     badgeText = "$scannerActive/1",
                     badgeState = scannerDiag.toRowBadgeState(),
                     failureSummary = scannerDiag.shortSummary
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HyperOsEnvironment.PKG_CONTACTS,
+                    displayName = "通讯录与拨号",
+                    verifiedVersion = "HyperOS 4",
+                    installedVersion = env?.contactsVersion.orEmpty().ifBlank { "未知" },
+                    installed = env?.contactsVersion?.isNotBlank() ?: true,
+                    keywords = "通讯录 拨号 电话 小米营业厅 营业厅 广告 去广告 充话费 更多服务 0元领副卡 contacts businesshall hyperceiler",
+                    badgeText = "$contactsActive/1",
+                    badgeState = contactsDiag.toRowBadgeState(),
+                    failureSummary = contactsDiag.shortSummary
                 )
             )
             musicAppEntry(miuiPlayerPkg)?.let(::add)
@@ -1686,6 +1706,7 @@ private fun HostAppDetailScreen(
         packageName == HyperOsEnvironment.PKG_DESKCLOCK ||
         packageName == HyperOsEnvironment.PKG_SECURITY_CENTER ||
         packageName == HyperOsEnvironment.PKG_XIAOMI_SCANNER ||
+        packageName == HyperOsEnvironment.PKG_CONTACTS ||
         packageName == HyperOsEnvironment.PKG_FANQIE ||
         packageName in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES
 
@@ -1732,6 +1753,11 @@ private fun HostAppDetailScreen(
             "HyperOS 4",
             env?.scannerVersion.orEmpty().ifBlank { "未知" }
         )
+        HyperOsEnvironment.PKG_CONTACTS -> Triple(
+            "通讯录与拨号",
+            "HyperOS 4",
+            env?.contactsVersion.orEmpty().ifBlank { "未知" }
+        )
         HyperOsEnvironment.PKG_FANQIE -> Triple(
             "番茄小说",
             "7.4.3.32",
@@ -1758,6 +1784,7 @@ private fun HostAppDetailScreen(
         HyperOsEnvironment.PKG_DESKCLOCK -> prefs.deskClockMasterEnabled
         HyperOsEnvironment.PKG_SECURITY_CENTER -> prefs.securityCenterMasterEnabled
         HyperOsEnvironment.PKG_XIAOMI_SCANNER -> prefs.scannerMasterEnabled
+        HyperOsEnvironment.PKG_CONTACTS -> prefs.contactsMasterEnabled
         HyperOsEnvironment.PKG_FANQIE -> prefs.fanqieMasterEnabled
         in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> packageName !in prefs.superLyricDisabledApps
         else -> false
@@ -1774,6 +1801,7 @@ private fun HostAppDetailScreen(
                 HyperOsEnvironment.PKG_DESKCLOCK -> prefs.copy(deskClockMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_SECURITY_CENTER -> prefs.copy(securityCenterMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_XIAOMI_SCANNER -> prefs.copy(scannerMasterEnabled = enabled)
+                HyperOsEnvironment.PKG_CONTACTS -> prefs.copy(contactsMasterEnabled = enabled)
                 HyperOsEnvironment.PKG_FANQIE -> prefs.copy(fanqieMasterEnabled = enabled)
                 in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES -> {
                     val next = prefs.superLyricDisabledApps.toMutableSet().apply {
@@ -1821,6 +1849,8 @@ private fun HostAppDetailScreen(
         } else 0
         HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
             if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
+        HyperOsEnvironment.PKG_CONTACTS ->
+            if (prefs.globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) 1 else 0
         HyperOsEnvironment.PKG_FANQIE -> if (prefs.globalEnabled && prefs.fanqieMasterEnabled) {
             listOf(
                 prefs.fanqieBlockAds,
@@ -1883,6 +1913,8 @@ private fun HostAppDetailScreen(
                 }
             HyperOsEnvironment.PKG_XIAOMI_SCANNER ->
                 if (prefs.globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_XIAOMI_SCANNER)) else emptyList()
+            HyperOsEnvironment.PKG_CONTACTS ->
+                if (prefs.globalEnabled && prefs.contactsMasterEnabled && prefs.contactsBlockBusinessHallAds) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_CONTACTS)) else emptyList()
             HyperOsEnvironment.PKG_FANQIE ->
                 if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HealthCheckTarget(HyperOsEnvironment.PKG_FANQIE)) else emptyList()
             in SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES ->
@@ -1909,6 +1941,7 @@ private fun HostAppDetailScreen(
                 if (e.deskClockInstalled) add(HyperOsEnvironment.PKG_DESKCLOCK)
                 if (e.securityCenterVersion.isNotBlank()) add(HyperOsEnvironment.PKG_SECURITY_CENTER)
                 if (e.scannerVersion.isNotBlank()) add(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
+                if (e.contactsVersion.isNotBlank()) add(HyperOsEnvironment.PKG_CONTACTS)
                 if (e.fanqieInstalled) add(HyperOsEnvironment.PKG_FANQIE)
                 addAll(installedMusic)
             }
@@ -2547,6 +2580,42 @@ private fun HostAppDetailScreen(
                         ) {
                             Text(
                                 text = "复用小爱已登录态直接调用云端多课表接口：始终新建独立云端课表（存在同名时自动追加序号）、先切换当前表再批量上传课程，并按 5 / 7 / 3（共 15 节，含午间课程）精准同步节数与作息时间，返回小爱后自动刷新生效。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+                HyperOsEnvironment.PKG_CONTACTS -> {
+                    val contactsEnabled = prefs.globalEnabled && prefs.contactsMasterEnabled
+                    item { HyperSmallTitle(text = "小米营业厅净化") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            HyperSwitchPreference(
+                                title = "屏蔽小米营业厅广告",
+                                summary = "去除弹窗推荐、推荐卡片、双卡 Banner、充话费与更多服务，并将「0元领副卡」Tab 还原为 SIM 编号",
+                                checked = prefs.contactsBlockBusinessHallAds,
+                                enabled = contactsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePrefs(prefs.copy(contactsBlockBusinessHallAds = it))
+                                }
+                            )
+                        }
+                    }
+                    item { HyperSmallTitle(text = "说明") }
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "移植自 ReChronoRain/HyperCeiler（BusinessHallAdBlock，AGPL-3.0），零 DexKit 依赖。请在 LSPosed 管理器中勾选「通讯录与拨号（com.android.contacts）」作用域并重启通讯录与拨号生效。",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

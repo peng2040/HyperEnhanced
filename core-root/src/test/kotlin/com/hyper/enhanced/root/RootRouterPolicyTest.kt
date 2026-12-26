@@ -198,6 +198,37 @@ class RootRouterPolicyTest {
     }
 
     @Test
+    fun contactsAllowsCeDeConfigWriteAndForceStop() = runBlocking {
+        val writeRes = RootRouter.dispatch(
+            RootAction.WriteHostHookConfig(
+                targetPackage = HyperOsEnvironment.PKG_CONTACTS,
+                content = "{\"contactsBlockBusinessHallAds\":true}",
+                includeDeviceProtected = true
+            ),
+            RootCaller.APP_REPOSITORY
+        )
+        assertTrue(writeRes.isSuccess)
+        assertFalse(writeRes.rejectedByPolicy)
+        assertEquals(
+            "/data/data/com.android.contacts/files/hyper_enhanced_hook_config.json",
+            fakeExecutor.writtenCe.last().second
+        )
+        assertEquals(
+            "/data/user_de/0/com.android.contacts/files/hyper_enhanced_hook_config.json",
+            fakeExecutor.writtenDe.last().second
+        )
+
+        val stopRes = RootRouter.dispatch(
+            RootAction.ForceStopHostPackage(HyperOsEnvironment.PKG_CONTACTS),
+            RootCaller.APP_REPOSITORY
+        )
+        assertTrue(stopRes.isSuccess)
+        assertFalse(stopRes.rejectedByPolicy)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("am force-stop"))
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("com.android.contacts"))
+    }
+
+    @Test
     fun writeHostHookConfigStillWritesDeWhenCeFails() = runBlocking {
         fakeExecutor.ceWriteResult = RootCommandResult(
             isSuccess = false,

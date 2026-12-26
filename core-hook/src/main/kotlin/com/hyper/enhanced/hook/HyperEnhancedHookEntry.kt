@@ -69,6 +69,7 @@ class HyperEnhancedHookEntry : XposedModule() {
     private val passkeyCoordinator by lazy { PasskeyHookCoordinator(this) }
     private val settingsGoogleHook by lazy { SettingsGoogleEntryHook(this) }
     private val securityCenterNetworkAssistantHook by lazy { SecurityCenterNetworkAssistantHook(this) }
+    private val contactsBusinessHallAdBlockHook by lazy { ContactsBusinessHallAdBlockHook(this) }
     private val mediaVolumeStepsHook by lazy { MediaVolumeStepsHook(this) }
     private val superLyricCoordinator by lazy { SuperLyricHookCoordinator(this) }
     private val fanqieCoordinator by lazy { FanqieHookCoordinator(this) }
@@ -114,6 +115,8 @@ class HyperEnhancedHookEntry : XposedModule() {
                 securityCenterNetworkAssistantHook.onPackageReady(param, loadedProcessName)
             }
             PasskeyConstants.PKG_XIAOMI_SCANNER -> passkeyCoordinator.onPackageReady(param, loadedProcessName)
+            ContactsBusinessHallAdBlockHook.PKG_CONTACTS ->
+                contactsBusinessHallAdBlockHook.onPackageReady(param, loadedProcessName)
             MediaVolumeStepsHook.PKG_SYSTEMUI -> mediaVolumeStepsHook.onPackageReady(param, loadedProcessName)
             FanqieConstants.PKG_FANQIE -> fanqieCoordinator.onPackageReady(param, loadedProcessName)
         }
