@@ -42,14 +42,17 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -534,6 +537,13 @@ private fun AboutEditorialTitle(
     val eyebrowGradient = remember(titleGradient) {
         titleGradient.map { it.copy(alpha = 0.88f) }
     }
+    val flourishBitmap = ImageBitmap.imageResource(id = R.drawable.about_enhanced_flourish)
+    val flourishPainter = remember(flourishBitmap) {
+        BitmapPainter(
+            image = flourishBitmap,
+            filterQuality = FilterQuality.High
+        )
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -542,17 +552,17 @@ private fun AboutEditorialTitle(
             text = "HYPER",
             style = TextStyle(
                 fontFamily = HyperEyebrowFont,
-                fontSize = 13.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.Light,
-                letterSpacing = 7.5.sp,
+                letterSpacing = 10.5.sp,
                 brush = Brush.verticalGradient(colors = eyebrowGradient)
             ),
             modifier = Modifier
-                .padding(start = 7.5.dp)
-                .offset(y = 6.dp)
+                .padding(start = 10.5.dp)
+                .offset(y = 2.dp)
         )
         Image(
-            painter = painterResource(id = R.drawable.about_enhanced_flourish),
+            painter = flourishPainter,
             contentDescription = "Enhanced",
             contentScale = ContentScale.Fit,
             modifier = Modifier

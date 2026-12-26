@@ -357,14 +357,18 @@ private fun LegalGateContent(
                 Box(
                     modifier = Modifier
                         .size(76.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF0E1220)),
+                        .clip(RoundedCornerShape(22.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        painter = painterResource(id = R.drawable.ic_launcher_background_img),
+                        contentDescription = null,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground_img),
                         contentDescription = "HyperEnhanced 图标",
-                        modifier = Modifier.size(116.dp)
+                        modifier = Modifier.size(114.dp)
                     )
                 }
                 Text(
