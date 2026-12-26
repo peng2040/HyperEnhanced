@@ -36,7 +36,10 @@ data class EnvironmentStatus(
     val lsposedScopes: Set<String>? = null,
     val scopeHookHealth: Map<String, Boolean> = emptyMap(),
     val scopeHookPartial: Map<String, Boolean> = emptyMap(),
-    val scopeHookErrors: Map<String, String> = emptyMap()
+    val scopeHookErrors: Map<String, String> = emptyMap(),
+    val hyperOsRustRuntimeActive: Boolean = false,
+    val hyperOsRustRuntimeVersion: String = "",
+    val hyosSpawnerPresent: Boolean = false
 )
 
 private data class ScopeHealthSnapshot(
@@ -103,6 +106,30 @@ object HyperOsEnvironment {
                 null
             }
             ?: "HyperOS"
+        val rustActiveRaw = readSystemProp("rust.runtime_active")
+            ?: if (rootGranted) {
+                RootRouter.dispatch(
+                    RootAction.ReadWhitelistedProp("rust.runtime_active"),
+                    RootCaller.APP_ENVIRONMENT
+                ).stdout.firstOrNull()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            ?: ""
+        val rustVersion = readSystemProp("rust.runtime_version")
+            ?: if (rootGranted) {
+                RootRouter.dispatch(
+                    RootAction.ReadWhitelistedProp("rust.runtime_version"),
+                    RootCaller.APP_ENVIRONMENT
+                ).stdout.firstOrNull()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            ?: ""
+        val hyosSpawnerExists = runCatching {
+            java.io.File("/system_ext/bin/hyos_spawner").exists()
+        }.getOrDefault(false)
+        val rustRuntimeActive = rustActiveRaw == "1" || rustActiveRaw.equals("true", ignoreCase = true)
         val healthSnapshot = if (rootGranted) {
             readScopeHookHealth()
         } else {
@@ -159,7 +186,10 @@ object HyperOsEnvironment {
             lsposedScopes = lsposedScopes,
             scopeHookHealth = healthSnapshot.health,
             scopeHookPartial = healthSnapshot.partial,
-            scopeHookErrors = healthSnapshot.errors
+            scopeHookErrors = healthSnapshot.errors,
+            hyperOsRustRuntimeActive = rustRuntimeActive,
+            hyperOsRustRuntimeVersion = rustVersion,
+            hyosSpawnerPresent = hyosSpawnerExists
         )
     }
 

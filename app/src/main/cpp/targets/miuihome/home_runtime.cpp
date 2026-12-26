@@ -14,6 +14,7 @@
 #include "targets/miuihome/home_image.h"
 #include "targets/miuihome/gesture/predictive_back_progress.h"
 #include "core/clock.h"
+#include "core/hyos_runtime.h"
 #include "core/log.h"
 #include <atomic>
 #include <cctype>
@@ -36,9 +37,12 @@ namespace mihelper {
             "/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_config.json",
             "/data/data/com.miui.home/files/hyper_enhanced_hook_config.json",
         };
-        constexpr const char *kStatusDir = "/data/user_de/0/com.miui.home/files";
-        constexpr const char *kStatusPath =
-            "/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_status.json";
+        constexpr const char *kStatusTargets[][2] = {
+            {"/data/user_de/0/com.miui.home/files",
+             "/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_status.json"},
+            {"/data/data/com.miui.home/files",
+             "/data/data/com.miui.home/files/hyper_enhanced_hook_status.json"},
+        };
         constexpr uint64_t kLeaseNs = 3'000'000'000ULL;
         constexpr uint64_t kLogWindowNs = 10'000'000'000ULL;
         constexpr auto kNormalTick = std::chrono::milliseconds(750);
@@ -76,17 +80,10 @@ namespace mihelper {
         }
 
         bool launcher_process() {
+            if (!is_hyos_spawner_process()) return false;
             char process[128]{};
-            FILE *file = std::fopen("/proc/self/cmdline", "re");
-            if (!file) return false;
-            const size_t count = std::fread(process, 1, sizeof(process) - 1, file);
-            std::fclose(file);
-            if (!count || std::strcmp(process, "com.miui.home") != 0) return false;
-            char executable[256]{};
-            const ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
-            if (length <= 0) return false;
-            const char *slash = std::strrchr(executable, '/');
-            return slash && std::strcmp(slash + 1, "hyos_spawner") == 0;
+            return read_process_name(process, sizeof(process)) &&
+                   std::strcmp(process, "com.miui.home") == 0;
         }
 
         bool parse_json_bool(const char *json, size_t len, const char *key, bool fallback) {
@@ -191,12 +188,39 @@ namespace mihelper {
             char error[192]{};
         };
 
+        bool write_status_file(const char *dir, const char *path, const char *json, size_t len) {
+            if (mkdir(dir, 0700) != 0 && errno != EEXIST) {
+                return false;
+            }
+            char tmp_path[192]{};
+            std::snprintf(
+                tmp_path,
+                sizeof(tmp_path),
+                "%s/hyper_enhanced_hook_status.json.%d.tmp",
+                dir,
+                static_cast<int>(getpid()));
+            const int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+            if (fd < 0) return false;
+            size_t written = 0;
+            while (written < len) {
+                const ssize_t n = write(fd, json + written, len - written);
+                if (n < 0) {
+                    if (errno == EINTR) continue;
+                    break;
+                }
+                written += static_cast<size_t>(n);
+            }
+            close(fd);
+            if (written == len && rename(tmp_path, path) == 0) {
+                return true;
+            }
+            unlink(tmp_path);
+            return false;
+        }
+
         void write_status_if_changed(StatusRecord &last, bool ok, const char *error) {
             const char *err_str = error ? error : "";
             if (last.valid && last.ok == ok && std::strncmp(last.error, err_str, sizeof(last.error) - 1) == 0) {
-                return;
-            }
-            if (mkdir(kStatusDir, 0700) != 0 && errno != EEXIST) {
                 return;
             }
             char json[512]{};
@@ -220,36 +244,14 @@ namespace mihelper {
             json[pos++] = '}';
             json[pos] = '\0';
 
-            char tmp_path[192]{};
-            std::snprintf(
-                tmp_path,
-                sizeof(tmp_path),
-                "%s/hyper_enhanced_hook_status.json.%d.tmp",
-                kStatusDir,
-                static_cast<int>(getpid()));
-            const int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-            if (fd < 0) return;
-            size_t written = 0;
-            while (written < pos) {
-                const ssize_t n = write(fd, json + written, pos - written);
-                if (n < 0) {
-                    if (errno == EINTR) continue;
-                    break;
-                }
-                written += static_cast<size_t>(n);
-            }
-            close(fd);
-            if (written == pos) {
-                if (rename(tmp_path, kStatusPath) != 0) {
-                    unlink(tmp_path);
+            for (const auto &target : kStatusTargets) {
+                if (write_status_file(target[0], target[1], json, pos)) {
+                    last.valid = true;
+                    last.ok = ok;
+                    std::strncpy(last.error, err_str, sizeof(last.error) - 1);
+                    last.error[sizeof(last.error) - 1] = '\0';
                     return;
                 }
-                last.valid = true;
-                last.ok = ok;
-                std::strncpy(last.error, err_str, sizeof(last.error) - 1);
-                last.error[sizeof(last.error) - 1] = '\0';
-            } else {
-                unlink(tmp_path);
             }
         }
 
@@ -270,7 +272,7 @@ namespace mihelper {
             if (boot_now) {
                 configure_native_logging(true, boot_now + kLogWindowNs);
             }
-            __android_log_print(ANDROID_LOG_INFO, kTag, "Home predictive back worker started");
+            __android_log_print(ANDROID_LOG_INFO, kTag, "Home predictive back worker started (hyos_spawner)");
 
             for (;;) {
                 const uint64_t now = monotonic_ns();

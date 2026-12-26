@@ -1482,6 +1482,13 @@ private fun HomeAppsTab(
                             style = MiuixTheme.textStyles.body2,
                             color = heroSubContent
                         )
+                        if (env?.hyperOsRustRuntimeActive == true) {
+                            Text(
+                                text = "Rust Runtime · ${env.hyperOsRustRuntimeVersion.ifBlank { "已启用" }}",
+                                style = MiuixTheme.textStyles.body2,
+                                color = heroSubContent
+                            )
+                        }
                     }
 
                     Box(
@@ -2220,6 +2227,40 @@ private fun HostAppDetailScreen(
                                     onUpdatePrefs(prefs.copy(miuiHomeFixPredictiveBack = it))
                                 }
                             )
+                        }
+                    }
+                    item { HyperSmallTitle(text = "HyperOS Rust Runtime") }
+                    item {
+                        val runtimeText = when {
+                            env == null -> "检测中"
+                            env.hyperOsRustRuntimeActive ->
+                                "已启用 · ${env.hyperOsRustRuntimeVersion.ifBlank { "未知版本" }}"
+                            else -> "未检测到"
+                        }
+                        val spawnerText = when {
+                            env == null -> "检测中"
+                            env.hyosSpawnerPresent -> "/system_ext/bin/hyos_spawner 已就绪"
+                            else -> "未发现 hyos_spawner"
+                        }
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "运行环境：$runtimeText（$spawnerText）",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "系统桌面原生 Hook 通过 LSPosed API 102（native_init）与 Zygisk Next 注入 hyos_spawner 进程（由通用 Rust Runtime 调度引擎分发）。请在 LSPosed 中勾选「系统桌面（com.miui.home）」并重启桌面使其生效。",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
                         }
                     }
                 }

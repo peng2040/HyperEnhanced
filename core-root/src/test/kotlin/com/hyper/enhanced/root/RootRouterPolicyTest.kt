@@ -229,6 +229,23 @@ class RootRouterPolicyTest {
     }
 
     @Test
+    fun appEnvironmentCanReadRustRuntimeProps() = runBlocking {
+        val activeRes = RootRouter.dispatch(
+            RootAction.ReadWhitelistedProp("rust.runtime_active"),
+            RootCaller.APP_ENVIRONMENT
+        )
+        assertTrue(activeRes.isSuccess)
+        assertFalse(activeRes.rejectedByPolicy)
+
+        val versionRes = RootRouter.dispatch(
+            RootAction.ReadWhitelistedProp("rust.runtime_version"),
+            RootCaller.APP_ENVIRONMENT
+        )
+        assertTrue(versionRes.isSuccess)
+        assertFalse(versionRes.rejectedByPolicy)
+    }
+
+    @Test
     fun writeHostHookConfigStillWritesDeWhenCeFails() = runBlocking {
         fakeExecutor.ceWriteResult = RootCommandResult(
             isSuccess = false,

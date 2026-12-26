@@ -225,7 +225,9 @@ object RootRouter {
         ALLOWED_HOST_PACKAGES - HyperOsEnvironment.PKG_SYSTEMUI - HyperOsEnvironment.PKG_SYSTEM
 
     private val ALLOWED_SYSTEM_PROPS: Set<String> = setOf(
-        "ro.mi.os.version.name"
+        "ro.mi.os.version.name",
+        "rust.runtime_active",
+        "rust.runtime_version"
     )
 
     private val MANAGED_ALARM_EXTERNAL_IDS: Set<Int> = setOf(

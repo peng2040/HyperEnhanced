@@ -9,6 +9,7 @@ find_package(shadowhook REQUIRED CONFIG)
 add_library(hyper_enhanced_home SHARED
     entry/native_entry.cpp
     core/clock.cpp
+    core/hyos_runtime.cpp
     core/log.cpp
     core/image.cpp
     core/instruction_hook.cpp
