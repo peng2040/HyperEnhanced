@@ -172,12 +172,6 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-tasks.configureEach {
-    if (name.startsWith("check") && name.endsWith("AarMetadata")) {
-        enabled = false
-    }
-}
-
 val apksOutputDir = rootProject.layout.projectDirectory.dir("APKS")
 
 val verifyPublicSigningConfigured = tasks.register("verifyPublicSigningConfigured") {

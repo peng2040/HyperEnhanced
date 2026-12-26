@@ -31,6 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1006,6 +1011,23 @@ private fun SheetTextField(
     placeholder: String,
     onValueChange: (String) -> Unit
 ) {
+    val state = rememberTextFieldState(initialText = value)
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) {
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { current ->
+            if (current != latestValue) {
+                latestOnValueChange(current)
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = label,
@@ -1018,7 +1040,7 @@ private fun SheetTextField(
                 .hyperCeilerInputSurface(cornerRadius = 14.dp)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            if (value.isEmpty()) {
+            if (state.text.isEmpty()) {
                 Text(
                     text = placeholder,
                     style = MiuixTheme.textStyles.body2,
@@ -1026,9 +1048,8 @@ private fun SheetTextField(
                 )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth()

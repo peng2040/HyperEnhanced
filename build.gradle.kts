@@ -14,7 +14,14 @@ subprojects {
                 projPath == ":core-hook" ||
                 projPath.startsWith(":feature-superlyric")
             if (needsSkip) {
-                enabled = false
+                actions.clear()
+                doLast {
+                    outputs.files.forEach { file ->
+                        if (!file.exists()) {
+                            file.mkdirs()
+                        }
+                    }
+                }
             }
         }
     }

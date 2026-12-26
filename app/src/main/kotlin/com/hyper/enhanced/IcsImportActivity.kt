@@ -45,6 +45,7 @@ import com.hyper.enhanced.ui.HyperAppTheme
 import com.hyper.enhanced.ui.HyperFeedbackPillOverlay
 import com.hyper.enhanced.ui.IcsImportBottomSheet
 import com.hyper.enhanced.ui.NativePickerSheetFrame
+import com.hyper.enhanced.ui.disableSystemBarContrastEnforced
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,8 +68,7 @@ class IcsImportActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
-        window.isStatusBarContrastEnforced = false
-        window.isNavigationBarContrastEnforced = false
+        window.disableSystemBarContrastEnforced()
 
         if (!applyIncomingIntent(intent)) {
             finish()

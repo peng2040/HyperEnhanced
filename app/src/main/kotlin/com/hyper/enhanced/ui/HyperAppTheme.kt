@@ -1,6 +1,8 @@
 package com.hyper.enhanced.ui
 
 import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -67,6 +69,15 @@ internal fun resolveMonetColorSpec(index: Int): ThemeColorSpec {
     return ThemeColorSpec.entries.getOrNull(index) ?: ThemeColorSpec.Spec2021
 }
 
+internal fun Window.disableSystemBarContrastEnforced() {
+    // Android 15 (API 35) 起系统不再强制对状态栏施加对比度保护层；minSdk=34 需在 API 34 上保留该设置
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        @Suppress("DEPRECATION")
+        isStatusBarContrastEnforced = false
+    }
+    isNavigationBarContrastEnforced = false
+}
+
 @Composable
 fun HyperAppTheme(
     prefs: ModulePreferences,
@@ -114,8 +125,7 @@ fun HyperAppTheme(
                 statusBarStyle = barStyle,
                 navigationBarStyle = barStyle
             )
-            act.window.isStatusBarContrastEnforced = false
-            act.window.isNavigationBarContrastEnforced = false
+            act.window.disableSystemBarContrastEnforced()
         }
     }
 

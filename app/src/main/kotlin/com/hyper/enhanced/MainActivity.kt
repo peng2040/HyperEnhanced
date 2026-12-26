@@ -23,6 +23,7 @@ import com.hyper.enhanced.data.HyperEnhancedRepository
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.ui.FeedbackBannerMessage
 import com.hyper.enhanced.ui.HyperEnhancedRoot
+import com.hyper.enhanced.ui.disableSystemBarContrastEnforced
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -34,8 +35,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
-        window.isStatusBarContrastEnforced = false
-        window.isNavigationBarContrastEnforced = false
+        window.disableSystemBarContrastEnforced()
         val repo = HyperEnhancedRepository(applicationContext)
 
         setContent {
