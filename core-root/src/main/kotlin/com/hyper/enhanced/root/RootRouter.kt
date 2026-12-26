@@ -448,15 +448,27 @@ object RootRouter {
                     targetPath = cePath,
                     content = action.content
                 )
-                if (!ceRes.isSuccess || !action.includeDeviceProtected) {
+                if (!action.includeDeviceProtected) {
                     return ceRes.toDispatchResult()
                 }
                 val dePath = "/data/user_de/0/${action.targetPackage}/files/$HOOK_CONFIG_FILE_NAME"
-                executor.writeDeviceProtectedFileForPackage(
+                val deRes = executor.writeDeviceProtectedFileForPackage(
                     targetPackage = action.targetPackage,
                     targetPath = dePath,
                     content = action.content
-                ).toDispatchResult()
+                )
+                val combinedSuccess = ceRes.isSuccess && deRes.isSuccess
+                RootDispatchResult(
+                    isSuccess = combinedSuccess,
+                    code = when {
+                        combinedSuccess -> 0
+                        !ceRes.isSuccess -> ceRes.code
+                        else -> deRes.code
+                    },
+                    stdout = ceRes.stdout + deRes.stdout,
+                    stderr = ceRes.stderr + deRes.stderr,
+                    rejectedByPolicy = false
+                )
             }
 
             is RootAction.WriteXiaoAiCourseFile -> {
@@ -524,7 +536,7 @@ object RootRouter {
         }
     }
 
-    internal fun escapeContentBindValue(input: String): String {
+    fun escapeContentBindValue(input: String): String {
         return input
             .replace("'", "")
             .replace("\"", "")
@@ -558,6 +570,7 @@ object RootRouter {
         } else {
             buildString {
                 append("content update --uri $DESKCLOCK_ALARM_URI/${action.existingRowId} ")
+                append("--where \"external_id IN ($MANAGED_ALARM_EXTERNAL_ID_MORNING,$MANAGED_ALARM_EXTERNAL_ID_NOON)\" ")
                 append("--bind hour:i:${action.hour} ")
                 append("--bind minutes:i:${action.minutes} ")
                 append("--bind daysofweek:i:0 ")

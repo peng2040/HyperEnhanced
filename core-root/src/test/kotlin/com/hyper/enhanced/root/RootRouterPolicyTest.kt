@@ -16,6 +16,12 @@ class RootRouterPolicyTest {
         val writtenDe = mutableListOf<Triple<String, String, String>>()
         val writtenSystem = mutableListOf<Pair<String, String>>()
         var rootGranted: Boolean = true
+        var ceWriteResult: RootCommandResult = RootCommandResult(
+            isSuccess = true,
+            code = 0,
+            stdout = emptyList(),
+            stderr = emptyList()
+        )
 
         override fun init() = Unit
 
@@ -32,7 +38,7 @@ class RootRouterPolicyTest {
             content: String
         ): RootCommandResult {
             writtenCe += Triple(targetPackage, targetPath, content)
-            return RootCommandResult(isSuccess = true, code = 0, stdout = emptyList(), stderr = emptyList())
+            return ceWriteResult
         }
 
         override suspend fun writeDeviceProtectedFileForPackage(
@@ -189,5 +195,65 @@ class RootRouterPolicyTest {
         val audits = RootRouter.recentAuditLogs()
         assertEquals(2, audits.size)
         assertTrue(audits.all { it.allowed && it.success })
+    }
+
+    @Test
+    fun writeHostHookConfigStillWritesDeWhenCeFails() = runBlocking {
+        fakeExecutor.ceWriteResult = RootCommandResult(
+            isSuccess = false,
+            code = 1,
+            stdout = emptyList(),
+            stderr = listOf("ce failed")
+        )
+
+        val res = RootRouter.dispatch(
+            RootAction.WriteHostHookConfig(
+                targetPackage = HyperOsEnvironment.PKG_SETTINGS,
+                content = "{\"ok\":true}",
+                includeDeviceProtected = true
+            ),
+            RootCaller.APP_REPOSITORY
+        )
+
+        assertEquals(1, fakeExecutor.writtenCe.size)
+        assertEquals(1, fakeExecutor.writtenDe.size)
+        assertFalse(res.isSuccess)
+        assertFalse(res.rejectedByPolicy)
+        assertEquals(1, res.code)
+        assertTrue(res.stderr.contains("ce failed"))
+    }
+
+    @Test
+    fun upsertManagedDeskClockAlarmUpdateGuardsManagedExternalIds() = runBlocking {
+        val res = RootRouter.dispatch(
+            RootAction.UpsertManagedDeskClockAlarm(
+                existingRowId = 42L,
+                externalId = RootRouter.MANAGED_ALARM_EXTERNAL_ID_MORNING,
+                hour = 7,
+                minutes = 15,
+                alarmTime = 1000L,
+                enabled = true,
+                message = "早课起床",
+                alertUri = "content://settings/system/alarm_alert",
+                resetSkipTime = true
+            ),
+            RootCaller.FEATURE_REMINDER
+        )
+
+        assertTrue(res.isSuccess)
+        val cmd = fakeExecutor.executedCommands.last().single()
+        assertTrue(cmd.contains("content update --uri content://com.android.deskclock/alarm/42"))
+        assertTrue(cmd.contains("--where \"external_id IN (910401,910402)\""))
+    }
+
+    @Test
+    fun escapeContentBindValueAndAuditLogCapacity() = runBlocking {
+        val escaped = RootRouter.escapeContentBindValue(" 'a' \"b\"\n\\c:d\r ")
+        assertEquals("a b \\\\c\\:d", escaped)
+
+        repeat(105) {
+            RootRouter.dispatch(RootAction.CheckRootGranted, RootCaller.APP_INIT)
+        }
+        assertEquals(100, RootRouter.recentAuditLogs().size)
     }
 }

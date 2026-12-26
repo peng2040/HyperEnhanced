@@ -35,9 +35,7 @@ object DeskClockAlarmSyncer {
 
     const val EXTERNAL_ID_MORNING = 910401
     const val EXTERNAL_ID_NOON = 910402
-    private const val ALARM_URI = "content://com.android.deskclock/alarm"
     private const val DEFAULT_ALERT_URI = "content://settings/system/alarm_alert"
-    private const val ACTION_MIUI_ALARM_CHANGED = "miui.intent.action.ALARM_CHANGED"
     private val syncMutex = Mutex()
 
     suspend fun previewPlan(
@@ -402,16 +400,8 @@ object DeskClockAlarmSyncer {
         return if (raw.equals("null", ignoreCase = true)) "" else raw
     }
 
-    internal fun escapeContentBindValue(input: String): String {
-        return input
-            .replace("'", "")
-            .replace("\"", "")
-            .replace("\n", " ")
-            .replace("\r", " ")
-            .trim()
-            .replace("\\", "\\\\")
-            .replace(":", "\\:")
-    }
+    internal fun escapeContentBindValue(input: String): String =
+        RootRouter.escapeContentBindValue(input)
 
     private fun buildSummary(plan: SmartAlarmPlan, countdown: CountdownEvaluation): String {
         val mPart = if (plan.morning.shouldEnable) "早课 ${plan.morning.timeText}" else "早课关闭"

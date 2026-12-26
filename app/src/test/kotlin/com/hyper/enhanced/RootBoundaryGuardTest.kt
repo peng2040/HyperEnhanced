@@ -15,9 +15,21 @@ class RootBoundaryGuardTest {
         "com.topjohnwu.superuser",
         "RootShell.",
         "import com.hyper.enhanced.root.RootShell",
+        "import com.hyper.enhanced.root.RootCaller.*",
         "Shell.cmd(",
-        "Shell.getShell("
+        "Shell.getShell(",
+        "ProcessBuilder(",
+        "Runtime.getRuntime().exec"
     )
+
+    private val allowedCallersByModule = mapOf(
+        "app" to setOf("APP_INIT", "APP_REPOSITORY"),
+        "feature-calendar" to setOf("FEATURE_CALENDAR"),
+        "feature-xiaoai" to setOf("FEATURE_XIAOAI"),
+        "feature-reminder" to setOf("FEATURE_REMINDER")
+    )
+
+    private val rootCallerRegex = Regex("""\bRootCaller\.([A-Z0-9_]+)\b""")
 
     @Test
     fun nonCoreRootModulesMustRouteAllRootAccessThroughRootRouter() {
@@ -66,6 +78,13 @@ class RootBoundaryGuardTest {
                     for (pattern in forbiddenPatterns) {
                         if (content.contains(pattern)) {
                             violations += "$rel: 发现越权 Root 引用 `$pattern`，请统一改走 RootRouter.dispatch"
+                        }
+                    }
+                    val allowedCallers = allowedCallersByModule[module].orEmpty()
+                    for (match in rootCallerRegex.findAll(content)) {
+                        val callerName = match.groupValues[1]
+                        if (callerName !in allowedCallers) {
+                            violations += "$rel: 模块 $module 不允许使用 RootCaller.$callerName"
                         }
                     }
                 }
