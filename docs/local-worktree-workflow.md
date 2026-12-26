@@ -31,9 +31,9 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Owner** | 你（人工调度） | 否（按需手改） | 审核 / 决定归档 | 可选 / 负责真机冒烟 | 最终拍板 |
 | **规划与设计** | 网页端 Gemini | 否 | 否（输出草稿） | 否 | 否 |
-| **功能开发（Contributor）** | 独立 Worktree（如 `D:\HyperEnhanced\fix-minimize_ROOT`） | 仅本功能范围 | 读本分支单；回填修复说明与状态 | 默认不跑；大改动/改公共接口可按需跑单模块 `compileDebugKotlin` | 仅本分支 `commit` |
+| **功能开发（Contributor）** | 独立 Worktree（如 `D:\HyperEnhanced\fix-minimize_ROOT`） | 仅本功能范围 | 默认强隔离下不跨目录读（贴正文）；放行后可读写本分支单 | 默认不跑；大改动/改公共接口可按需跑单模块 `compileDebugKotlin` | 默认强隔离下不执行 `git`（由主对话代管 `git -C` 提交）；放行后仅限本分支 `commit` |
 | **Code Review（Maintainer）** | 主目录 `D:\HyperEnhanced\main`（审查模式） | 否（严格只读） | 新建返工单 / Backlog 单；验关 | 否 | 只读命令 |
-| **集成验证与打包（CI）** | 主目录 `D:\HyperEnhanced\main`（执行模式） | 仅限合入冲突与集成修复 | 测试失败可提单；更新验证状态 | 是（先单测，后 Debug APK，再真机冒烟） | `merge` 与清理 |
+| **集成验证与打包（CI）** | 主目录 `D:\HyperEnhanced\main`（执行模式） | 仅限合入冲突与集成修复 | 测试失败可提单；更新验证状态 | 是（先单测，后 Debug APK，再真机冒烟） | 代管子分支 `commit`、`merge` 与清理 |
 
 ---
 
@@ -184,22 +184,32 @@ mkdir -p /d/HyperEnhanced/.issues/fix-minimize_ROOT /d/HyperEnhanced/.issues/bac
 在 AGY 中为每个 Worktree 打开独立窗口/对话，启动时附上以下约束模板：
 
 ```text
-当前工作区是主仓库 main 下的独立 Git Worktree，分支为 `fix/minimize_ROOT`。
+分支和检出已就绪（当前目录已检出主仓库 main 下的子分支 `fix/minimize_ROOT`）。
 本次任务目标：<用一句话描述目标>。
 
 【开发约束】
 1. 只修改本任务相关文件；建议修改范围：<模块/目录/文件列表>。
-2. 不要切换分支，不要私自执行 git merge / rebase / push。
+2. 保持当前强隔离即可，不需要执行任何 `git` 命令（不要切换分支、commit、merge、rebase 或 push）。
 3. 未经说明不要修改公共文件（settings.gradle.kts、build.gradle.kts、strings.xml、AndroidManifest.xml、:core-root/:core-hook/:core-ics 公共接口、Hook 注册入口、AboutScreen.kt、hma-zygisk/）；如确需改动，请在完成说明中单独列出。
 4. 默认不要运行 Gradle 全量构建、测试或打包任务；若本次改动较大或涉及跨模块接口，经确认复制 local.properties 后仅可运行单模块编译检查（如 .\gradlew.bat :<module>:compileDebugKotlin）。
-5. 开发完成后，列出本次改动文件、关键逻辑说明、新增/影响的单元测试点与真机验证点，并在当前分支完成 git commit，确保工作区干净。
+5. 开发完成后，列出本次改动文件、关键逻辑说明、新增/影响的单元测试点与真机验证点，后续 `git status` / `commit` / Review 统一回到主对话处理。
+```
+
+**强隔离收口（主对话代管提交）：**
+
+```powershell
+# 在拥有 D:\HyperEnhanced 权限的主对话（或本机终端）执行
+git -C D:\HyperEnhanced\fix-minimize_ROOT status
+git -C D:\HyperEnhanced\fix-minimize_ROOT diff --stat
+git -C D:\HyperEnhanced\fix-minimize_ROOT add <改动文件>
+git -C D:\HyperEnhanced\fix-minimize_ROOT commit -m "fix: <简短语义化说明>"
 ```
 
 **共享基线同步约定：**
 * 默认禁止子分支自行 `merge` / `rebase` 主线。
-* 若并行开发期间 `main` 先合入了共享底层接口（如 `:core-root` / `:core-hook`）导致子分支必须跟进，须由你**明确下达同步指令**后，再让对应 Worktree 执行一次基于 `main` 的更新。
+* 若并行开发期间 `main` 先合入了共享底层接口（如 `:core-root` / `:core-hook`）导致子分支必须跟进，须由你**明确下达同步指令**后，再由主对话（或已放行权限的 Worktree）执行一次基于 `main` 的更新。
 
-**完成标准：** 该 Worktree 内 `git status` 为干净状态（所有改动已 `commit`，避免后续 `git diff` 漏审）。
+**完成标准：** 通过主对话执行 `git -C D:\HyperEnhanced\<dir> status` 确认所有改动已 `commit` 且工作区干净（避免后续 `git diff` 漏审）。
 
 ---
 
@@ -282,7 +292,7 @@ git -C D:\HyperEnhanced\main merge-tree --write-tree main fix/minimize_ROOT
 每修完一条，将该 Issue 的 `status` 改为 `fixed`，并在“修复说明”里填写修改文件、关联 commit 哈希和简短自检备注；全部完成后回复简短汇总。
 ```
 
-*跨目录沙盒提示：若子窗口默认沙盒限制读取上级 `..\.issues\`，可在权限中放行该目录，或直接粘贴 Issue 正文给子窗口修复，再由你/主对话回填状态。*
+*跨目录沙盒与强隔离提示：若子窗口默认沙盒锁在 Worktree 目录内（无法读取上级 `..\.issues\` 或访问 `main\.git`），**推荐保持强隔离**：直接将 Issue 正文粘贴给子窗口，让其只改代码并回报改动说明；随后回到主对话代管 `git -C` 提交，并由主对话将对应 Issue 的 `status` 改为 `fixed` 及回填 commit 哈希。*
 
 #### 4.3 主对话按 Issue 增量复审并验关
 
@@ -371,7 +381,7 @@ mv /d/HyperEnhanced/.issues/fix-minimize_ROOT /d/HyperEnhanced/.issues/archive/f
 
 ## 五、Android / Hook 与 Windows 专项避坑清单
 
-* **跨目录沙盒权限：** 部分 AGY 窗口默认仅允许读写当前工作区根目录。打开 `D:\HyperEnhanced\fix-minimize_ROOT` 窗口前先确认能否访问 `..\.issues\`；受限时可放行该目录，或直接退回“粘贴 Issue 正文”。
+* **跨目录沙盒权限（AGY 强隔离推荐做法）：** 实测单独用 AGY 打开子 Worktree（如 `D:\HyperEnhanced\fix-minimize_ROOT`）时，沙盒默认锁死在当前目录，导致无法访问 `D:\HyperEnhanced\main\.git\worktrees\<dir>`（所有 `git` 命令失效）以及上级 `..\.issues\`。**推荐直接保持强隔离，不要把 `main\.git` 放行给子窗口**：让子窗口专心只改代码，由工作区覆盖 `D:\HyperEnhanced` 的主对话统一代管 `git -C` 提交、Review、合并与 `.issues\` 状态回填，安全性与可控性最高。
 * **防误提交敏感与大文件：** Review 阶段必查 `local.properties`、`keystore.properties`、`*.jks` / `*.keystore` / `*.p12`、`APKS/`、`references/`、`.cxx/` 与 `.issues/`。
 * **磁盘空间与 daemon 争抢：** 全局 Gradle 依赖缓存可复用，但每个执行过编译的 Worktree 都会生成独立 `build\` 目录；默认仅在主目录跑全量构建，子目录最多按需跑单模块 `compileDebugKotlin`。
 * **同设备 Debug APK 覆盖：** 若确需在同一台真机并存不同分支打出的 APK，可在本地调试变体临时配置 `applicationIdSuffix` 区分包名（注意勿误提交正式配置）。
@@ -388,6 +398,7 @@ mv /d/HyperEnhanced/.issues/fix-minimize_ROOT /d/HyperEnhanced/.issues/archive/f
 | 挂载已有分支 Worktree | `git -C D:\HyperEnhanced\main worktree add D:\HyperEnhanced\<dir> <branch>` |
 | 查看全部 Worktree | `git -C D:\HyperEnhanced\main worktree list` |
 | 不切目录查子工作区状态 | `git -C D:\HyperEnhanced\<dir> status` |
+| 主对话代管子工作区提交 | `git -C D:\HyperEnhanced\<dir> add <files>` / `git -C D:\HyperEnhanced\<dir> commit -m "<msg>"` |
 | 预检合并冲突（Git 2.38+） | `git -C D:\HyperEnhanced\main merge-tree --write-tree main <branch>` |
 | 查看分支自身提交与统计 | `git -C D:\HyperEnhanced\main log main..<branch> --oneline` / `git -C D:\HyperEnhanced\main diff --stat main...<branch>` |
 | 查看分支自身完整 Diff | `git -C D:\HyperEnhanced\main diff main...<branch>` |
