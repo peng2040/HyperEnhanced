@@ -247,8 +247,8 @@ fun AboutScreen(
                 rootOrigin.value = coords.positionInRoot()
             }
     ) {
-        // Expanded Hero proportion for commanding emblem & engraved flourish presentation
-        val heroAreaHeight = (maxHeight * 0.50f).coerceIn(420.dp, 480.dp)
+        // Golden-ratio (61.8%) Hero stage for commanding emblem & engraved flourish presentation
+        val heroAreaHeight = (maxHeight * 0.618f).coerceIn(480.dp, 580.dp)
         val actionBarPaddingPx = with(density) { heroAreaHeight.toPx() }.coerceAtLeast(1f)
         val logoPaddingPx = actionBarPaddingPx * 0.48f
         val logoFadeRangePx = with(density) { 84.dp.toPx() }.coerceAtLeast(1f)
@@ -309,13 +309,13 @@ fun AboutScreen(
                         showTrack = prefs.dynamicLogoShowTrack,
                         opacityPercent = prefs.dynamicLogoOpacityPercent,
                         animate = shouldAnimateAurora,
-                        size = 144.dp
+                        size = 168.dp
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
                     AboutEditorialTitle(titleGradient = titleGradient)
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 val versionBadgeText = when (BuildConfig.BUILD_CHANNEL) {
                     "private" -> "v$appVersion | Private"
@@ -552,13 +552,13 @@ private fun AboutEditorialTitle(
             text = "HYPER",
             style = TextStyle(
                 fontFamily = HyperEyebrowFont,
-                fontSize = 22.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Light,
-                letterSpacing = 11.5.sp,
+                letterSpacing = 12.5.sp,
                 brush = Brush.verticalGradient(colors = eyebrowGradient)
             ),
             modifier = Modifier
-                .padding(start = 11.5.dp)
+                .padding(start = 12.5.dp)
                 .offset(y = 2.dp)
         )
         Image(
@@ -566,8 +566,8 @@ private fun AboutEditorialTitle(
             contentDescription = "Enhanced",
             contentScale = ContentScale.Fit,
             modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .widthIn(max = 330.dp)
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 356.dp)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
