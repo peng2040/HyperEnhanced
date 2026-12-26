@@ -7,8 +7,14 @@
  * Modified for HyperEnhanced integration (2026-12-26):
  *   - Ported to native libxposed 102 API with zero DexKit dependency.
  *   - Strict three-layer gating with zero-side-effect disabling and live toggle checks.
- *   - Added hierarchy lookup and instance guards for Layer 3 popup/dialog onCreate hooks.
- *   - Added thread-safe caching for Layer 2 typeList field and Layer 4 resource IDs.
+ *   - Added R8-proof dynamic resolution for HyperOS 4 (MIUIContactsT 18.30.00.60+):
+ *     * Layer 2 hooks RecyclerView#setAdapter and fingerprints ContainerAdapter by field types,
+ *       resolving getItemCount via RecyclerView$Adapter's unique abstract zero-arg int method.
+ *     * Layer 3 hooks Fragment#onCreate to catch obfuscated RecommendDialogFragment by
+ *       tag/arguments and invokes DialogFragment's private (boolean, boolean, boolean) dismissInternal.
+ *     * Layer 4 hooks all public non-static void 0/ArrayList methods on SimContainerView
+ *       (covering obfuscated refresh methods like O0()) with text-matching fallback.
+ *   - Added thread-safe caching for field/method lookups and Layer 4 resource IDs.
  *   - Added per-layer health status reporting to hyper_enhanced_hook_status.json.
  *
  * This program is free software: you can redistribute it and/or modify
@@ -19,6 +25,7 @@
 package com.hyper.enhanced.hook
 
 import android.app.Activity
+import android.content.DialogInterface
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
@@ -81,6 +88,11 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
 
     private val configCache = ConcurrentHashMap<String, CachedConfig>()
     private val typeListFieldCache = ConcurrentHashMap<Class<*>, Field>()
+    private val adapterFingerprintCache = ConcurrentHashMap<Class<*>, Boolean>()
+    private val hookedAdapterClasses = ConcurrentHashMap.newKeySet<Class<*>>()
+    private val dismissInternalCache = ConcurrentHashMap<Class<*>, Method>()
+    private val fragmentTagMethodCache = ConcurrentHashMap<Class<*>, Method>()
+    private val fragmentArgsMethodCache = ConcurrentHashMap<Class<*>, Method>()
 
     @Volatile
     private var layer4Resources: Layer4Resources? = null
@@ -235,83 +247,134 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
 
     private fun hookContainerAdapter(classLoader: ClassLoader, dataDir: String): Boolean {
         return runCatching {
+            val commonProductClass = findClassIfExists(classLoader, CLS_COMMON_PRODUCT)
             val adapterClazz = findClassIfExists(classLoader, CLS_CONTAINER_ADAPTER)
-            if (adapterClazz == null) {
-                module.log(Log.INFO, TAG, "ContainerAdapter not found, skip Layer2")
+            if (adapterClazz != null) {
+                val installed = installContainerAdapterHooks(adapterClazz, commonProductClass, dataDir)
+                if (installed) {
+                    hookedAdapterClasses.add(adapterClazz)
+                    return true
+                }
+            }
+
+            // R8 fallback: hook RecyclerView#setAdapter and fingerprint obfuscated ContainerAdapter
+            val rvClass = findClassIfExists(classLoader, CLS_RECYCLER_VIEW)
+            val baseAdapterClass = findClassIfExists(classLoader, CLS_RECYCLER_VIEW_ADAPTER)
+            if (rvClass == null || baseAdapterClass == null || commonProductClass == null) {
+                module.log(Log.INFO, TAG, "RecyclerView or CommonProduct not found, skip Layer2")
                 return false
             }
-            val commonProductClass = findClassIfExists(classLoader, CLS_COMMON_PRODUCT)
+            val contactNoCardClass = findClassIfExists(classLoader, CLS_CONTACT_NO_CARD)
+            val packageDataListenerClass = findClassIfExists(classLoader, CLS_PACKAGE_DATA_LISTENER)
+            if (contactNoCardClass == null && packageDataListenerClass == null) {
+                module.log(Log.INFO, TAG, "No fingerprint marker classes for ContainerAdapter, skip Layer2")
+                return false
+            }
 
-            // Part A: 阻止充话费(viewType=4)和更多服务(viewType=6)的数据填充
-            var blockedCount = 0
-            if (commonProductClass != null) {
-                for (m in adapterClazz.declaredMethods) {
-                    val params = m.parameterTypes
-                    if (m.returnType == Void.TYPE && params.isNotEmpty() && params[0] == commonProductClass) {
-                        runCatching {
-                            val builder = module.hook(m)
-                            if (module.apiVersion >= 102) {
-                                builder.setId("contacts_bh:l2a_${m.name}_${params.size}")
+            val setAdapterMethod = rvClass.getDeclaredMethod("setAdapter", baseAdapterClass)
+            val builder = module.hook(setAdapterMethod)
+            if (module.apiVersion >= 102) {
+                builder.setId("contacts_bh:l2_rv_setAdapter")
+            }
+            builder.intercept { chain ->
+                if (loadConfig(dataDir).isEffective) {
+                    val adapter = chain.getArg(0)
+                    if (adapter != null) {
+                        val candidateClass = adapter.javaClass
+                        val matched = adapterFingerprintCache.getOrPut(candidateClass) {
+                            isBusinessHallContainerAdapter(
+                                adapterClass = candidateClass,
+                                baseAdapterClass = baseAdapterClass,
+                                commonProductClass = commonProductClass,
+                                contactNoCardClass = contactNoCardClass,
+                                packageDataListenerClass = packageDataListenerClass
+                            )
+                        }
+                        if (matched && hookedAdapterClasses.add(candidateClass)) {
+                            module.log(Log.INFO, TAG, "Layer2: dynamically matched ContainerAdapter=${candidateClass.name}")
+                            val ok = installContainerAdapterHooks(candidateClass, commonProductClass, dataDir)
+                            if (!ok) {
+                                hookedAdapterClasses.remove(candidateClass)
                             }
-                            builder.intercept { chain ->
-                                if (loadConfig(dataDir).isEffective) {
-                                    null
-                                } else {
-                                    chain.proceed()
-                                }
-                            }
-                            blockedCount++
-                        }.onFailure { t ->
-                            module.log(Log.WARN, TAG, "Layer2A hook failed (${m.name}): ${t.message}")
                         }
                     }
                 }
+                chain.proceed()
             }
-            module.log(Log.INFO, TAG, "Layer2A: blocked $blockedCount data setters")
-
-            // Part B: getItemCount 过滤 viewType（兜底）
-            var itemCountHooked = false
-            val itemCountMethod = findMethodByNames(adapterClazz, "getItemCount", "r")
-                ?: findFirstPublicIntMethod(adapterClazz)
-            if (itemCountMethod != null) {
-                runCatching {
-                    val builder = module.hook(itemCountMethod)
-                    if (module.apiVersion >= 102) {
-                        builder.setId("contacts_bh:l2b_${itemCountMethod.name}")
-                    }
-                    builder.intercept { chain ->
-                        val result = chain.proceed()
-                        if (!loadConfig(dataDir).isEffective) {
-                            return@intercept result
-                        }
-                        val target = chain.thisObject ?: return@intercept result
-                        val typeList = findTypeList(target) ?: return@intercept result
-                        if (typeList.isEmpty()) return@intercept result
-
-                        var needsFilter = false
-                        for (type in typeList) {
-                            if (isBlockedType(type)) {
-                                needsFilter = true
-                                break
-                            }
-                        }
-                        if (!needsFilter) return@intercept result
-
-                        typeList.removeIf { isBlockedType(it) }
-                        typeList.size
-                    }
-                    itemCountHooked = true
-                    module.log(Log.INFO, TAG, "Layer2B: hooked ${itemCountMethod.name}")
-                }.onFailure { t ->
-                    module.log(Log.WARN, TAG, "Layer2B error: ${t.message}", t)
-                }
-            }
-
-            blockedCount > 0 || itemCountHooked
+            module.log(Log.INFO, TAG, "Layer2: installed RecyclerView#setAdapter guard for obfuscated ContainerAdapter")
+            true
         }.getOrElse { t ->
             module.log(Log.ERROR, TAG, "Layer2 error: ${t.message}", t)
             false
         }
+    }
+
+    private fun installContainerAdapterHooks(
+        adapterClazz: Class<*>,
+        commonProductClass: Class<*>?,
+        dataDir: String
+    ): Boolean {
+        // Part A: 阻止充话费(viewType=4)和更多服务(viewType=6)的数据填充
+        var blockedCount = 0
+        if (commonProductClass != null) {
+            for (m in adapterClazz.declaredMethods) {
+                val params = m.parameterTypes
+                if (m.returnType == Void.TYPE && params.isNotEmpty() && params[0] == commonProductClass) {
+                    runCatching {
+                        val builder = module.hook(m)
+                        if (module.apiVersion >= 102) {
+                            builder.setId("contacts_bh:l2a_${adapterClazz.name}_${m.name}_${params.size}")
+                        }
+                        builder.intercept { chain ->
+                            if (loadConfig(dataDir).isEffective) {
+                                null
+                            } else {
+                                chain.proceed()
+                            }
+                        }
+                        blockedCount++
+                    }.onFailure { t ->
+                        module.log(Log.WARN, TAG, "Layer2A hook failed (${adapterClazz.name}#${m.name}): ${t.message}")
+                    }
+                }
+            }
+        }
+        module.log(Log.INFO, TAG, "Layer2A (${adapterClazz.name}): blocked $blockedCount data setters")
+
+        // Part B: getItemCount 过滤 viewType（兜底）
+        var itemCountHooked = false
+        val itemCountMethod = findRecyclerViewAdapterItemCountMethod(adapterClazz)
+            ?: findMethodByNames(adapterClazz, "getItemCount", "o", "r")
+        if (itemCountMethod != null) {
+            runCatching {
+                val builder = module.hook(itemCountMethod)
+                if (module.apiVersion >= 102) {
+                    builder.setId("contacts_bh:l2b_${adapterClazz.name}_${itemCountMethod.name}")
+                }
+                builder.intercept { chain ->
+                    val result = chain.proceed()
+                    if (!loadConfig(dataDir).isEffective) {
+                        return@intercept result
+                    }
+                    val target = chain.thisObject ?: return@intercept result
+                    val typeList = findTypeList(target) ?: return@intercept result
+                    if (typeList.isEmpty()) return@intercept result
+
+                    if (!filterBlockedViewTypes(typeList)) {
+                        return@intercept result
+                    }
+                    typeList.size
+                }
+                itemCountHooked = true
+                module.log(Log.INFO, TAG, "Layer2B (${adapterClazz.name}): hooked ${itemCountMethod.name}")
+            }.onFailure { t ->
+                module.log(Log.WARN, TAG, "Layer2B error (${adapterClazz.name}): ${t.message}", t)
+            }
+        } else {
+            module.log(Log.WARN, TAG, "Layer2B (${adapterClazz.name}): getItemCount not resolved")
+        }
+
+        return blockedCount > 0 || itemCountHooked
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -319,18 +382,7 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         val adapterClass = adapter.javaClass
         typeListFieldCache[adapterClass]?.let { cached ->
             val value = runCatching { cached.get(adapter) }.getOrNull()
-            if (value is ArrayList<*>) {
-                if (value.isEmpty() || value[0] is Int) {
-                    return value as ArrayList<Int>
-                }
-            }
-        }
-
-        for (name in arrayOf("r", "f19765r")) {
-            val field = findFieldInHierarchy(adapterClass, name) ?: continue
-            val value = runCatching { field.get(adapter) }.getOrNull()
-            if (value is ArrayList<*> && value.isNotEmpty() && value[0] is Int) {
-                typeListFieldCache[adapterClass] = field
+            if (value is ArrayList<*> && (value.isEmpty() || value[0] is Int)) {
                 return value as ArrayList<Int>
             }
         }
@@ -378,6 +430,29 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
                     dialogHooked = true
                     module.log(Log.INFO, TAG, "Layer3: hooked RecommendDialogFragment via ${onCreate.declaringClass.name}#onCreate")
                 }
+            } else {
+                // R8 fallback: hook Fragment#onCreate and match RecommendDialogFragment by DialogFragment + tag/args
+                val fragmentClazz = findClassIfExists(classLoader, CLS_FRAGMENT)
+                if (fragmentClazz != null) {
+                    val onCreate = fragmentClazz.getDeclaredMethod("onCreate", Bundle::class.java)
+                    val builder = module.hook(onCreate)
+                    if (module.apiVersion >= 102) {
+                        builder.setId("contacts_bh:l3_fragment_onCreate")
+                    }
+                    builder.intercept { chain ->
+                        val result = chain.proceed()
+                        val target = chain.thisObject
+                        if (target is DialogInterface.OnDismissListener && loadConfig(dataDir).isEffective) {
+                            if (isBusinessHallRecommendDialog(target)) {
+                                module.log(Log.INFO, TAG, "Layer3: dismissing matched RecommendDialog (${target.javaClass.name})")
+                                dismissDialog(target)
+                            }
+                        }
+                        result
+                    }
+                    dialogHooked = true
+                    module.log(Log.INFO, TAG, "Layer3: installed Fragment#onCreate guard for obfuscated RecommendDialogFragment")
+                }
             }
         }.onFailure { t ->
             module.log(Log.WARN, TAG, "Layer3 dialog error: ${t.message}", t)
@@ -397,7 +472,7 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
                         val target = chain.thisObject
                         if (target != null && popupClazz.isInstance(target) && loadConfig(dataDir).isEffective) {
                             if (target is Activity) {
-                                runCatching { target.finish() }
+                                runCatching { target.finish() }.getOrNull()
                             } else {
                                 invokeNoArgMethodInHierarchy(target, "finish")
                             }
@@ -415,8 +490,27 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         return dialogHooked || popupHooked
     }
 
+    private fun isBusinessHallRecommendDialog(target: Any): Boolean {
+        if (target !is DialogInterface.OnDismissListener) return false
+        val tag = invokeZeroArgObjectMethod(target, "getTag", fragmentTagMethodCache) as? String
+        if (tag == RECOMMEND_DIALOG_TAG) return true
+        val args = invokeZeroArgObjectMethod(target, "getArguments", fragmentArgsMethodCache) as? Bundle
+        return args != null && args.containsKey("pictureURL") && args.containsKey("redirectURL")
+    }
+
     private fun dismissDialog(fragment: Any) {
-        for (name in arrayOf("dismiss", "I1", "dismissAllowingStateLoss")) {
+        val targetClass = fragment.javaClass
+        val dismissInternal = dismissInternalCache[targetClass]
+            ?: findDismissInternalMethod(targetClass)?.also { dismissInternalCache[targetClass] = it }
+        if (dismissInternal != null) {
+            val invoked = runCatching {
+                dismissInternal.isAccessible = true
+                dismissInternal.invoke(fragment, true, false, false)
+                true
+            }.getOrDefault(false)
+            if (invoked) return
+        }
+        for (name in DISMISS_FALLBACK_NAMES) {
             if (invokeNoArgMethodInHierarchy(fragment, name)) {
                 return
             }
@@ -434,12 +528,19 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
             }
 
             var hookedCount = 0
-            for (name in SIM_TAB_METHOD_NAMES) {
+            for (method in clazz.declaredMethods) {
+                val mods = method.modifiers
+                if (!Modifier.isPublic(mods) || Modifier.isStatic(mods)) continue
+                if (method.returnType != Void.TYPE) continue
+                val params = method.parameterTypes
+                val matchedSignature = params.isEmpty() ||
+                    (params.size == 1 && params[0] == ArrayList::class.java)
+                if (!matchedSignature) continue
+
                 runCatching {
-                    val method = clazz.getDeclaredMethod(name)
                     val builder = module.hook(method)
                     if (module.apiVersion >= 102) {
-                        builder.setId("contacts_bh:l4_${name}_0")
+                        builder.setId("contacts_bh:l4_${method.name}_${params.size}")
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
@@ -449,24 +550,11 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
                         result
                     }
                     hookedCount++
-                }
-                runCatching {
-                    val method = clazz.getDeclaredMethod(name, ArrayList::class.java)
-                    val builder = module.hook(method)
-                    if (module.apiVersion >= 102) {
-                        builder.setId("contacts_bh:l4_${name}_list")
-                    }
-                    builder.intercept { chain ->
-                        val result = chain.proceed()
-                        if (loadConfig(dataDir).isEffective) {
-                            chain.thisObject?.let { fixSimTabTexts(it) }
-                        }
-                        result
-                    }
-                    hookedCount++
+                }.onFailure { t ->
+                    module.log(Log.WARN, TAG, "Layer4 hook failed (${method.name}): ${t.message}")
                 }
             }
-            module.log(Log.INFO, TAG, "Layer4: hooked $hookedCount methods")
+            module.log(Log.INFO, TAG, "Layer4: hooked $hookedCount methods on SimContainerView")
             hookedCount > 0
         }.getOrElse { t ->
             module.log(Log.ERROR, TAG, "Layer4 error: ${t.message}", t)
@@ -478,8 +566,15 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         if (viewObj !is ViewGroup) return
         val resources = resolveLayer4Resources(viewObj)
         val adText = resources.adText
-        if (adText.isNullOrEmpty() || resources.tvId == 0) return
-        scanAndFixTabs(viewObj, adText, resources.tvId, resources.dotId)
+        if (adText.isNullOrEmpty()) return
+        val fixedById = if (resources.tvId != 0) {
+            scanAndFixTabsById(viewObj, adText, resources.tvId, resources.dotId)
+        } else {
+            false
+        }
+        if (!fixedById) {
+            scanAndFixTabsByText(viewObj, adText, resources.dotId)
+        }
     }
 
     private fun resolveLayer4Resources(view: View): Layer4Resources {
@@ -497,7 +592,7 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         }
     }
 
-    private fun scanAndFixTabs(root: ViewGroup, adText: String, tvId: Int, dotId: Int) {
+    private fun scanAndFixTabsById(root: ViewGroup, adText: String, tvId: Int, dotId: Int): Boolean {
         val count = root.childCount
         var matchCount = 0
         for (i in 0 until count) {
@@ -507,6 +602,7 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         }
 
         if (count > 1 && matchCount == count) {
+            var fixed = false
             for (i in 0 until count) {
                 val child = root.getChildAt(i)
                 val tv = child.findViewById<View>(tvId)
@@ -517,7 +613,39 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
                         if (dotId != 0) {
                             child.findViewById<View>(dotId)?.visibility = View.GONE
                         }
+                        fixed = true
                     }
+                }
+            }
+            return fixed
+        }
+
+        var fixed = false
+        for (i in 0 until count) {
+            val child = root.getChildAt(i)
+            if (child is ViewGroup) {
+                if (scanAndFixTabsById(child, adText, tvId, dotId)) {
+                    fixed = true
+                }
+            }
+        }
+        return fixed
+    }
+
+    private fun scanAndFixTabsByText(root: ViewGroup, adText: String, dotId: Int) {
+        val count = root.childCount
+        var tabsWithText = 0
+        for (i in 0 until count) {
+            if (containsTextView(root.getChildAt(i))) {
+                tabsWithText++
+            }
+        }
+
+        if (count > 1 && tabsWithText == count) {
+            for (i in 0 until count) {
+                val tab = root.getChildAt(i)
+                if (replaceAdTextInSubtree(tab, adText, "SIM ${i + 1}") && dotId != 0) {
+                    tab.findViewById<View>(dotId)?.visibility = View.GONE
                 }
             }
             return
@@ -526,9 +654,37 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         for (i in 0 until count) {
             val child = root.getChildAt(i)
             if (child is ViewGroup) {
-                scanAndFixTabs(child, adText, tvId, dotId)
+                scanAndFixTabsByText(child, adText, dotId)
             }
         }
+    }
+
+    private fun containsTextView(view: View): Boolean {
+        if (view is TextView) return true
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (containsTextView(view.getChildAt(i))) return true
+            }
+        }
+        return false
+    }
+
+    private fun replaceAdTextInSubtree(view: View, adText: String, replacement: String): Boolean {
+        var replaced = false
+        if (view is TextView) {
+            val text = view.text
+            if (text != null && text.toString() == adText) {
+                view.text = replacement
+                replaced = true
+            }
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (replaceAdTextInSubtree(view.getChildAt(i), adText, replacement)) {
+                    replaced = true
+                }
+            }
+        }
+        return replaced
     }
 
     // ===== Config & Health Helpers =====
@@ -584,8 +740,10 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
             tmp.writeText(payload, Charsets.UTF_8)
             if (!tmp.renameTo(file)) {
                 file.writeText(payload, Charsets.UTF_8)
-                runCatching { tmp.delete() }
+                tmp.delete()
             }
+        }.onFailure { t ->
+            module.log(Log.WARN, TAG, "Failed to write status file $path: ${t.message}")
         }
     }
 
@@ -600,18 +758,29 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         const val DE_STATUS_PATH = "/data/user_de/0/com.android.contacts/files/$STATUS_FILENAME"
 
         private const val CLS_RECOMMEND_DATA = "com.mobile.businesshall.bean.RecommendResponse\$Data"
+        private const val CLS_CONTACT_NO_CARD =
+            "com.mobile.businesshall.bean.RecommendResponse\$Data\$ContactNoCard"
         private const val CLS_COMMON_PRODUCT = "com.mobile.businesshall.bean.CommonProduct"
+        private const val CLS_PACKAGE_DATA_LISTENER =
+            "com.mobile.businesshall.widget.PackageDataView\$b"
         private const val CLS_CONTAINER_ADAPTER =
             "com.mobile.businesshall.ui.main.home.homeDecompose.ContainerAdapter"
+        private const val CLS_RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
+        private const val CLS_RECYCLER_VIEW_ADAPTER =
+            "androidx.recyclerview.widget.RecyclerView\$Adapter"
+        private const val CLS_FRAGMENT = "androidx.fragment.app.Fragment"
         private const val CLS_RECOMMEND_DIALOG =
             "com.mobile.businesshall.ui.main.home.RecommendDialogFragment"
         private const val CLS_RECOMMEND_POPUP =
             "com.mobile.businesshall.ui.common.RecommendPopupActivity"
         private const val CLS_SIM_CONTAINER = "com.mobile.businesshall.widget.SimContainerView"
 
+        private const val RECOMMEND_DIALOG_TAG = "RecommendDialog"
+
         // viewType 常量（ContainerAdapter 内部映射）：
         // 0=套餐用量(保留) 1=无SIM提示(保留) 2=SIM推荐(广告) 3=有卡推荐Banner(广告)
         // 4=充话费(屏蔽) 5=流量(保留) 6=更多服务(屏蔽) 7=无卡推荐(广告) 8=底部按钮(保留)
+        // 9=网络失败(保留) 10=头部提示(保留)
         private val BLOCKED_VIEW_TYPES = intArrayOf(2, 3, 4, 6, 7)
 
         private val AD_GETTER_METHODS = arrayOf(
@@ -625,15 +794,98 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
             "getContactIndexVirtualCard"
         )
 
-        private val SIM_TAB_METHOD_NAMES = arrayOf(
-            "setItems", "setSimInfoList", "d", "f", "a", "b", "c"
+        private val DISMISS_FALLBACK_NAMES = arrayOf(
+            "dismissAllowingStateLoss", "dismiss", "W1", "V1", "I1"
         )
 
-        private fun isBlockedType(type: Int): Boolean {
+        internal fun isBlockedType(type: Int): Boolean {
             for (blocked in BLOCKED_VIEW_TYPES) {
                 if (type == blocked) return true
             }
             return false
+        }
+
+        internal fun filterBlockedViewTypes(typeList: MutableList<Int>): Boolean {
+            var needsFilter = false
+            for (type in typeList) {
+                if (isBlockedType(type)) {
+                    needsFilter = true
+                    break
+                }
+            }
+            if (!needsFilter) return false
+            typeList.removeIf { isBlockedType(it) }
+            return true
+        }
+
+        internal fun isBusinessHallContainerAdapter(
+            adapterClass: Class<*>,
+            baseAdapterClass: Class<*>,
+            commonProductClass: Class<*>,
+            contactNoCardClass: Class<*>?,
+            packageDataListenerClass: Class<*>?
+        ): Boolean {
+            var hasCommonProduct = false
+            var hasSecondMarker = false
+            var current: Class<*>? = adapterClass
+            while (current != null && current != baseAdapterClass && current != Any::class.java) {
+                for (field in current.declaredFields) {
+                    val fType = field.type
+                    if (fType == commonProductClass) {
+                        hasCommonProduct = true
+                    } else if ((contactNoCardClass != null && fType == contactNoCardClass) ||
+                        (packageDataListenerClass != null && fType == packageDataListenerClass)
+                    ) {
+                        hasSecondMarker = true
+                    }
+                    if (hasCommonProduct && hasSecondMarker) return true
+                }
+                current = current.superclass
+            }
+            return false
+        }
+
+        internal fun findAbstractZeroArgIntMethod(baseClass: Class<*>): Method? {
+            val matches = baseClass.declaredMethods.filter { m ->
+                Modifier.isAbstract(m.modifiers) &&
+                    m.parameterCount == 0 &&
+                    m.returnType == Int::class.javaPrimitiveType
+            }
+            return matches.singleOrNull()
+        }
+
+        internal fun findRecyclerViewAdapterItemCountMethod(adapterClazz: Class<*>): Method? {
+            var current: Class<*>? = adapterClazz.superclass
+            while (current != null && current != Any::class.java) {
+                if (current.name == CLS_RECYCLER_VIEW_ADAPTER ||
+                    current.name.endsWith("RecyclerView\$Adapter")
+                ) {
+                    val abstractMethod = findAbstractZeroArgIntMethod(current) ?: break
+                    return findMethodInHierarchy(adapterClazz, abstractMethod.name)
+                }
+                current = current.superclass
+            }
+            return null
+        }
+
+        internal fun findDismissInternalMethod(startClass: Class<*>): Method? {
+            var current: Class<*>? = startClass
+            while (current != null && current != Any::class.java) {
+                for (m in current.declaredMethods) {
+                    if (!Modifier.isPrivate(m.modifiers)) continue
+                    if (m.returnType != Void.TYPE) continue
+                    val params = m.parameterTypes
+                    if (params.size == 3 &&
+                        params[0] == Boolean::class.javaPrimitiveType &&
+                        params[1] == Boolean::class.javaPrimitiveType &&
+                        params[2] == Boolean::class.javaPrimitiveType
+                    ) {
+                        return m
+                    }
+                }
+                current = current.superclass
+            }
+            return null
         }
 
         private fun findClassIfExists(classLoader: ClassLoader, name: String): Class<*>? {
@@ -642,21 +894,8 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
 
         private fun findMethodByNames(clazz: Class<*>, vararg names: String): Method? {
             for (name in names) {
-                runCatching { return clazz.getDeclaredMethod(name) }
-            }
-            return null
-        }
-
-        private fun findFirstPublicIntMethod(clazz: Class<*>): Method? {
-            for (m in clazz.declaredMethods) {
-                val mods = m.modifiers
-                if (m.parameterCount == 0 &&
-                    m.returnType == Int::class.javaPrimitiveType &&
-                    Modifier.isPublic(mods) &&
-                    !Modifier.isStatic(mods)
-                ) {
-                    return m
-                }
+                val found = runCatching { clazz.getDeclaredMethod(name) }.getOrNull()
+                if (found != null) return found
             }
             return null
         }
@@ -668,23 +907,28 @@ internal class ContactsBusinessHallAdBlockHook(private val module: XposedModule)
         ): Method? {
             var current: Class<*>? = startClass
             while (current != null && current != Any::class.java) {
-                runCatching {
-                    return current.getDeclaredMethod(name, *parameterTypes)
-                }
+                val found = runCatching {
+                    current.getDeclaredMethod(name, *parameterTypes)
+                }.getOrNull()
+                if (found != null) return found
                 current = current.superclass
             }
             return null
         }
 
-        private fun findFieldInHierarchy(startClass: Class<*>, name: String): Field? {
-            var current: Class<*>? = startClass
-            while (current != null && current != Any::class.java) {
-                runCatching {
-                    return current.getDeclaredField(name).apply { isAccessible = true }
-                }
-                current = current.superclass
-            }
-            return null
+        private fun invokeZeroArgObjectMethod(
+            target: Any,
+            methodName: String,
+            cache: ConcurrentHashMap<Class<*>, Method>
+        ): Any? {
+            val clazz = target.javaClass
+            val method = cache[clazz]
+                ?: findMethodInHierarchy(clazz, methodName)?.also { cache[clazz] = it }
+                ?: return null
+            return runCatching {
+                method.isAccessible = true
+                method.invoke(target)
+            }.getOrNull()
         }
 
         private fun invokeNoArgMethodInHierarchy(target: Any, methodName: String): Boolean {
