@@ -2984,7 +2984,12 @@ private fun SettingsTab(
         prefs.enableLiquidGlass -> "液态玻璃"
         else -> "毛玻璃"
     }
-    val themeSummary = "$themeModeLabel · $blurLabel · ${prefs.uiScalePercent}%"
+    val themeSummary = buildList {
+        add(themeModeLabel)
+        if (prefs.enableMonet) add("莫奈")
+        add(blurLabel)
+        add("${prefs.uiScalePercent}%")
+    }.joinToString(" · ")
 
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(

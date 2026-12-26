@@ -100,7 +100,10 @@ data class ModulePreferences(
     val passkeySecurityCenter: Boolean = true,
     val passkeyScanner: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val enableMonet: Boolean = false,
+    val enableMonet: Boolean = true,
+    val monetKeyColorIndex: Int = 0,
+    val monetPaletteStyle: Int = 0,
+    val monetColorSpec: Int = 0,
     val enableBlur: Boolean = true,
     val enableLiquidGlass: Boolean = true,
     val uiScalePercent: Int = 100,
@@ -223,7 +226,10 @@ class HyperEnhancedRepository(private val context: Context) {
             passkeySecurityCenter = prefs.getBoolean("passkey_security_center", true),
             passkeyScanner = prefs.getBoolean("passkey_scanner", true),
             themeMode = themeMode,
-            enableMonet = prefs.getBoolean("enable_monet", false),
+            enableMonet = prefs.getBoolean("enable_monet", true),
+            monetKeyColorIndex = prefs.getInt("monet_key_color_index", 0).coerceIn(0, 7),
+            monetPaletteStyle = prefs.getInt("monet_palette_style", 0).coerceAtLeast(0),
+            monetColorSpec = prefs.getInt("monet_color_spec", 0).coerceIn(0, 1),
             enableBlur = prefs.getBoolean("enable_blur", true),
             enableLiquidGlass = prefs.getBoolean("enable_liquid_glass", true),
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
@@ -292,6 +298,9 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("passkey_scanner", updated.passkeyScanner)
             .putString("theme_mode", updated.themeMode.name)
             .putBoolean("enable_monet", updated.enableMonet)
+            .putInt("monet_key_color_index", updated.monetKeyColorIndex.coerceIn(0, 7))
+            .putInt("monet_palette_style", updated.monetPaletteStyle.coerceAtLeast(0))
+            .putInt("monet_color_spec", updated.monetColorSpec.coerceIn(0, 1))
             .putBoolean("enable_blur", updated.enableBlur)
             .putBoolean("enable_liquid_glass", updated.enableLiquidGlass)
             .putInt("ui_scale_percent", updated.uiScalePercent.coerceIn(85, 110))

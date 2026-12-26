@@ -47,13 +47,18 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeColorSpec
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val UI_SCALE_STEPS = listOf(85, 90, 95, 100, 105, 110)
+private val MONET_PALETTE_STYLE_LABELS = ThemePaletteStyle.entries.map(::monetPaletteStyleLabel)
+private val MONET_COLOR_SPEC_LABELS = ThemeColorSpec.entries.map { it.name }
 private val ThemeSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
 @Composable
@@ -158,11 +163,60 @@ fun ThemeSettingsScreen(
                     )
                     HyperSwitchPreference(
                         title = "启用 Monet 颜色",
+                        summary = "自动从系统壁纸或自选主色生成动态配色",
                         checked = prefs.enableMonet,
                         onCheckedChange = { enabled ->
                             onUpdatePrefs(prefs.copy(enableMonet = enabled))
                         }
                     )
+                    if (prefs.enableMonet) {
+                        val safeKeyColorIndex = prefs.monetKeyColorIndex.coerceIn(0, HYPER_MONET_KEY_COLOR_LABELS.lastIndex)
+                        OverlayDropdownPreference(
+                            title = "取色来源",
+                            items = HYPER_MONET_KEY_COLOR_LABELS,
+                            selectedIndex = safeKeyColorIndex,
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            onSelectedIndexChange = { idx ->
+                                onUpdatePrefs(prefs.copy(monetKeyColorIndex = idx))
+                            }
+                        )
+                        if (safeKeyColorIndex > 0) {
+                            val currentStyle = resolveMonetPaletteStyle(prefs.monetPaletteStyle)
+                            val safeStyleIndex = ThemePaletteStyle.entries.indexOf(currentStyle).coerceAtLeast(0)
+                            OverlayDropdownPreference(
+                                title = "色板风格",
+                                items = MONET_PALETTE_STYLE_LABELS,
+                                selectedIndex = safeStyleIndex,
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                onSelectedIndexChange = { idx ->
+                                    onUpdatePrefs(prefs.copy(monetPaletteStyle = idx))
+                                }
+                            )
+                            val isCmf = currentStyle == ThemePaletteStyle.Cmf
+                            val isSpec2025Supported = currentStyle in HYPER_MONET_SPEC_2025_STYLES
+                            val (colorSpecItems, colorSpecIndex, colorSpecEnabled) = when {
+                                isCmf -> Triple(listOf("Spec2026"), 0, false)
+                                !isSpec2025Supported -> Triple(listOf("Spec2021"), 0, false)
+                                else -> Triple(
+                                    MONET_COLOR_SPEC_LABELS,
+                                    prefs.monetColorSpec.coerceIn(0, MONET_COLOR_SPEC_LABELS.lastIndex),
+                                    true
+                                )
+                            }
+                            OverlayDropdownPreference(
+                                title = "色彩规范",
+                                enabled = colorSpecEnabled,
+                                items = colorSpecItems,
+                                selectedIndex = colorSpecIndex,
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                onSelectedIndexChange = { idx ->
+                                    if (colorSpecEnabled) {
+                                        onUpdatePrefs(prefs.copy(monetColorSpec = idx))
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
