@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -92,6 +93,8 @@ import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.ui.motion.HyperMotion
 import com.hyper.enhanced.ui.motion.rememberHyperHaptics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -155,6 +158,7 @@ import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import kotlin.math.abs
 
 @Serializable
@@ -586,8 +590,6 @@ fun HyperEnhancedRoot(
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val isOnHomeTab by remember(pagerState) { derivedStateOf { pagerState.currentPage == 0 } }
-
     val navItems = remember {
         listOf(
             HyperNavTab("主页", MiuixIcons.Symbol.HomeScreen),
@@ -595,6 +597,39 @@ fun HyperEnhancedRoot(
             HyperNavTab("关于", MiuixIcons.Symbol.Info)
         )
     }
+
+    // Commit tab selection synchronously on release so GlassNavigationBar's indicator settles
+    // directly onto the destination instead of rebounding to the lagging pagerState.currentPage.
+    var selectedTab by rememberSaveable { mutableIntStateOf(pagerState.currentPage) }
+    var isTabNavigating by remember { mutableStateOf(false) }
+    var tabNavJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(pagerState.currentPage, isTabNavigating) {
+        if (!isTabNavigating && selectedTab != pagerState.currentPage) {
+            selectedTab = pagerState.currentPage
+        }
+    }
+    fun navigateToTab(targetIndex: Int) {
+        val clamped = targetIndex.coerceIn(0, navItems.lastIndex)
+        if (clamped == selectedTab && pagerState.currentPage == clamped) return
+        tabNavJob?.cancel()
+        selectedTab = clamped
+        isTabNavigating = true
+        tabNavJob = coroutineScope.launch {
+            val myJob = coroutineContext.job
+            try {
+                pagerState.springAnimateToPage(clamped)
+            } finally {
+                if (tabNavJob == myJob) {
+                    isTabNavigating = false
+                    if (pagerState.currentPage != clamped) {
+                        selectedTab = pagerState.currentPage
+                    }
+                }
+            }
+        }
+    }
+
+    val isOnHomeTab = selectedTab == 0
 
     val enabledFeatureCount = remember(prefs, env) {
         if (!prefs.globalEnabled) 0
@@ -710,9 +745,7 @@ fun HyperEnhancedRoot(
                         searchQuery = ""
                     }
                     BackHandler(enabled = !isOnHomeTab) {
-                        coroutineScope.launch {
-                            pagerState.animateScrollToPage(0)
-                        }
+                        navigateToTab(0)
                     }
                     val navBackdrop = rememberLayerBackdrop()
                     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -796,17 +829,15 @@ fun HyperEnhancedRoot(
 
                         HyperBottomNavigationBar(
                             items = navItems,
-                            selectedIndex = pagerState.currentPage,
+                            selectedIndex = selectedTab,
                             homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
                             backdrop = navBackdrop,
                             enableBlur = prefs.enableBlur,
                             enableLiquidGlass = prefs.enableLiquidGlass,
                             onSelect = { targetIndex ->
-                                if (targetIndex != pagerState.currentPage) {
+                                if (targetIndex != selectedTab) {
                                     haptics.tick()
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(targetIndex)
-                                    }
+                                    navigateToTab(targetIndex)
                                 }
                             },
                             modifier = Modifier.align(Alignment.BottomCenter)
