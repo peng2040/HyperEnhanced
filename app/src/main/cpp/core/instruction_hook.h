@@ -19,7 +19,8 @@ namespace mihelper {
 
         bool install(const Image &image, uintptr_t offset, uint32_t expected,
                      InstructionCallback callback, void *data, const NativeApiEntries *api,
-                     bool require_single_instruction = false);
+                     bool require_single_instruction = false,
+                     const char **failure_reason = nullptr);
 
         bool installed() const { return stub_ != nullptr; }
 

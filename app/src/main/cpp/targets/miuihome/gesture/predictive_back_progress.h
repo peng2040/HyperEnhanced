@@ -7,7 +7,7 @@
 namespace mihelper {
     bool prepare_predictive_back(const Image &, const char *&reason, bool &retryable);
 
-    bool install_predictive_back(const Image &, const NativeApiEntries *);
+    bool install_predictive_back(const Image &, const NativeApiEntries *, const char *&reason);
 
     void update_predictive_back(bool enabled, uint32_t width, float density,
                                 uint64_t epoch, uint64_t revision, uint64_t expires);

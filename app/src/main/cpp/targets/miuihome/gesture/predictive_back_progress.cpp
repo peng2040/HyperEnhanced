@@ -57,9 +57,11 @@ namespace mihelper {
         return true;
     }
 
-    bool install_predictive_back(const Image &image, const NativeApiEntries *api) {
+    bool install_predictive_back(const Image &image, const NativeApiEntries *api,
+                                 const char *&reason) {
         disable_predictive_back();
-        return hook.install(image, plan.divide, plan.word, progress, nullptr, api, true);
+        reason = "shadowhook_intercept_failed";
+        return hook.install(image, plan.divide, plan.word, progress, nullptr, api, true, &reason);
     }
 
     bool predictive_back_metrics(const Image &image, uint32_t &width, float &density) {

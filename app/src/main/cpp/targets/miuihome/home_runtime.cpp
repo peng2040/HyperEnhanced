@@ -264,6 +264,7 @@ namespace mihelper {
             bool installed = false;
             unsigned resolve_attempts = 0;
             const char *last_reason = nullptr;
+            const char *last_install_error = nullptr;
             uint64_t revision = 0;
             uint32_t last_width = 0;
             float last_density = 0.0f;
@@ -323,14 +324,24 @@ namespace mihelper {
                 }
 
                 if (!installed) {
-                    installed = install_predictive_back(image, backend);
+                    const char *install_reason = nullptr;
+                    installed = install_predictive_back(image, backend, install_reason);
                     if (!installed) {
+                        const char *err = install_reason ? install_reason : "shadowhook_intercept_failed";
                         disable_predictive_back();
-                        write_status_if_changed(last_status, false, "ShadowHook install failed");
-                        __android_log_print(ANDROID_LOG_ERROR, kTag, "PredictiveBack ShadowHook install failed");
+                        write_status_if_changed(last_status, false, err);
+                        if (!last_install_error || std::strcmp(last_install_error, err) != 0) {
+                            last_install_error = err;
+                            __android_log_print(
+                                ANDROID_LOG_ERROR,
+                                kTag,
+                                "PredictiveBack install failed: %s",
+                                err);
+                        }
                         wait_for_tick(kNormalTick);
                         continue;
                     }
+                    last_install_error = nullptr;
                     __android_log_print(ANDROID_LOG_INFO, kTag, "PredictiveBack ShadowHook installed successfully");
                 }
 
