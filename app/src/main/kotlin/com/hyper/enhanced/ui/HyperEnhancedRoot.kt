@@ -83,6 +83,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.data.AppThemeMode
 import com.hyper.enhanced.data.DEFAULT_MEDIA_VOLUME_STEPS
+import com.hyper.enhanced.data.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+import com.hyper.enhanced.data.MAX_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.MAX_PREDICTIVE_BACK_DISTANCE_DP
+import com.hyper.enhanced.data.MIN_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.MIN_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.ModulePreferences
 import com.hyper.enhanced.data.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.fanqie.FanqieConstants
@@ -112,6 +118,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -135,6 +142,7 @@ import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.icon.symbol.Prohibit
@@ -159,7 +167,9 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Serializable
 internal sealed interface HyperRoute : NavKey {
@@ -2244,6 +2254,33 @@ private fun HostAppDetailScreen(
                     }
                     item { HyperSmallTitle(text = "手势与返回修复") }
                     item {
+                        val sliderEnabled = homeEnabled && prefs.miuiHomeFixPredictiveBack
+                        var previewCurvePercent by remember(prefs.miuiHomePredictiveBackCurvePercent) {
+                            mutableIntStateOf(
+                                prefs.miuiHomePredictiveBackCurvePercent.coerceIn(
+                                    MIN_PREDICTIVE_BACK_CURVE_PERCENT,
+                                    MAX_PREDICTIVE_BACK_CURVE_PERCENT
+                                )
+                            )
+                        }
+                        var previewDistanceDp by remember(prefs.miuiHomePredictiveBackDistanceDp) {
+                            mutableIntStateOf(
+                                prefs.miuiHomePredictiveBackDistanceDp.coerceIn(
+                                    MIN_PREDICTIVE_BACK_DISTANCE_DP,
+                                    MAX_PREDICTIVE_BACK_DISTANCE_DP
+                                )
+                            )
+                        }
+                        val valueColor = if (sliderEnabled) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                        }
+                        val titleColor = if (sliderEnabled) {
+                            MiuixTheme.colorScheme.onSurface
+                        } else {
+                            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        }
                         HyperCeilerCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2251,13 +2288,179 @@ private fun HostAppDetailScreen(
                         ) {
                             HyperSwitchPreference(
                                 title = "修复预测性返回进度错误",
-                                summary = "修正 HyperOS 4 桌面预测性返回硬编码 100px 进度阈值，恢复 AOSP 标准滑动距离；在 LSPosed 勾选「系统桌面」并重启桌面生效，后续开关即时热生效",
+                                summary = "修正 HyperOS 4 桌面硬编码 100px 阈值，并支持非线性缓出曲线与满进度距离调节；在 LSPosed 勾选「系统桌面」并重启桌面生效，后续开关与滑块均即时热生效",
                                 checked = prefs.miuiHomeFixPredictiveBack,
                                 enabled = homeEnabled,
                                 onCheckedChange = {
                                     onUpdatePrefs(prefs.copy(miuiHomeFixPredictiveBack = it))
                                 }
                             )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "非线性曲线强度",
+                                            style = MiuixTheme.textStyles.headline2,
+                                            color = titleColor
+                                        )
+                                        Text(
+                                            text = "数值越大起步越轻快、后段阻尼越明显，1.0× 为纯线性（即时热生效）",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = valueColor
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = sliderEnabled) {
+                                                if (previewCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT ||
+                                                    prefs.miuiHomePredictiveBackCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+                                                ) {
+                                                    haptics.tick()
+                                                    previewCurvePercent = DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+                                                    onUpdatePrefs(
+                                                        prefs.copy(
+                                                            miuiHomePredictiveBackCurvePercent =
+                                                                DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = String.format(Locale.US, "%.1f×", previewCurvePercent / 100f),
+                                            style = MiuixTheme.textStyles.body2,
+                                            fontWeight = FontWeight.Medium,
+                                            color = valueColor
+                                        )
+                                        Symbol(
+                                            symbol = MiuixIcons.Symbol.Next,
+                                            contentDescription = "重置为 1.8×",
+                                            tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                Slider(
+                                    value = previewCurvePercent.toFloat(),
+                                    onValueChange = { raw ->
+                                        previewCurvePercent = ((raw / 10f).roundToInt() * 10).coerceIn(
+                                            MIN_PREDICTIVE_BACK_CURVE_PERCENT,
+                                            MAX_PREDICTIVE_BACK_CURVE_PERCENT
+                                        )
+                                    },
+                                    valueRange = MIN_PREDICTIVE_BACK_CURVE_PERCENT.toFloat()..MAX_PREDICTIVE_BACK_CURVE_PERCENT.toFloat(),
+                                    enabled = sliderEnabled,
+                                    onValueChangeFinished = {
+                                        if (prefs.miuiHomePredictiveBackCurvePercent != previewCurvePercent) {
+                                            onUpdatePrefs(
+                                                prefs.copy(
+                                                    miuiHomePredictiveBackCurvePercent = previewCurvePercent
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "满进度滑动距离",
+                                            style = MiuixTheme.textStyles.headline2,
+                                            color = titleColor
+                                        )
+                                        Text(
+                                            text = "控制侧滑多远达到 100% 进度，412 dp 为 AOSP 基准（即时热生效）",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = valueColor
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = sliderEnabled) {
+                                                if (previewDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP ||
+                                                    prefs.miuiHomePredictiveBackDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+                                                ) {
+                                                    haptics.tick()
+                                                    previewDistanceDp = DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+                                                    onUpdatePrefs(
+                                                        prefs.copy(
+                                                            miuiHomePredictiveBackDistanceDp =
+                                                                DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "$previewDistanceDp dp",
+                                            style = MiuixTheme.textStyles.body2,
+                                            fontWeight = FontWeight.Medium,
+                                            color = valueColor
+                                        )
+                                        Symbol(
+                                            symbol = MiuixIcons.Symbol.Next,
+                                            contentDescription = "重置为 280 dp",
+                                            tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                Slider(
+                                    value = previewDistanceDp.toFloat(),
+                                    onValueChange = { raw ->
+                                        previewDistanceDp = raw.roundToInt().coerceIn(
+                                            MIN_PREDICTIVE_BACK_DISTANCE_DP,
+                                            MAX_PREDICTIVE_BACK_DISTANCE_DP
+                                        )
+                                    },
+                                    valueRange = MIN_PREDICTIVE_BACK_DISTANCE_DP.toFloat()..MAX_PREDICTIVE_BACK_DISTANCE_DP.toFloat(),
+                                    enabled = sliderEnabled,
+                                    onValueChangeFinished = {
+                                        if (prefs.miuiHomePredictiveBackDistanceDp != previewDistanceDp) {
+                                            onUpdatePrefs(
+                                                prefs.copy(
+                                                    miuiHomePredictiveBackDistanceDp = previewDistanceDp
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                     item { HyperSmallTitle(text = "HyperOS Rust Runtime") }

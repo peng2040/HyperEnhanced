@@ -14,6 +14,7 @@ namespace mihelper {
         InstructionHook hook;
         std::atomic<uint64_t> deadline{0};
         std::atomic<uint32_t> threshold_bits{0};
+        std::atomic<uint32_t> curve_bits{std::bit_cast<uint32_t>(1.8f)};
         uint64_t control_epoch = 0, applied_revision = 0;
 
         void progress(NativeContext &context, void *) {
@@ -23,14 +24,25 @@ namespace mihelper {
             if (!now || now >= lease) return;
             const auto threshold = std::bit_cast<float>(
                     threshold_bits.load(std::memory_order_acquire));
+            const auto curve = std::bit_cast<float>(
+                    curve_bits.load(std::memory_order_acquire));
+            const float distance = context.s(plan.distance_register);
             if (deadline.load(std::memory_order_acquire) != lease || !std::isfinite(threshold) ||
-                threshold <= 0 ||
+                threshold <= 0 || !std::isfinite(curve) || curve < 1.0f ||
                 context.s(plan.denominator_register) != 100.0f ||
-                !std::isfinite(context.s(plan.distance_register)))
+                !std::isfinite(distance))
                 return;
-            // Only this original FDIV's denominator changes. Its following clamp and
+            // Only this original FDIV's inputs change. Its following clamp and
             // event/callback remain native; arrow/hold/haptic processing has its own path.
-            context.set_s(plan.denominator_register, threshold);
+            if (curve <= 1.001f) {
+                context.set_s(plan.denominator_register, threshold);
+                return;
+            }
+            const float t = std::clamp(distance / threshold, 0.0f, 1.0f);
+            const float p = 1.0f - std::pow(1.0f - t, curve);
+            if (!std::isfinite(p)) return;
+            context.set_s(plan.distance_register, p);
+            context.set_s(plan.denominator_register, 1.0f);
         }
     }
 
@@ -69,6 +81,7 @@ namespace mihelper {
     }
 
     void update_predictive_back(bool enabled, uint32_t width, float density,
+                                float distance_dp, float curve,
                                 uint64_t epoch, uint64_t revision, uint64_t expires) {
         disable_predictive_back();
         if (epoch < control_epoch || (epoch == control_epoch && revision < applied_revision))
@@ -76,10 +89,14 @@ namespace mihelper {
         control_epoch = epoch;
         applied_revision = revision;
         if (!enabled || !width || width > 65536 || !std::isfinite(density) || density <= 0 ||
-            density > 16)
+            density > 16 || !std::isfinite(distance_dp) || distance_dp <= 0 ||
+            !std::isfinite(curve))
             return;
-        const float threshold = std::min(float(width), density * 412.0f);
+        const float safe_distance_dp = std::clamp(distance_dp, 120.0f, 412.0f);
+        const float safe_curve = std::clamp(curve, 1.0f, 3.0f);
+        const float threshold = std::min(float(width), density * safe_distance_dp);
         threshold_bits.store(std::bit_cast<uint32_t>(threshold), std::memory_order_release);
+        curve_bits.store(std::bit_cast<uint32_t>(safe_curve), std::memory_order_release);
         deadline.store(expires, std::memory_order_release);
     }
 

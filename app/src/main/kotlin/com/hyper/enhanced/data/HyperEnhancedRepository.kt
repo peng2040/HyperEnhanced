@@ -49,6 +49,12 @@ enum class AppThemeMode {
 
 internal const val DEFAULT_MEDIA_VOLUME_STEPS = 30
 internal val SUPPORTED_MEDIA_VOLUME_STEPS: List<Int> = listOf(15, 25, 30, 50, 75, 150)
+internal const val DEFAULT_PREDICTIVE_BACK_DISTANCE_DP = 280
+internal const val MIN_PREDICTIVE_BACK_DISTANCE_DP = 120
+internal const val MAX_PREDICTIVE_BACK_DISTANCE_DP = 412
+internal const val DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT = 180
+internal const val MIN_PREDICTIVE_BACK_CURVE_PERCENT = 100
+internal const val MAX_PREDICTIVE_BACK_CURVE_PERCENT = 300
 
 data class ModulePreferences(
     val globalEnabled: Boolean = true,
@@ -75,6 +81,8 @@ data class ModulePreferences(
     val settingsShowGoogleEntry: Boolean = false,
     val miuiHomeMasterEnabled: Boolean = true,
     val miuiHomeFixPredictiveBack: Boolean = true,
+    val miuiHomePredictiveBackDistanceDp: Int = DEFAULT_PREDICTIVE_BACK_DISTANCE_DP,
+    val miuiHomePredictiveBackCurvePercent: Int = DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT,
     val fanqieMasterEnabled: Boolean = true,
     val fanqieBlockAds: Boolean = true,
     val fanqiePurifyUi: Boolean = true,
@@ -203,6 +211,14 @@ class HyperEnhancedRepository(private val context: Context) {
             settingsShowGoogleEntry = prefs.getBoolean("settings_show_google_entry", false),
             miuiHomeMasterEnabled = prefs.getBoolean("miui_home_master_enabled", true),
             miuiHomeFixPredictiveBack = prefs.getBoolean("miui_home_fix_predictive_back", true),
+            miuiHomePredictiveBackDistanceDp = prefs.getInt(
+                "miui_home_predictive_back_distance_dp",
+                DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+            ).coerceIn(MIN_PREDICTIVE_BACK_DISTANCE_DP, MAX_PREDICTIVE_BACK_DISTANCE_DP),
+            miuiHomePredictiveBackCurvePercent = prefs.getInt(
+                "miui_home_predictive_back_curve_percent",
+                DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+            ).coerceIn(MIN_PREDICTIVE_BACK_CURVE_PERCENT, MAX_PREDICTIVE_BACK_CURVE_PERCENT),
             fanqieMasterEnabled = prefs.getBoolean("fanqie_master_enabled", true),
             fanqieBlockAds = prefs.getBoolean("fanqie_block_ads", true),
             fanqiePurifyUi = prefs.getBoolean("fanqie_purify_ui", true),
@@ -276,6 +292,20 @@ class HyperEnhancedRepository(private val context: Context) {
             .putBoolean("settings_show_google_entry", updated.settingsShowGoogleEntry)
             .putBoolean("miui_home_master_enabled", updated.miuiHomeMasterEnabled)
             .putBoolean("miui_home_fix_predictive_back", updated.miuiHomeFixPredictiveBack)
+            .putInt(
+                "miui_home_predictive_back_distance_dp",
+                updated.miuiHomePredictiveBackDistanceDp.coerceIn(
+                    MIN_PREDICTIVE_BACK_DISTANCE_DP,
+                    MAX_PREDICTIVE_BACK_DISTANCE_DP
+                )
+            )
+            .putInt(
+                "miui_home_predictive_back_curve_percent",
+                updated.miuiHomePredictiveBackCurvePercent.coerceIn(
+                    MIN_PREDICTIVE_BACK_CURVE_PERCENT,
+                    MAX_PREDICTIVE_BACK_CURVE_PERCENT
+                )
+            )
             .putBoolean("fanqie_master_enabled", updated.fanqieMasterEnabled)
             .putBoolean("fanqie_block_ads", updated.fanqieBlockAds)
             .putBoolean("fanqie_purify_ui", updated.fanqiePurifyUi)
@@ -359,6 +389,8 @@ class HyperEnhancedRepository(private val context: Context) {
             old.settingsShowGoogleEntry != new.settingsShowGoogleEntry ||
             old.miuiHomeMasterEnabled != new.miuiHomeMasterEnabled ||
             old.miuiHomeFixPredictiveBack != new.miuiHomeFixPredictiveBack ||
+            old.miuiHomePredictiveBackDistanceDp != new.miuiHomePredictiveBackDistanceDp ||
+            old.miuiHomePredictiveBackCurvePercent != new.miuiHomePredictiveBackCurvePercent ||
             old.fanqieMasterEnabled != new.fanqieMasterEnabled ||
             old.fanqieBlockAds != new.fanqieBlockAds ||
             old.fanqiePurifyUi != new.fanqiePurifyUi ||
@@ -429,6 +461,20 @@ class HyperEnhancedRepository(private val context: Context) {
             .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
             .put("miuiHomeMasterEnabled", updated.miuiHomeMasterEnabled)
             .put("miuiHomeFixPredictiveBack", homeOk && updated.miuiHomeFixPredictiveBack)
+            .put(
+                "miuiHomePredictiveBackDistanceDp",
+                updated.miuiHomePredictiveBackDistanceDp.coerceIn(
+                    MIN_PREDICTIVE_BACK_DISTANCE_DP,
+                    MAX_PREDICTIVE_BACK_DISTANCE_DP
+                )
+            )
+            .put(
+                "miuiHomePredictiveBackCurvePercent",
+                updated.miuiHomePredictiveBackCurvePercent.coerceIn(
+                    MIN_PREDICTIVE_BACK_CURVE_PERCENT,
+                    MAX_PREDICTIVE_BACK_CURVE_PERCENT
+                )
+            )
             .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
             .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
             .put("contactsMasterEnabled", updated.contactsMasterEnabled)

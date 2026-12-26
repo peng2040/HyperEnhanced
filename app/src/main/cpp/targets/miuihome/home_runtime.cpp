@@ -16,10 +16,12 @@
 #include "core/clock.h"
 #include "core/hyos_runtime.h"
 #include "core/log.h"
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -48,6 +50,12 @@ namespace mihelper {
         constexpr auto kNormalTick = std::chrono::milliseconds(750);
         constexpr auto kRetryTick = std::chrono::milliseconds(200);
         constexpr unsigned kMaxResolveAttempts = 5;
+        constexpr int kDefaultDistanceDp = 280;
+        constexpr int kMinDistanceDp = 120;
+        constexpr int kMaxDistanceDp = 412;
+        constexpr int kDefaultCurvePercent = 180;
+        constexpr int kMinCurvePercent = 100;
+        constexpr int kMaxCurvePercent = 300;
 
         const NativeApiEntries *backend = nullptr;
         std::atomic<pid_t> worker_pid{0};
@@ -59,6 +67,8 @@ namespace mihelper {
             bool global_enabled = true;
             bool master_enabled = true;
             bool fix_predictive_back = true;
+            int predictive_back_distance_dp = kDefaultDistanceDp;
+            int predictive_back_curve_percent = kDefaultCurvePercent;
 
             bool effective() const {
                 return global_enabled && master_enabled && fix_predictive_back;
@@ -117,6 +127,47 @@ namespace mihelper {
             return fallback;
         }
 
+        int parse_json_int(const char *json, size_t len, const char *key, int fallback) {
+            const size_t key_len = std::strlen(key);
+            if (len < key_len + 3) return fallback;
+            for (size_t i = 0; i + key_len + 2 <= len; ++i) {
+                if (json[i] != '"') continue;
+                if (i + 1 + key_len + 1 > len) break;
+                if (std::memcmp(json + i + 1, key, key_len) != 0) continue;
+                if (json[i + 1 + key_len] != '"') continue;
+                size_t pos = i + 1 + key_len + 1;
+                while (pos < len && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+                if (pos >= len || json[pos] != ':') continue;
+                ++pos;
+                while (pos < len && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+                if (pos >= len) continue;
+                bool negative = false;
+                if (json[pos] == '-') {
+                    negative = true;
+                    ++pos;
+                }
+                if (pos >= len || !std::isdigit(static_cast<unsigned char>(json[pos]))) continue;
+                int64_t value = 0;
+                bool overflow = false;
+                while (pos < len && std::isdigit(static_cast<unsigned char>(json[pos]))) {
+                    const int digit = json[pos] - '0';
+                    if (value > (static_cast<int64_t>(INT_MAX) - digit) / 10) {
+                        overflow = true;
+                    } else {
+                        value = value * 10 + digit;
+                    }
+                    ++pos;
+                }
+                const char after = pos < len ? json[pos] : '\0';
+                if (!overflow &&
+                    (after == '\0' || after == ',' || after == '}' ||
+                     std::isspace(static_cast<unsigned char>(after)))) {
+                    return static_cast<int>(negative ? -value : value);
+                }
+            }
+            return fallback;
+        }
+
         HomeConfig load_home_config(ConfigCache &cache) {
             for (const char *path : kConfigPaths) {
                 struct stat st{};
@@ -147,6 +198,14 @@ namespace mihelper {
                     cfg.master_enabled = parse_json_bool(buffer, n, "miuiHomeMasterEnabled", true);
                     cfg.fix_predictive_back =
                         parse_json_bool(buffer, n, "miuiHomeFixPredictiveBack", true);
+                    cfg.predictive_back_distance_dp = std::clamp(
+                        parse_json_int(buffer, n, "miuiHomePredictiveBackDistanceDp", kDefaultDistanceDp),
+                        kMinDistanceDp,
+                        kMaxDistanceDp);
+                    cfg.predictive_back_curve_percent = std::clamp(
+                        parse_json_int(buffer, n, "miuiHomePredictiveBackCurvePercent", kDefaultCurvePercent),
+                        kMinCurvePercent,
+                        kMaxCurvePercent);
                 }
                 cache.path = path;
                 cache.mtime_sec = static_cast<int64_t>(st.st_mtim.tv_sec);
@@ -268,6 +327,8 @@ namespace mihelper {
             uint64_t revision = 0;
             uint32_t last_width = 0;
             float last_density = 0.0f;
+            int last_distance_dp = 0;
+            int last_curve_percent = 0;
 
             const uint64_t boot_now = monotonic_ns();
             if (boot_now) {
@@ -348,18 +409,32 @@ namespace mihelper {
                 uint32_t width = 0;
                 float density = 0.0f;
                 if (predictive_back_metrics(image, width, density) && width > 0 && density > 0.0f) {
-                    if (width != last_width || density != last_density) {
+                    if (width != last_width || density != last_density ||
+                        cfg.predictive_back_distance_dp != last_distance_dp ||
+                        cfg.predictive_back_curve_percent != last_curve_percent) {
                         last_width = width;
                         last_density = density;
+                        last_distance_dp = cfg.predictive_back_distance_dp;
+                        last_curve_percent = cfg.predictive_back_curve_percent;
                         __android_log_print(
                             ANDROID_LOG_INFO,
                             kTag,
-                            "PredictiveBack active metrics: width=%u density=%.2f",
+                            "PredictiveBack active: width=%u density=%.2f distance_dp=%d curve=%.2f",
                             width,
-                            density);
+                            density,
+                            last_distance_dp,
+                            static_cast<double>(last_curve_percent) / 100.0);
                     }
                     const uint64_t lease_now = now ? now : monotonic_ns();
-                    update_predictive_back(true, width, density, 1ULL, ++revision, lease_now + kLeaseNs);
+                    update_predictive_back(
+                        true,
+                        width,
+                        density,
+                        static_cast<float>(cfg.predictive_back_distance_dp),
+                        static_cast<float>(cfg.predictive_back_curve_percent) / 100.0f,
+                        1ULL,
+                        ++revision,
+                        lease_now + kLeaseNs);
                     write_status_if_changed(last_status, true, nullptr);
                 } else {
                     // Runtime DisplayMetrics may not be ready immediately after spawn.
