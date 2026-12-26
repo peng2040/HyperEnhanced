@@ -3189,16 +3189,20 @@ private fun HyperBottomNavigationBar(
                 )
             }
         }
-        GlassNavigationBar(
-            items = glassItems,
-            selectedIndex = selectedIndex,
-            onSelect = onSelect,
-            backdrop = backdrop,
-            defaultWindowInsetsPadding = true,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-        )
+                .widthIn(max = 248.dp)
+        ) {
+            GlassNavigationBar(
+                items = glassItems,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                backdrop = backdrop,
+                defaultWindowInsetsPadding = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     } else {
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         val floatingBarShape = RoundedCornerShape(FloatingToolbarDefaults.CornerRadius)
