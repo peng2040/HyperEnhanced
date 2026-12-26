@@ -1,5 +1,8 @@
 package com.hyper.enhanced.hook
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -9,13 +12,12 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.TextUtils
 import android.text.format.DateFormat
-import android.transition.AutoTransition
-import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
@@ -77,7 +79,8 @@ internal object DeskClockManagedAlarmHook {
         var summaryView: TextView? = null,
         var arrowView: TextView? = null,
         var expandedContainer: LinearLayout? = null,
-        var rowsContainer: LinearLayout? = null
+        var rowsContainer: LinearLayout? = null,
+        var expandAnimator: ValueAnimator? = null
     )
 
     private data class AdapterState(
@@ -549,6 +552,8 @@ internal object DeskClockManagedAlarmHook {
         }
 
         val arrowTv = TextView(context).apply {
+            text = "▾"
+            rotation = 0f
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(secondaryTextColor)
             isSingleLine = true
@@ -584,6 +589,8 @@ internal object DeskClockManagedAlarmHook {
         val expandedContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            clipToPadding = false
+            clipChildren = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -633,20 +640,15 @@ internal object DeskClockManagedAlarmHook {
 
         header.setOnClickListener {
             try {
-                state.expanded = !state.expanded
-                val transition = AutoTransition().apply { duration = 200L }
-                TransitionManager.beginDelayedTransition(card, transition)
-                renderCardContent(
+                animateToggleExpanded(
                     fragment = fragment,
                     state = state,
                     context = context,
+                    headerWrapper = headerWrapper,
                     classLoader = classLoader,
                     onOpenAlarmControl = onOpenAlarmControl,
                     logError = logError
                 )
-                card.requestLayout()
-                headerWrapper.requestLayout()
-                requestAdsorberEvaluate(fragment)
             } catch (t: Throwable) {
                 logError("DeskClock toggle inline managed alarms failed: ${t.message}", t)
             }
@@ -675,6 +677,177 @@ internal object DeskClockManagedAlarmHook {
         return card
     }
 
+    private fun animateToggleExpanded(
+        fragment: Any,
+        state: FragmentState,
+        context: Context,
+        headerWrapper: ViewGroup,
+        classLoader: ClassLoader,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        val card = state.cardView ?: return
+        val expandedContainer = state.expandedContainer ?: return
+        val summaryView = state.summaryView ?: return
+        val arrowView = state.arrowView
+        val interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+        val baseSummaryMargin = dp(context, 6)
+
+        state.expandAnimator?.cancel()
+        val expanding = !state.expanded
+        state.expanded = expanding
+
+        arrowView?.let { arrow ->
+            arrow.animate().cancel()
+            arrow.animate()
+                .rotation(if (expanding) 180f else 0f)
+                .setDuration(if (expanding) 280L else 240L)
+                .setInterpolator(interpolator)
+                .start()
+        }
+
+        val wasExpandedVisible = expandedContainer.visibility == View.VISIBLE
+        val startExpandedHeight = if (wasExpandedVisible) expandedContainer.height.coerceAtLeast(0) else 0
+        val startExpandedAlpha = if (wasExpandedVisible) expandedContainer.alpha else 0f
+
+        val wasSummaryVisible = summaryView.visibility == View.VISIBLE
+        val summaryLp = summaryView.layoutParams as? LinearLayout.LayoutParams
+        val startSummaryHeight = if (wasSummaryVisible) summaryView.height.coerceAtLeast(0) else 0
+        val startSummaryMargin = if (wasSummaryVisible) summaryLp?.topMargin ?: baseSummaryMargin else 0
+        val startSummaryAlpha = if (wasSummaryVisible) summaryView.alpha else 0f
+
+        if (expanding) {
+            populateExpandedRows(
+                fragment = fragment,
+                state = state,
+                context = context,
+                classLoader = classLoader,
+                onOpenAlarmControl = onOpenAlarmControl,
+                logError = logError
+            )
+            expandedContainer.visibility = View.VISIBLE
+            val measureWidth = card.width.takeIf { it > 0 }
+                ?: (headerWrapper.width - dp(context, 24)).coerceAtLeast(0)
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(measureWidth, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            expandedContainer.measure(widthSpec, heightSpec)
+            val targetExpandedHeight = expandedContainer.measuredHeight.coerceAtLeast(0)
+
+            val expandedLp = expandedContainer.layoutParams
+            expandedLp.height = startExpandedHeight
+            expandedContainer.layoutParams = expandedLp
+            expandedContainer.alpha = startExpandedAlpha
+
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 300L
+                this.interpolator = interpolator
+                addUpdateListener { va ->
+                    val f = va.animatedValue as Float
+                    val lp = expandedContainer.layoutParams
+                    lp.height = (startExpandedHeight + (targetExpandedHeight - startExpandedHeight) * f).toInt()
+                    expandedContainer.layoutParams = lp
+                    expandedContainer.alpha = ((f - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                    if (wasSummaryVisible && summaryLp != null) {
+                        summaryLp.height = (startSummaryHeight * (1f - f)).toInt()
+                        summaryLp.topMargin = (startSummaryMargin * (1f - f)).toInt()
+                        summaryView.layoutParams = summaryLp
+                        summaryView.alpha = (startSummaryAlpha * (1f - f * 1.4f)).coerceIn(0f, 1f)
+                    }
+                    headerWrapper.requestLayout()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (cancelled) return
+                        expandedContainer.layoutParams = expandedContainer.layoutParams.apply {
+                            height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        }
+                        expandedContainer.alpha = 1f
+                        summaryView.visibility = View.GONE
+                        if (summaryLp != null) {
+                            summaryLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            summaryLp.topMargin = baseSummaryMargin
+                            summaryView.layoutParams = summaryLp
+                        }
+                        summaryView.alpha = 1f
+                        state.expandAnimator = null
+                        headerWrapper.requestLayout()
+                        requestAdsorberEvaluate(fragment)
+                    }
+                })
+            }
+            state.expandAnimator = animator
+            animator.start()
+        } else {
+            summaryView.visibility = View.VISIBLE
+            val headerWidth = (summaryView.parent as? View)?.let { parent ->
+                (parent.width - parent.paddingLeft - parent.paddingRight).takeIf { it > 0 }
+            } ?: card.width.takeIf { it > 0 } ?: headerWrapper.width
+            val sWidthSpec = View.MeasureSpec.makeMeasureSpec(headerWidth, View.MeasureSpec.EXACTLY)
+            val sHeightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            summaryView.measure(sWidthSpec, sHeightSpec)
+            val targetSummaryHeight = summaryView.measuredHeight.coerceAtLeast(0)
+
+            if (summaryLp != null) {
+                summaryLp.height = startSummaryHeight
+                summaryLp.topMargin = startSummaryMargin
+                summaryView.layoutParams = summaryLp
+            }
+            summaryView.alpha = startSummaryAlpha
+
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                this.interpolator = interpolator
+                addUpdateListener { va ->
+                    val f = va.animatedValue as Float
+                    val lp = expandedContainer.layoutParams
+                    lp.height = (startExpandedHeight * (1f - f)).toInt()
+                    expandedContainer.layoutParams = lp
+                    expandedContainer.alpha = (startExpandedAlpha * (1f - f * 1.3f)).coerceIn(0f, 1f)
+                    if (summaryLp != null) {
+                        summaryLp.height = (startSummaryHeight + (targetSummaryHeight - startSummaryHeight) * f).toInt()
+                        summaryLp.topMargin = (startSummaryMargin + (baseSummaryMargin - startSummaryMargin) * f).toInt()
+                        summaryView.layoutParams = summaryLp
+                    }
+                    summaryView.alpha = (startSummaryAlpha + (1f - startSummaryAlpha) * ((f - 0.15f) / 0.85f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                    headerWrapper.requestLayout()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (cancelled) return
+                        expandedContainer.visibility = View.GONE
+                        expandedContainer.layoutParams = expandedContainer.layoutParams.apply {
+                            height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        }
+                        expandedContainer.alpha = 1f
+                        if (summaryLp != null) {
+                            summaryLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            summaryLp.topMargin = baseSummaryMargin
+                            summaryView.layoutParams = summaryLp
+                        }
+                        summaryView.alpha = 1f
+                        state.expandAnimator = null
+                        headerWrapper.requestLayout()
+                        requestAdsorberEvaluate(fragment)
+                    }
+                })
+            }
+            state.expandAnimator = animator
+            animator.start()
+        }
+    }
+
     private fun renderCardContent(
         fragment: Any,
         state: FragmentState,
@@ -692,20 +865,68 @@ internal object DeskClockManagedAlarmHook {
             setTextColor(badgeFg)
             background = createRoundedDrawable(badgeBg, dp(context, 10).toFloat())
         }
-        state.arrowView?.text = if (state.expanded) "▴" else "▾"
+        state.summaryView?.text = bannerState.summaryText
+
+        if (state.expandAnimator?.isRunning == true) {
+            if (state.expanded) {
+                populateExpandedRows(
+                    fragment = fragment,
+                    state = state,
+                    context = context,
+                    classLoader = classLoader,
+                    onOpenAlarmControl = onOpenAlarmControl,
+                    logError = logError
+                )
+            }
+            return
+        }
+
+        state.arrowView?.apply {
+            animate().cancel()
+            rotation = if (state.expanded) 180f else 0f
+        }
+        val baseSummaryMargin = dp(context, 6)
         state.summaryView?.apply {
-            text = bannerState.summaryText
+            val lp = layoutParams as? LinearLayout.LayoutParams
+            if (lp != null) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.topMargin = baseSummaryMargin
+                layoutParams = lp
+            }
+            alpha = 1f
             visibility = if (state.expanded) View.GONE else View.VISIBLE
         }
 
         val expandedContainer = state.expandedContainer ?: return
-        val rowsContainer = state.rowsContainer ?: return
+        expandedContainer.layoutParams = expandedContainer.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        expandedContainer.alpha = 1f
         if (!state.expanded) {
             expandedContainer.visibility = View.GONE
             return
         }
-
         expandedContainer.visibility = View.VISIBLE
+        populateExpandedRows(
+            fragment = fragment,
+            state = state,
+            context = context,
+            classLoader = classLoader,
+            onOpenAlarmControl = onOpenAlarmControl,
+            logError = logError
+        )
+    }
+
+    private fun populateExpandedRows(
+        fragment: Any,
+        state: FragmentState,
+        context: Context,
+        classLoader: ClassLoader,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        val rowsContainer = state.rowsContainer ?: return
+        val night = isNightMode(context)
         rowsContainer.removeAllViews()
         val dividerColor = if (night) {
             Color.argb(20, 255, 255, 255)
