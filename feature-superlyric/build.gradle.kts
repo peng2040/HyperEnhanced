@@ -4,10 +4,10 @@ plugins {
 
 android {
     namespace = "com.hyper.enhanced.superlyric"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
-        minSdk = 34
+        minSdk = 35
     }
 
     compileOptions {

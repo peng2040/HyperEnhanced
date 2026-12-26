@@ -5,10 +5,10 @@ plugins {
 
 android {
     namespace = "com.hyper.enhanced.reminder"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
-        minSdk = 34
+        minSdk = 35
     }
 
     compileOptions {

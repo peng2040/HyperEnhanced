@@ -31,7 +31,7 @@ val hasPublicKeystore = publicStoreFile != null &&
 
 android {
     namespace = "com.hyper.enhanced"
-    compileSdk = 36
+    compileSdk = 37
 
     val localProps = Properties().apply {
         val f = rootProject.file("local.properties")
@@ -49,8 +49,8 @@ android {
 
     defaultConfig {
         applicationId = "com.hyper.enhanced"
-        minSdk = 34
-        targetSdk = 36
+        minSdk = 35
+        targetSdk = 37
         versionCode = 5
         versionName = "1.1.0-RC1"
         ndk {
