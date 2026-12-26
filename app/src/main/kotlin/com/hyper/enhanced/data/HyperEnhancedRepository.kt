@@ -25,7 +25,9 @@ import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.reminder.SmartClassAlarmConfig
 import com.hyper.enhanced.root.EnvironmentStatus
 import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
 import com.hyper.enhanced.superlyric.SuperLyricConstants
 import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
@@ -349,7 +351,7 @@ class HyperEnhancedRepository(private val context: Context) {
     }
 
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
-        if (!RootShell.isRootGranted()) return@withLock false
+        if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return@withLock false
         val systemOk = updated.globalEnabled && updated.systemMasterEnabled
         val calOk = updated.globalEnabled && updated.calendarMasterEnabled
         val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
@@ -431,43 +433,28 @@ class HyperEnhancedRepository(private val context: Context) {
             HyperOsEnvironment.PKG_FANQIE
         ).plus(HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES)
             .filter { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
-        }
-        val sysOk = RootShell.writeSystemConfig(
-            targetPath = PasskeyConstants.SYSTEM_CONFIG_PATH,
-            content = json
+                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess ||
+                    RootRouter.dispatch(
+                        RootAction.CheckHostDataDirPresent(pkg),
+                        RootCaller.APP_REPOSITORY
+                    ).isSuccess
+            }
+        val sysOk = RootRouter.dispatch(
+            RootAction.WriteSystemHookConfig(content = json),
+            RootCaller.APP_REPOSITORY
         ).isSuccess
         var pkgsOk = true
         for (pkg in installedTargets) {
-            val ceOk = RootShell.writeFileForPackage(
-                targetPackage = pkg,
-                targetPath = "/data/data/$pkg/files/hyper_enhanced_hook_config.json",
-                content = json
+            val includeDe = pkg in RootRouter.DE_CONFIG_HOST_PACKAGES
+            val writeOk = RootRouter.dispatch(
+                RootAction.WriteHostHookConfig(
+                    targetPackage = pkg,
+                    content = json,
+                    includeDeviceProtected = includeDe
+                ),
+                RootCaller.APP_REPOSITORY
             ).isSuccess
-            val deOk = when (pkg) {
-                HyperOsEnvironment.PKG_SYSTEMUI -> RootShell.writeDeviceProtectedFileForPackage(
-                    targetPackage = pkg,
-                    targetPath = "/data/user_de/0/com.android.systemui/files/hyper_enhanced_hook_config.json",
-                    content = json
-                ).isSuccess
-                HyperOsEnvironment.PKG_MIUI_HOME -> RootShell.writeDeviceProtectedFileForPackage(
-                    targetPackage = pkg,
-                    targetPath = "/data/user_de/0/com.miui.home/files/hyper_enhanced_hook_config.json",
-                    content = json
-                ).isSuccess
-                HyperOsEnvironment.PKG_SETTINGS -> RootShell.writeDeviceProtectedFileForPackage(
-                    targetPackage = pkg,
-                    targetPath = PasskeyConstants.SETTINGS_DE_CONFIG_PATH,
-                    content = json
-                ).isSuccess
-                HyperOsEnvironment.PKG_SECURITY_CENTER -> RootShell.writeDeviceProtectedFileForPackage(
-                    targetPackage = pkg,
-                    targetPath = PasskeyConstants.SECURITY_CENTER_DE_CONFIG_PATH,
-                    content = json
-                ).isSuccess
-                else -> true
-            }
-            if (!(ceOk && deOk)) {
+            if (!writeOk) {
                 pkgsOk = false
             }
         }
@@ -476,23 +463,30 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun restartHostPackage(packageName: String): Boolean {
         if (packageName == HyperOsEnvironment.PKG_SYSTEM || packageName == "com.android.systemui") return false
-        if (!RootShell.isRootGranted()) return false
+        if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return false
         // Force-stop host scope cleanly without hijacking foreground focus away from HyperEnhanced
-        return RootShell.forceStopPackage(packageName).isSuccess
+        return RootRouter.dispatch(
+            RootAction.ForceStopHostPackage(packageName),
+            RootCaller.APP_REPOSITORY
+        ).isSuccess
     }
 
     suspend fun restartPackages(packages: List<String>): Int {
-        if (!RootShell.isRootGranted()) return -1
+        if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return -1
         val pm = context.packageManager
         val targets = packages
             .distinct()
             .filter { it != HyperOsEnvironment.PKG_SYSTEM && it != "com.android.systemui" }
             .filter { pkg ->
-                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess || RootShell.isPackageDataDirPresent(pkg)
+                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess ||
+                    RootRouter.dispatch(
+                        RootAction.CheckHostDataDirPresent(pkg),
+                        RootCaller.APP_REPOSITORY
+                    ).isSuccess
             }
         var stopped = 0
         for (pkg in targets) {
-            if (RootShell.forceStopPackage(pkg).isSuccess) {
+            if (RootRouter.dispatch(RootAction.ForceStopHostPackage(pkg), RootCaller.APP_REPOSITORY).isSuccess) {
                 stopped++
             }
         }
@@ -515,13 +509,13 @@ class HyperEnhancedRepository(private val context: Context) {
     }
 
     suspend fun restartSystemUi(): Boolean {
-        if (!RootShell.isRootGranted()) return false
-        return RootShell.restartSystemUi().isSuccess
+        if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return false
+        return RootRouter.dispatch(RootAction.RestartSystemUi, RootCaller.APP_REPOSITORY).isSuccess
     }
 
     suspend fun rebootDevice(): Boolean {
-        if (!RootShell.isRootGranted()) return false
-        return RootShell.rebootDevice().isSuccess
+        if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return false
+        return RootRouter.dispatch(RootAction.RebootDevice, RootCaller.APP_REPOSITORY).isSuccess
     }
 
     fun loadSmartAlarmConfig(): SmartClassAlarmConfig = reminderStore.loadSmartAlarmConfig()
@@ -550,7 +544,10 @@ class HyperEnhancedRepository(private val context: Context) {
     }
 
     suspend fun grantAllPermissionsViaRoot(): Boolean {
-        return RootShell.grantModulePermissions(context.packageName).isSuccess
+        return RootRouter.dispatch(
+            RootAction.GrantSelfPermissions(context.packageName),
+            RootCaller.APP_REPOSITORY
+        ).isSuccess
     }
 
     suspend fun parseUri(uri: Uri): Result<CourseScheduleModel> = withContext(Dispatchers.IO) {

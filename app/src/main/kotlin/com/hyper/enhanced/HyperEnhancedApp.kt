@@ -5,7 +5,7 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.ReminderNotifier
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.RootRouter
 import com.hyper.enhanced.ui.clearAppIconMemoryCache
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -21,7 +21,7 @@ class HyperEnhancedApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        RootShell.init()
+        RootRouter.init()
         appScope.launch {
             ReminderNotifier.ensureChannel(this@HyperEnhancedApp)
             ClassReminderScheduler.rescheduleNext(this@HyperEnhancedApp)

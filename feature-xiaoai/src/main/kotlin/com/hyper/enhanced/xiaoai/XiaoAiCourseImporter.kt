@@ -1,8 +1,11 @@
 package com.hyper.enhanced.xiaoai
 
 import com.hyper.enhanced.ics.CourseScheduleModel
-import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.AllowedRootBroadcast
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
+import com.hyper.enhanced.root.XiaoAiCourseFileSlot
 import org.json.JSONObject
 
 object XiaoAiCourseImporter {
@@ -28,7 +31,7 @@ object XiaoAiCourseImporter {
                 errorMessage = "课程表为空，已取消导入以保护现有小爱课表"
             )
         }
-        if (!RootShell.isRootGranted()) {
+        if (!RootRouter.isRootGranted(RootCaller.FEATURE_XIAOAI)) {
             return XiaoAiImportResult(
                 success = false,
                 courseCount = 0,
@@ -46,10 +49,12 @@ object XiaoAiCourseImporter {
         } else {
             rawPayload
         }
-        val writeRes = RootShell.writeFileForPackage(
-            targetPackage = HyperOsEnvironment.PKG_XIAOAI,
-            targetPath = XIAOAI_INJECTED_COURSE_PATH,
-            content = rawPayload
+        val writeRes = RootRouter.dispatch(
+            RootAction.WriteXiaoAiCourseFile(
+                slot = XiaoAiCourseFileSlot.INJECTED_COURSE,
+                content = rawPayload
+            ),
+            RootCaller.FEATURE_XIAOAI
         )
         if (!writeRes.isSuccess) {
             return XiaoAiImportResult(
@@ -61,14 +66,16 @@ object XiaoAiCourseImporter {
             )
         }
 
-        val pendingRes = RootShell.writeFileForPackage(
-            targetPackage = HyperOsEnvironment.PKG_XIAOAI,
-            targetPath = XIAOAI_PENDING_CLOUD_IMPORT_PATH,
-            content = pendingPayload
+        val pendingRes = RootRouter.dispatch(
+            RootAction.WriteXiaoAiCourseFile(
+                slot = XiaoAiCourseFileSlot.PENDING_CLOUD_IMPORT,
+                content = pendingPayload
+            ),
+            RootCaller.FEATURE_XIAOAI
         )
         if (!pendingRes.isSuccess) {
             // Roll back local override so widget doesn't get stuck on stale data without cloud sync
-            RootShell.exec("rm -f '$XIAOAI_INJECTED_COURSE_PATH'")
+            RootRouter.dispatch(RootAction.RollbackXiaoAiInjectedCourse, RootCaller.FEATURE_XIAOAI)
             return XiaoAiImportResult(
                 success = false,
                 courseCount = 0,
@@ -78,9 +85,18 @@ object XiaoAiCourseImporter {
             )
         }
 
-        val b1 = RootShell.sendBroadcastAsRoot(ACTION_UPDATE_COURSE_DATA, HyperOsEnvironment.PKG_XIAOAI)
-        val b2 = RootShell.sendBroadcastAsRoot(ACTION_TIMETABLE_REFRESH, HyperOsEnvironment.PKG_XIAOAI)
-        val b3 = RootShell.sendBroadcastAsRoot(ACTION_WIDGET_CONFIG_CHANGED, HyperOsEnvironment.PKG_XIAOAI)
+        val b1 = RootRouter.dispatch(
+            RootAction.SendWhitelistedBroadcast(AllowedRootBroadcast.XIAOAI_UPDATE_COURSE_DATA),
+            RootCaller.FEATURE_XIAOAI
+        )
+        val b2 = RootRouter.dispatch(
+            RootAction.SendWhitelistedBroadcast(AllowedRootBroadcast.XIAOAI_TIMETABLE_REFRESH),
+            RootCaller.FEATURE_XIAOAI
+        )
+        val b3 = RootRouter.dispatch(
+            RootAction.SendWhitelistedBroadcast(AllowedRootBroadcast.XIAOAI_WIDGET_CONFIG_CHANGED),
+            RootCaller.FEATURE_XIAOAI
+        )
 
         return XiaoAiImportResult(
             success = true,

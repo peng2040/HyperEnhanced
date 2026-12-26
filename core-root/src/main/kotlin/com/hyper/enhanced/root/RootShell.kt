@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-data class RootCommandResult(
+internal data class RootCommandResult(
     val isSuccess: Boolean,
     val code: Int,
     val stdout: List<String>,
@@ -15,7 +15,11 @@ data class RootCommandResult(
     val outputText: String get() = (stdout + stderr).joinToString("\n").trim()
 }
 
-object RootShell {
+/**
+ * 底层 libsu 执行器：严格限定为 :core-root 内部可见，禁止外部模块直接调用。
+ * 一切 Root 能力必须经由 [RootRouter.dispatch] 路由并接受白名单与调用方策略校验。
+ */
+internal object RootShell {
 
     @Volatile
     private var configured = false
@@ -27,7 +31,6 @@ object RootShell {
             runCatching {
                 Shell.setDefaultBuilder(
                     Shell.Builder.create()
-                        .setFlags(Shell.FLAG_MOUNT_MASTER)
                         .setTimeout(10)
                 )
             }
@@ -36,7 +39,6 @@ object RootShell {
     }
 
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
-    private val ACTION_NAME_REGEX = Regex("^[a-zA-Z0-9_.-]+$")
 
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
@@ -211,53 +213,5 @@ object RootShell {
             exec("rm -f $qTmp")
         }
         res
-    }
-
-    suspend fun grantModulePermissions(packageName: String): RootCommandResult {
-        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
-            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
-        }
-        val qPkg = shellQuote(packageName)
-        return exec(
-            "pm grant $qPkg android.permission.READ_CALENDAR",
-            "pm grant $qPkg android.permission.WRITE_CALENDAR",
-            "pm grant $qPkg android.permission.POST_NOTIFICATIONS",
-            "appops set $qPkg SCHEDULE_EXACT_ALARM allow"
-        )
-    }
-
-    suspend fun sendBroadcastAsRoot(action: String, targetPackage: String? = null): RootCommandResult {
-        if (!ACTION_NAME_REGEX.matches(action)) {
-            return RootCommandResult(false, -1, emptyList(), listOf("非法广播 Action: $action"))
-        }
-        val pkgArg = targetPackage?.takeIf { it.isNotBlank() }?.let { pkg ->
-            if (!PACKAGE_NAME_REGEX.matches(pkg)) {
-                return RootCommandResult(false, -1, emptyList(), listOf("非法目标包名: $pkg"))
-            }
-            "-p ${shellQuote(pkg)}"
-        }.orEmpty()
-        return exec("am broadcast -a ${shellQuote(action)} $pkgArg")
-    }
-
-    suspend fun isPackageDataDirPresent(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        if (!PACKAGE_NAME_REGEX.matches(packageName)) return@withContext false
-        val qCe = shellQuote("/data/data/$packageName")
-        val qDe = shellQuote("/data/user_de/0/$packageName")
-        exec("[ -d $qCe ] || [ -d $qDe ]").isSuccess
-    }
-
-    suspend fun forceStopPackage(packageName: String): RootCommandResult {
-        if (!PACKAGE_NAME_REGEX.matches(packageName)) {
-            return RootCommandResult(false, -1, emptyList(), listOf("非法包名: $packageName"))
-        }
-        return exec("am force-stop ${shellQuote(packageName)}")
-    }
-
-    suspend fun restartSystemUi(): RootCommandResult {
-        return exec("pkill -x com.android.systemui || killall com.android.systemui")
-    }
-
-    suspend fun rebootDevice(): RootCommandResult {
-        return exec("svc power reboot || reboot")
     }
 }

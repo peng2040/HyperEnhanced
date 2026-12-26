@@ -1,6 +1,8 @@
 package com.hyper.enhanced.reminder
 
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -257,15 +259,16 @@ object XiaoAiCourseDataParser {
 
 object XiaoAiActiveCourseLoader {
 
-    private const val XIAOAI_COURSE_DATA_XML = "/data/data/com.miui.voiceassist/shared_prefs/CourseData.xml"
-
     suspend fun loadCoursesForDates(
         store: ReminderStore,
         dates: List<LocalDate>,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): ResolvedCourseSource {
-        if (RootShell.isRootGranted()) {
-            val res = RootShell.exec("cat '$XIAOAI_COURSE_DATA_XML'")
+        if (RootRouter.isRootGranted(RootCaller.FEATURE_REMINDER)) {
+            val res = RootRouter.dispatch(
+                RootAction.ReadXiaoAiCourseDataXml,
+                RootCaller.FEATURE_REMINDER
+            )
             if (res.isSuccess && res.stdout.isNotEmpty()) {
                 val xml = res.stdout.joinToString("\n")
                 val parsed = XiaoAiCourseDataParser.parseCourseDataXml(

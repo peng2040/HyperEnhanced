@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
-import com.hyper.enhanced.root.RootShell
+import com.hyper.enhanced.root.RootAction
+import com.hyper.enhanced.root.RootCaller
+import com.hyper.enhanced.root.RootRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -25,7 +27,10 @@ object CalendarIcsExporter {
     ): Result<Pair<String, Int>> = withContext(Dispatchers.IO) {
         runCatching {
             if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
-                RootShell.grantModulePermissions(context.packageName)
+                RootRouter.dispatch(
+                    RootAction.GrantSelfPermissions(context.packageName),
+                    RootCaller.FEATURE_CALENDAR
+                )
             }
             require(context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
                 "缺少日历读取权限"

@@ -143,7 +143,6 @@ dependencies {
 
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
-    implementation(libs.libsu.core)
     implementation(libs.shadowhook)
 
     implementation(libs.kotlinx.serialization.json)
