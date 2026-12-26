@@ -164,6 +164,7 @@ dependencies {
     implementation(libs.miuix.blur.android)
     implementation(libs.miuix.squircle.android)
     implementation(libs.miuix.nav.android)
+    implementation(libs.miuix.glass.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

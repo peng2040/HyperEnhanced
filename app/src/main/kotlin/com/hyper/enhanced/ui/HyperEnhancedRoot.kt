@@ -23,15 +23,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -51,7 +48,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -70,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -79,7 +74,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,19 +96,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.Badge
-import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
+import top.yukonga.miuix.kmp.basic.FloatingToolbarDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -127,6 +120,10 @@ import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlurEffect
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Close1
@@ -155,6 +152,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.abs
@@ -718,7 +716,7 @@ fun HyperEnhancedRoot(
                     }
                     val navBackdrop = rememberLayerBackdrop()
                     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val bottomNavPadding = navBarInset + 72.dp
+                    val bottomNavPadding = navBarInset + 86.dp
                     val isAboutActiveProvider = remember(pagerState) {
                         { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
                     }
@@ -801,6 +799,7 @@ fun HyperEnhancedRoot(
                             homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
                             backdrop = navBackdrop,
                             enableBlur = prefs.enableBlur,
+                            enableLiquidGlass = prefs.enableLiquidGlass,
                             onSelect = { targetIndex ->
                                 if (targetIndex != pagerState.currentPage) {
                                     haptics.tick()
@@ -2980,7 +2979,11 @@ private fun SettingsTab(
         AppThemeMode.LIGHT -> "浅色"
         AppThemeMode.DARK -> "深色"
     }
-    val blurLabel = if (prefs.enableBlur) "毛玻璃" else "关闭模糊"
+    val blurLabel = when {
+        !prefs.enableBlur -> "关闭模糊"
+        prefs.enableLiquidGlass -> "液态玻璃"
+        else -> "毛玻璃"
+    }
     val themeSummary = "$themeModeLabel · $blurLabel · ${prefs.uiScalePercent}%"
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -3109,132 +3112,107 @@ private fun HyperBottomNavigationBar(
     homeBadgeCount: Int,
     backdrop: LayerBackdrop,
     enableBlur: Boolean,
+    enableLiquidGlass: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val blurTint = MiuixTheme.colorScheme.surface.copy(alpha = if (isDark) 0.78f else 0.82f)
-    val navBlurColors = remember(blurTint) {
-        BlurColors(blendColors = listOf(BlendColorEntry(color = blurTint)))
-    }
-    val barModifier = if (enableBlur) {
-        modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { RectangleShape },
-            effects = {
-                textureBlurEffect(blurRadiusX = 24f, colors = navBlurColors)
-            }
-        )
-    } else {
-        modifier
+    val navVectors = remember(items) {
+        items.map { it.symbol.toImageVector() }
     }
 
-    NavigationBar(
-        modifier = barModifier,
-        color = if (enableBlur) Color.Transparent else MiuixTheme.colorScheme.surface,
-        showDivider = true,
-        defaultWindowInsetsPadding = true,
-        mode = NavigationBarDisplayMode.IconAndText
-    ) {
-        val baseContentColor = MiuixTheme.colorScheme.onSurfaceContainer
-        val unselectedColor = baseContentColor.copy(alpha = baseContentColor.alpha * NavigationBarDefaults.UnselectedAlpha)
-        items.forEachIndexed { idx, item ->
-            val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
-            HyperSymbolNavBarItem(
-                selected = idx == selectedIndex,
-                onClick = { onSelect(idx) },
-                symbol = item.symbol,
-                label = item.label,
-                badgeCount = badgeCount,
-                selectedColor = baseContentColor,
-                unselectedColor = unselectedColor,
-                selectedPressedAlpha = NavigationBarDefaults.SelectedPressedAlpha,
-                unselectedPressedAlpha = NavigationBarDefaults.UnselectedPressedAlpha
-            )
-        }
-    }
-}
-
-@Composable
-private fun RowScope.HyperSymbolNavBarItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    symbol: VariableSymbol,
-    label: String,
-    badgeCount: Int,
-    selectedColor: Color,
-    unselectedColor: Color,
-    selectedPressedAlpha: Float,
-    unselectedPressedAlpha: Float
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val tint = when {
-        isPressed && selected -> selectedColor.copy(alpha = selectedColor.alpha * selectedPressedAlpha)
-        isPressed -> unselectedColor.copy(alpha = unselectedColor.alpha * unselectedPressedAlpha)
-        selected -> selectedColor
-        else -> unselectedColor
-    }
-    val fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-
-    Column(
-        modifier = Modifier
-            .height(NavigationBarDefaults.ItemHeight)
-            .weight(1f)
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab,
-                interactionSource = interactionSource,
-                indication = null
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top
-    ) {
-        Box(
-            modifier = Modifier.padding(top = NavigationBarDefaults.IconTopPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            if (badgeCount > 0) {
-                BadgedBox(
-                    badge = {
-                        Badge(
-                            containerColor = MiuixTheme.colorScheme.primary,
-                            contentColor = MiuixTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                maxLines = 1
-                            )
+    if (enableBlur && enableLiquidGlass) {
+        val glassItems = remember(items, navVectors, homeBadgeCount) {
+            items.mapIndexed { idx, item ->
+                val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+                GlassNavigationItem(
+                    icon = navVectors[idx],
+                    label = item.label,
+                    badge = if (badgeCount > 0) {
+                        {
+                            Badge(
+                                containerColor = MiuixTheme.colorScheme.primary,
+                                contentColor = MiuixTheme.colorScheme.onPrimary
+                            ) {
+                                Text(
+                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                    maxLines = 1
+                                )
+                            }
                         }
+                    } else {
+                        null
                     }
-                ) {
-                    Symbol(
-                        symbol = symbol,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            } else {
-                Symbol(
-                    symbol = symbol,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(24.dp)
                 )
             }
         }
-        Text(
-            modifier = Modifier.padding(bottom = NavigationBarDefaults.BottomPadding),
-            text = label,
-            color = tint,
-            textAlign = TextAlign.Center,
-            fontSize = NavigationBarDefaults.LabelFontSize,
-            fontWeight = fontWeight,
-            maxLines = 1
+        GlassNavigationBar(
+            items = glassItems,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            backdrop = backdrop,
+            defaultWindowInsetsPadding = true,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
         )
+    } else {
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        val floatingBarShape = RoundedCornerShape(FloatingToolbarDefaults.CornerRadius)
+        val blurTint = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.68f else 0.72f)
+        val navBlurColors = remember(blurTint) {
+            BlurColors(blendColors = listOf(BlendColorEntry(color = blurTint)))
+        }
+        val floatingStroke = remember(isDark) {
+            if (isDark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight
+        }
+        val barModifier = if (enableBlur) {
+            modifier
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { floatingBarShape },
+                    effects = {
+                        textureBlurEffect(blurRadiusX = 24f, colors = navBlurColors)
+                    }
+                )
+                .edgeStroke(
+                    shape = floatingBarShape,
+                    stroke = floatingStroke
+                )
+        } else {
+            modifier
+        }
+        FloatingNavigationBar(
+            modifier = barModifier,
+            color = if (enableBlur) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
+            cornerRadius = FloatingToolbarDefaults.CornerRadius,
+            defaultWindowInsetsPadding = true
+        ) {
+            items.forEachIndexed { idx, item ->
+                val badgeCount = if (idx == 0 && homeBadgeCount > 0) homeBadgeCount else 0
+                FloatingNavigationBarItem(
+                    selected = idx == selectedIndex,
+                    onClick = { onSelect(idx) },
+                    icon = navVectors[idx],
+                    label = item.label,
+                    badge = if (badgeCount > 0) {
+                        {
+                            Badge(
+                                containerColor = MiuixTheme.colorScheme.primary,
+                                contentColor = MiuixTheme.colorScheme.onPrimary
+                            ) {
+                                Text(
+                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
     }
 }
 

@@ -176,10 +176,19 @@ fun ThemeSettingsScreen(
                 ) {
                     HyperSwitchPreference(
                         title = "模糊",
-                        summary = "启用导航栏的实时毛玻璃模糊效果",
+                        summary = "启用悬浮底栏的实时模糊与玻璃效果",
                         checked = prefs.enableBlur,
                         onCheckedChange = { enabled ->
                             onUpdatePrefs(prefs.copy(enableBlur = enabled))
+                        }
+                    )
+                    HyperSwitchPreference(
+                        title = "液态玻璃底栏",
+                        summary = "启用 HyperOS 原生悬浮液态玻璃胶囊与拖拽指示器",
+                        checked = prefs.enableLiquidGlass && prefs.enableBlur,
+                        enabled = prefs.enableBlur,
+                        onCheckedChange = { enabled ->
+                            onUpdatePrefs(prefs.copy(enableLiquidGlass = enabled))
                         }
                     )
                     Column(

@@ -102,6 +102,7 @@ data class ModulePreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val enableMonet: Boolean = false,
     val enableBlur: Boolean = true,
+    val enableLiquidGlass: Boolean = true,
     val uiScalePercent: Int = 100,
     val showNavBadge: Boolean = true,
     val legalAccepted: Boolean = false,
@@ -224,6 +225,7 @@ class HyperEnhancedRepository(private val context: Context) {
             themeMode = themeMode,
             enableMonet = prefs.getBoolean("enable_monet", false),
             enableBlur = prefs.getBoolean("enable_blur", true),
+            enableLiquidGlass = prefs.getBoolean("enable_liquid_glass", true),
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
             showNavBadge = prefs.getBoolean("show_nav_badge", true),
             legalAccepted = prefs.getBoolean("legal_accepted", false),
@@ -291,6 +293,7 @@ class HyperEnhancedRepository(private val context: Context) {
             .putString("theme_mode", updated.themeMode.name)
             .putBoolean("enable_monet", updated.enableMonet)
             .putBoolean("enable_blur", updated.enableBlur)
+            .putBoolean("enable_liquid_glass", updated.enableLiquidGlass)
             .putInt("ui_scale_percent", updated.uiScalePercent.coerceIn(85, 110))
             .putBoolean("show_nav_badge", updated.showNavBadge)
             .putBoolean("legal_accepted", updated.legalAccepted)
