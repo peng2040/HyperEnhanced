@@ -11,6 +11,7 @@ package com.hyper.enhanced.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -33,24 +36,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -162,9 +167,9 @@ private val OPEN_SOURCE_REFERENCES = listOf(
         url = "https://developer.android.com/jetpack/compose"
     ),
     AboutCreditItem(
-        title = "Cormorant Garamond",
-        summary = "Catharsis Fonts | SIL OFL-1.1",
-        url = "https://github.com/CatharsisFonts/Cormorant"
+        title = "Josefin Sans",
+        summary = "Santiago Orozco | SIL OFL-1.1",
+        url = "https://github.com/googlefonts/josefinsans"
     ),
     AboutCreditItem(
         title = "iCloud 中国节假日日历源",
@@ -173,11 +178,11 @@ private val OPEN_SOURCE_REFERENCES = listOf(
     )
 )
 
-private val EnhancedItalicFont = FontFamily(
+private val HyperEyebrowFont = FontFamily(
     Font(
-        resId = R.font.cormorant_garamond_italic,
-        weight = FontWeight.SemiBold,
-        style = FontStyle.Italic
+        resId = R.font.josefin_sans_light,
+        weight = FontWeight.Light,
+        style = FontStyle.Normal
     )
 )
 
@@ -301,39 +306,13 @@ fun AboutScreen(
                         showTrack = prefs.dynamicLogoShowTrack,
                         opacityPercent = prefs.dynamicLogoOpacityPercent,
                         animate = shouldAnimateAurora,
-                        size = 132.dp
+                        size = 100.dp
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 31.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.3).sp
-                                )
-                            ) {
-                                append("Hyper")
-                            }
-                            withStyle(
-                                SpanStyle(
-                                    fontFamily = EnhancedItalicFont,
-                                    fontSize = 35.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontStyle = FontStyle.Italic,
-                                    letterSpacing = 0.2.sp
-                                )
-                            ) {
-                                append("Enhanced")
-                            }
-                        },
-                        style = TextStyle(
-                            brush = Brush.verticalGradient(colors = titleGradient)
-                        )
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AboutEditorialTitle(titleGradient = titleGradient)
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 val versionBadgeText = when (BuildConfig.BUILD_CHANNEL) {
                     "private" -> "v$appVersion | Private"
@@ -529,7 +508,7 @@ fun AboutScreen(
                         "• FanqieHook（:feature-fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n" +
                         "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
-                        "• Cormorant Garamond（Catharsis Fonts）：关于页标题展示字体，基于 SIL OFL-1.1 协议。\n" +
+                        "• Josefin Sans（Santiago Orozco）：关于页眉题展示字体，基于 SIL OFL-1.1 协议。\n" +
                         "• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：移植自 Hybrid-Mount/meta-hybrid_mount（webui/src/components/DynamicLogo.vue），基于 Apache-2.0 协议。\n" +
                         "• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
                     style = MiuixTheme.textStyles.footnote1,
@@ -544,6 +523,50 @@ fun AboutScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AboutEditorialTitle(
+    titleGradient: List<Color>,
+    modifier: Modifier = Modifier
+) {
+    val eyebrowGradient = remember(titleGradient) {
+        titleGradient.map { it.copy(alpha = 0.88f) }
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "HYPER",
+            style = TextStyle(
+                fontFamily = HyperEyebrowFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Light,
+                letterSpacing = 7.5.sp,
+                brush = Brush.verticalGradient(colors = eyebrowGradient)
+            ),
+            modifier = Modifier
+                .padding(start = 7.5.dp)
+                .offset(y = 6.dp)
+        )
+        Image(
+            painter = painterResource(id = R.drawable.about_enhanced_flourish),
+            contentDescription = "Enhanced",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth(0.74f)
+                .widthIn(max = 276.dp)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(colors = titleGradient),
+                        blendMode = BlendMode.SrcIn
+                    )
+                }
+        )
     }
 }
 
