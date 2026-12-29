@@ -75,7 +75,7 @@ object RootGateway {
 
     suspend fun dispatch(action: RootAction, callerId: String): RootDispatchResult {
         val startedAt = System.currentTimeMillis()
-        val actionName = action::class.simpleName ?: "UnknownAction"
+        val actionName = action.auditName
         val snapshot = policyRef.get()
 
         val policyError = RootPolicyEngine.validate(snapshot, action, callerId)

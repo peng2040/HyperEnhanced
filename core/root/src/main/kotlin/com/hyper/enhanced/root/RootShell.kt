@@ -22,6 +22,7 @@ internal data class RootCommandResult(
 internal object RootShell {
 
     const val SYSTEM_CONFIG_ROOT = "/data/system/hyper_enhanced/"
+    internal const val DEFAULT_SHELL_FLAGS = Shell.FLAG_MOUNT_MASTER
 
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
 
@@ -35,6 +36,7 @@ internal object RootShell {
             runCatching {
                 Shell.setDefaultBuilder(
                     Shell.Builder.create()
+                        .setFlags(DEFAULT_SHELL_FLAGS)
                         .setTimeout(10)
                 )
             }

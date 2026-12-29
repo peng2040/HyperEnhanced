@@ -537,4 +537,49 @@ class RootGatewayPolicyTest {
         assertEquals(8, deniedAudits.size)
         assertTrue(deniedAudits.all { it.actionName == "ReadScopedLogcat" })
     }
+
+    @Test
+    fun `root shell enables mount master flag by default`() {
+        assertTrue(
+            "RootShell must request FLAG_MOUNT_MASTER to avoid isolated mount namespaces",
+            (RootShell.DEFAULT_SHELL_FLAGS and com.topjohnwu.superuser.Shell.FLAG_MOUNT_MASTER) != 0
+        )
+    }
+
+    @Test
+    fun `root actions expose stable non-obfuscated audit names`() = runBlocking {
+        val actions = listOf(
+            RootAction.CheckRootGranted to "CheckRootGranted",
+            RootAction.ReadWhitelistedProp("ro.mi.os.version.name") to "ReadWhitelistedProp",
+            RootAction.ReadScopedLogcat(setOf("XiaoAi")) to "ReadScopedLogcat",
+            RootAction.ScanHealthFiles to "ScanHealthFiles",
+            RootAction.CheckHostDataDirPresent("com.example.hosta") to "CheckHostDataDirPresent",
+            RootAction.WriteSystemHookConfig("{}") to "WriteSystemHookConfig",
+            RootAction.WriteHostHookConfig("com.example.hosta", "{}") to "WriteHostHookConfig",
+            RootAction.WriteScopedFile("alpha_rw", "{}") to "WriteScopedFile",
+            RootAction.DeleteScopedFile("alpha_rw") to "DeleteScopedFile",
+            RootAction.ReadScopedFile("alpha_ro") to "ReadScopedFile",
+            RootAction.SendScopedBroadcast("alpha_refresh") to "SendScopedBroadcast",
+            RootAction.QueryScopedContent("alpha_records") to "QueryScopedContent",
+            RootAction.UpsertScopedContent(
+                ruleId = "alpha_records",
+                existingRowId = null,
+                externalId = 1,
+                values = emptyList()
+            ) to "UpsertScopedContent",
+            RootAction.DeleteScopedContent("alpha_records", 1L) to "DeleteScopedContent",
+            RootAction.GrantSelfPermissions("com.hyper.enhanced", emptyList()) to "GrantSelfPermissions",
+            RootAction.ForceStopHostPackage("com.example.hosta") to "ForceStopHostPackage",
+            RootAction.RestartSystemUi to "RestartSystemUi",
+            RootAction.RebootDevice to "RebootDevice"
+        )
+        for ((action, expectedName) in actions) {
+            assertEquals(expectedName, action.auditName)
+        }
+
+        val snapshot = buildDefaultSnapshot()
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
+        RootGateway.dispatch(RootAction.ScanHealthFiles, "repo")
+        assertEquals("ScanHealthFiles", RootGateway.recentAuditLogs().last().actionName)
+    }
 }

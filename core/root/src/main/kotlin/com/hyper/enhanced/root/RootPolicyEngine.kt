@@ -424,5 +424,5 @@ internal object RootPolicyEngine {
 
     fun escapeContentBindValue(input: String): String = RootHardSafety.escapeContentBindValue(input)
 
-    private fun RootAction.actionLabel(): String = this::class.simpleName ?: "UnknownAction"
+    private fun RootAction.actionLabel(): String = auditName
 }

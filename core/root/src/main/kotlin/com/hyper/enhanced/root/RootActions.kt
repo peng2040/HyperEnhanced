@@ -24,13 +24,16 @@ data class ContentBindValue(
  */
 sealed interface RootAction {
     val level: RootCapabilityLevel
+    val auditName: String
 
     data object CheckRootGranted : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "CheckRootGranted"
     }
 
     data class ReadWhitelistedProp(val propName: String) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadWhitelistedProp"
     }
 
     data class ReadScopedLogcat(
@@ -39,18 +42,22 @@ sealed interface RootAction {
         val minLevel: String = "I"
     ) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadScopedLogcat"
     }
 
     data object ScanHealthFiles : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ScanHealthFiles"
     }
 
     data class CheckHostDataDirPresent(val targetPackage: String) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "CheckHostDataDirPresent"
     }
 
     data class WriteSystemHookConfig(val content: String) : RootAction {
         override val level = RootCapabilityLevel.HOST_CONFIG_WRITE
+        override val auditName = "WriteSystemHookConfig"
     }
 
     data class WriteHostHookConfig(
@@ -59,6 +66,7 @@ sealed interface RootAction {
         val includeDeviceProtected: Boolean = false
     ) : RootAction {
         override val level = RootCapabilityLevel.HOST_CONFIG_WRITE
+        override val auditName = "WriteHostHookConfig"
     }
 
     data class WriteScopedFile(
@@ -66,24 +74,28 @@ sealed interface RootAction {
         val content: String
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "WriteScopedFile"
     }
 
     data class DeleteScopedFile(
         val slotId: String
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "DeleteScopedFile"
     }
 
     data class ReadScopedFile(
         val slotId: String
     ) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadScopedFile"
     }
 
     data class SendScopedBroadcast(
         val broadcastId: String
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "SendScopedBroadcast"
     }
 
     data class QueryScopedContent(
@@ -92,6 +104,7 @@ sealed interface RootAction {
         val externalIds: Set<Int> = emptySet()
     ) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "QueryScopedContent"
     }
 
     data class UpsertScopedContent(
@@ -103,6 +116,7 @@ sealed interface RootAction {
         val uriColumnChecks: Map<String, List<String>> = emptyMap()
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "UpsertScopedContent"
     }
 
     data class DeleteScopedContent(
@@ -112,6 +126,7 @@ sealed interface RootAction {
         val externalIds: Set<Int> = emptySet()
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "DeleteScopedContent"
     }
 
     data class GrantSelfPermissions(
@@ -120,18 +135,22 @@ sealed interface RootAction {
         val appOps: Map<String, String> = emptyMap()
     ) : RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "GrantSelfPermissions"
     }
 
     data class ForceStopHostPackage(val targetPackage: String) : RootAction {
         override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "ForceStopHostPackage"
     }
 
     data object RestartSystemUi : RootAction {
         override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "RestartSystemUi"
     }
 
     data object RebootDevice : RootAction {
         override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "RebootDevice"
     }
 }
 
