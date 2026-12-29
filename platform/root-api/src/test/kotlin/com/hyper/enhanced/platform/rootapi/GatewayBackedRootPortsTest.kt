@@ -38,4 +38,19 @@ class GatewayBackedRootPortsTest {
 
         assertEquals("com.hyper.enhanced", SelfPermissionPort.DEFAULT_SELF_PACKAGE)
     }
+
+    @Test
+    fun scopedDiagnosticsLogPortExposesWhitelistAndFailsClosedWhenUnfrozen() = runBlocking {
+        val port: ScopedDiagnosticsLogPort = GatewayBackedRootPorts.forCaller("diag_caller")
+        val tags = port.allowedTags()
+        assertTrue(tags.contains("RootGateway"))
+        assertTrue(tags.contains("DebugAction"))
+        assertTrue(tags.contains("CLI"))
+        assertTrue(tags.contains("Zygisk"))
+
+        val res = port.readScopedLogcat(tags = setOf("RootGateway"), maxLines = 20, minLevel = "I")
+        assertFalse(res.isSuccess)
+        assertEquals(-403, res.code)
+        assertTrue(res.rejectedByPolicy)
+    }
 }

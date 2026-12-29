@@ -17,10 +17,15 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pure JVM helper for `pkg:version` DexKit cache bucketing and safe filenames.
+ * Pure JVM helper for `pkg:versionName-versionCode` DexKit cache bucketing and safe filenames.
  */
 object DexKitCacheBucket {
     private val UNSAFE_CHARS = Regex("[^A-Za-z0-9._-]")
+
+    fun versionTag(versionName: String, versionCode: Long): String {
+        val name = versionName.trim().ifEmpty { "0" }
+        return "$name-$versionCode"
+    }
 
     fun bucketId(packageName: String, version: String): String {
         val pkg = packageName.trim().ifEmpty { "unknown_pkg" }
@@ -28,11 +33,20 @@ object DexKitCacheBucket {
         return "$pkg:$ver"
     }
 
+    fun bucketId(packageName: String, versionName: String, versionCode: Long): String =
+        bucketId(packageName, versionTag(versionName, versionCode))
+
     fun keyPrefix(packageName: String, version: String): String =
         "${bucketId(packageName, version)}/"
 
+    fun keyPrefix(packageName: String, versionName: String, versionCode: Long): String =
+        "${bucketId(packageName, versionName, versionCode)}/"
+
     fun scopeKey(packageName: String, version: String, rawKey: String): String =
         keyPrefix(packageName, version) + rawKey
+
+    fun scopeKey(packageName: String, versionName: String, versionCode: Long, rawKey: String): String =
+        keyPrefix(packageName, versionName, versionCode) + rawKey
 
     fun unscopeKey(bucketPrefix: String, storedKey: String): String? =
         if (storedKey.startsWith(bucketPrefix)) storedKey.removePrefix(bucketPrefix) else null
@@ -43,6 +57,13 @@ object DexKitCacheBucket {
         val safeVer = sanitize(version)
         return "${safeNs}_${safePkg}_${safeVer}.db"
     }
+
+    fun dbFileName(
+        packageName: String,
+        versionName: String,
+        versionCode: Long,
+        namespace: String = "dexkit"
+    ): String = dbFileName(packageName, versionTag(versionName, versionCode), namespace)
 
     private fun sanitize(value: String): String =
         UNSAFE_CHARS.replace(value.trim().ifEmpty { "0" }, "_").replace("..", "_")
@@ -99,8 +120,28 @@ class DexKitPersistentCache(
         runCatching { onError?.invoke(message, tr) }
     }
 
+    fun hasKey(key: String): Boolean {
+        val scoped = fullKey(key)
+        if (memoryValues.containsKey(scoped) || memoryLists.containsKey(scoped)) {
+            return true
+        }
+        val database = database() ?: return false
+        return try {
+            database.rawQuery(
+                "SELECT 1 FROM $TABLE WHERE key = ? LIMIT 1",
+                arrayOf(scoped)
+            ).use { cursor -> cursor.moveToFirst() }
+        } catch (tr: Throwable) {
+            logError("hasKey failed for key=$key", tr)
+            false
+        }
+    }
+
+    fun hasCachedEntries(): Boolean = getAllKeys().isNotEmpty()
+
     override fun getString(key: String, default: String?): String? {
         val scoped = fullKey(key)
+        memoryValues[scoped]?.let { return it }
         val database = database()
         if (database != null) {
             try {
@@ -108,7 +149,11 @@ class DexKitPersistentCache(
                     "SELECT value FROM $TABLE WHERE key = ? AND is_list = 0",
                     arrayOf(scoped)
                 ).use { cursor ->
-                    if (cursor.moveToFirst()) return cursor.getString(0)
+                    if (cursor.moveToFirst()) {
+                        val value = cursor.getString(0)
+                        memoryValues[scoped] = value
+                        return value
+                    }
                 }
             } catch (tr: Throwable) {
                 logError("getString failed for key=$key", tr)
@@ -135,6 +180,7 @@ class DexKitPersistentCache(
 
     override fun getStringList(key: String, default: List<String>?): List<String>? {
         val scoped = fullKey(key)
+        memoryLists[scoped]?.let { return it }
         val database = database()
         if (database != null) {
             try {
@@ -148,6 +194,7 @@ class DexKitPersistentCache(
                         for (i in 0 until array.length()) {
                             result.add(array.getString(i))
                         }
+                        memoryLists[scoped] = result
                         return result
                     }
                 }
@@ -269,5 +316,24 @@ class DexKitPersistentCache(
                 onError = onError
             )
         }
+
+        fun openForPackage(
+            cacheDir: File,
+            packageName: String,
+            versionName: String,
+            versionCode: Long,
+            namespace: String = "dexkit",
+            onError: ((String, Throwable) -> Unit)? = null
+        ): DexKitPersistentCache = openForPackage(
+            cacheDir = cacheDir,
+            packageName = packageName,
+            version = DexKitCacheBucket.versionTag(versionName, versionCode),
+            namespace = namespace,
+            onError = onError
+        )
+
+        fun createAsyncScanner(
+            config: DexKitScanConfig = DexKitScanConfig()
+        ): DexKitAsyncScanner = DexKitAsyncScanner(config = config)
     }
 }

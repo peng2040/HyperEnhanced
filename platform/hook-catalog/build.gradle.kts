@@ -4,6 +4,10 @@ plugins {
 
 android {
     namespace = "com.hyper.enhanced.platform.hookcatalog"
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -11,6 +15,8 @@ dependencies {
     api(project(":core:contract"))
     implementation(project(":core:logging"))
     compileOnly(libs.libxposed.api)
+
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     testImplementation(libs.libxposed.api)
 }

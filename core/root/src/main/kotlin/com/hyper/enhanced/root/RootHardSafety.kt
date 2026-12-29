@@ -26,6 +26,7 @@ internal object RootHardSafety {
     val APPOP_NAME_REGEX = Regex("^[A-Z][A-Z0-9_]{0,63}$")
     val COLUMN_NAME_REGEX = Regex("^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
     val BROADCAST_ACTION_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,191}$")
+    val LOGCAT_TAG_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$")
 
     val ALLOWED_FILE_PATH_PREFIXES: List<String> = listOf(
         "/data/data/",
@@ -34,6 +35,8 @@ internal object RootHardSafety {
     )
 
     fun isSafePackageName(pkg: String): Boolean = PACKAGE_NAME_REGEX.matches(pkg)
+
+    fun isSafeLogcatTag(tag: String): Boolean = LOGCAT_TAG_REGEX.matches(tag)
 
     fun isSafeAbsolutePath(path: String): Boolean {
         if (!RootShell.isValidAbsolutePath(path)) return false

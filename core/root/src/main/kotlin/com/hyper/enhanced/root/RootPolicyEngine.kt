@@ -43,6 +43,8 @@ internal object RootPolicyEngine {
                 }
             }
 
+            is RootAction.ReadScopedLogcat -> validateScopedLogcat(snapshot, action, callerId)
+
             RootAction.ScanHealthFiles -> {
                 val allowed = callerId in snapshot.healthScanCallers || callerPolicy.healthProbes.isNotEmpty()
                 if (!allowed) {
@@ -280,6 +282,47 @@ internal object RootPolicyEngine {
             }
         }
         return null
+    }
+
+    private fun validateScopedLogcat(
+        snapshot: RootPolicySnapshot,
+        action: RootAction.ReadScopedLogcat,
+        callerId: String
+    ): String? {
+        if (callerId !in snapshot.diagnosticsLogCallers) {
+            return "RootGateway 策略拒绝：调用方 $callerId 无权读取白名单宿主 logcat"
+        }
+        if (action.tags.isEmpty()) {
+            return "RootGateway 策略拒绝：logcat Tag 列表不能为空"
+        }
+        if (action.tags.size > DiagnosticsLogWhitelist.MAX_TAGS_PER_REQUEST) {
+            return "RootGateway 策略拒绝：logcat Tag 数量超限 (${action.tags.size})"
+        }
+        if (action.maxLines !in DiagnosticsLogWhitelist.MIN_LINES_LIMIT..DiagnosticsLogWhitelist.MAX_LINES_LIMIT) {
+            return "RootGateway 安全底线拒绝：logcat 行数越界 (${action.maxLines})"
+        }
+        val normalizedLevel = action.minLevel.trim().uppercase()
+        if (normalizedLevel !in DiagnosticsLogWhitelist.ALLOWED_LEVELS) {
+            return "RootGateway 安全底线拒绝：非法 logcat 级别 ${action.minLevel}"
+        }
+        for (tag in action.tags) {
+            if (!RootHardSafety.isSafeLogcatTag(tag)) {
+                return "RootGateway 安全底线拒绝：非法 logcat Tag $tag"
+            }
+            if (tag !in DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS || tag !in snapshot.allowedLogcatTags) {
+                return "RootGateway 策略拒绝：非白名单 logcat Tag $tag"
+            }
+        }
+        return null
+    }
+
+    fun buildScopedLogcatCommand(action: RootAction.ReadScopedLogcat): String {
+        val safeLevel = action.minLevel.trim().uppercase()
+        val filters = action.tags
+            .distinct()
+            .sorted()
+            .joinToString(" ") { shellQuote("$it:$safeLevel") }
+        return "logcat -d -v time -t ${action.maxLines} $filters '*:S'"
     }
 
     fun buildHealthScanScript(probes: List<HealthProbeSpec>): String {

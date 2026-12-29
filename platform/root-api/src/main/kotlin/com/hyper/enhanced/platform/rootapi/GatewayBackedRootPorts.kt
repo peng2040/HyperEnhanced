@@ -2,6 +2,7 @@ package com.hyper.enhanced.platform.rootapi
 
 import com.hyper.enhanced.root.ContentBindValue
 import com.hyper.enhanced.root.ContentColumnType
+import com.hyper.enhanced.root.DiagnosticsLogWhitelist
 import com.hyper.enhanced.root.RootAction
 import com.hyper.enhanced.root.RootDispatchResult
 import com.hyper.enhanced.root.RootGateway
@@ -16,7 +17,8 @@ class GatewayBackedRootPorts(
     SelfPermissionPort,
     ScopedStoragePort,
     ScopedBroadcastPort,
-    ScopedContentPort {
+    ScopedContentPort,
+    ScopedDiagnosticsLogPort {
 
     suspend fun isRootGranted(): Boolean = RootGateway.isRootGranted(callerId)
 
@@ -170,6 +172,23 @@ class GatewayBackedRootPorts(
             callerId
         ).toPortResult()
     }
+
+    override suspend fun readScopedLogcat(
+        tags: Set<String>,
+        maxLines: Int,
+        minLevel: String
+    ): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.ReadScopedLogcat(
+                tags = tags,
+                maxLines = maxLines,
+                minLevel = minLevel
+            ),
+            callerId
+        ).toPortResult()
+    }
+
+    override fun allowedTags(): Set<String> = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
 
     private fun RootDispatchResult.toPortResult(): RootPortResult {
         return RootPortResult(

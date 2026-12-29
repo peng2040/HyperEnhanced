@@ -21,6 +21,20 @@ class DexKitCacheBucketTest {
     }
 
     @Test
+    fun supportsVersionNameAndVersionCodeBucketing() {
+        assertEquals("2.4.1-20401", DexKitCacheBucket.versionTag("2.4.1", 20401L))
+        assertEquals(
+            "com.example.app:2.4.1-20401",
+            DexKitCacheBucket.bucketId("com.example.app", "2.4.1", 20401L)
+        )
+        val scoped = DexKitCacheBucket.scopeKey("com.example.app", "2.4.1", 20401L, "cls_ad")
+        assertEquals("com.example.app:2.4.1-20401/cls_ad", scoped)
+
+        val dbName = DexKitCacheBucket.dbFileName("com.example.app", "2.4.1", 20401L, "xiaoai")
+        assertEquals("xiaoai_com.example.app_2.4.1-20401.db", dbName)
+    }
+
+    @Test
     fun sanitizesDbFileName() {
         val fileName = DexKitCacheBucket.dbFileName("com.example/app", "1.2..3 (beta)", "passkey")
         assertTrue(fileName.startsWith("passkey_"))

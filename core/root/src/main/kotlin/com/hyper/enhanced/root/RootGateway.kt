@@ -2,6 +2,7 @@ package com.hyper.enhanced.root
 
 import com.hyper.enhanced.contract.HookConfigKeys
 import com.hyper.enhanced.logging.HyperLog
+import com.hyper.enhanced.logging.LogRedactor
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicReference
 
@@ -79,11 +80,12 @@ object RootGateway {
 
         val policyError = RootPolicyEngine.validate(snapshot, action, callerId)
         if (policyError != null) {
-            HyperLog.w(TAG, "Denied $callerId -> $actionName: $policyError")
+            val safeError = LogRedactor.redactPayload(policyError, maxChars = 320)
+            HyperLog.w(TAG, "Denied $callerId -> $actionName: $safeError")
             val rejected = RootDispatchResult(
                 isSuccess = false,
                 code = -403,
-                stderr = listOf(policyError),
+                stderr = listOf(safeError),
                 rejectedByPolicy = true
             )
             recordAudit(
@@ -94,7 +96,7 @@ object RootGateway {
                 success = false,
                 exitCode = rejected.code,
                 durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
-                rejectReason = policyError
+                rejectReason = safeError
             )
             return rejected
         }
@@ -134,6 +136,21 @@ object RootGateway {
             is RootAction.ReadWhitelistedProp -> {
                 executor.exec("getprop ${RootPolicyEngine.shellQuote(action.propName)}")
                     .toDispatchResult()
+            }
+
+            is RootAction.ReadScopedLogcat -> {
+                val cmd = RootPolicyEngine.buildScopedLogcatCommand(action)
+                val raw = executor.exec(cmd)
+                RootDispatchResult(
+                    isSuccess = raw.isSuccess,
+                    code = raw.code,
+                    stdout = raw.stdout
+                        .takeLast(action.maxLines)
+                        .map { LogRedactor.redactPayload(it, maxChars = DiagnosticsLogWhitelist.MAX_LINE_CHARS) },
+                    stderr = raw.stderr
+                        .map { LogRedactor.redactPayload(it, maxChars = DiagnosticsLogWhitelist.MAX_LINE_CHARS) },
+                    rejectedByPolicy = false
+                )
             }
 
             RootAction.ScanHealthFiles -> {

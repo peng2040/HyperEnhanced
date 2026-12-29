@@ -33,6 +33,14 @@ sealed interface RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
     }
 
+    data class ReadScopedLogcat(
+        val tags: Set<String>,
+        val maxLines: Int = DiagnosticsLogWhitelist.DEFAULT_MAX_LINES,
+        val minLevel: String = "I"
+    ) : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
     data object ScanHealthFiles : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
     }

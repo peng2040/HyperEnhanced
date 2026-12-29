@@ -92,3 +92,19 @@ interface ScopedContentPort {
         externalIds: Set<Int> = emptySet()
     ): RootPortResult
 }
+
+/** 只读抓取固定白名单 Tag 的宿主 logcat 片段（返回值强制经 LogRedactor 脱敏）。 */
+interface ScopedDiagnosticsLogPort {
+    suspend fun readScopedLogcat(
+        tags: Set<String>,
+        maxLines: Int = DEFAULT_MAX_LINES,
+        minLevel: String = "I"
+    ): RootPortResult
+
+    fun allowedTags(): Set<String>
+
+    companion object {
+        const val DEFAULT_MAX_LINES = 120
+        const val MAX_LINES_LIMIT = 500
+    }
+}

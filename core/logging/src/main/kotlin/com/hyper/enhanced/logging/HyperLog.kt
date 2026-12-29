@@ -15,8 +15,14 @@ object HyperLog {
 
     private val sinks = CopyOnWriteArrayList<LogSink>()
 
+    fun setLogLevelIndex(index: Int) {
+        minLevel = LogLevel.fromIndex(index)
+    }
+
+    fun currentLogLevelIndex(): Int = minLevel.toIndex()
+
     fun setSuperLyricLogLevel(index: Int) {
-        minLevel = LogLevel.fromSuperLyricIndex(index)
+        setLogLevelIndex(index)
     }
 
     fun addSink(sink: LogSink) {
@@ -55,6 +61,18 @@ object HyperLog {
 
     fun log(level: LogLevel, tag: String, message: String, throwable: Throwable? = null) {
         if (!isEnabled(level) || sinks.isEmpty()) return
+        emitToSinks(level, tag, message, throwable)
+    }
+
+    /**
+     * Emits an audit event regardless of [minLevel] so debug/CLI action traces are never silenced.
+     */
+    fun audit(level: LogLevel, tag: String, message: String, throwable: Throwable? = null) {
+        if (sinks.isEmpty()) return
+        emitToSinks(level, tag, message, throwable)
+    }
+
+    private fun emitToSinks(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
         val summary = throwable?.let { "${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
         val entry = LogEntry(
             timestampMs = runCatching { clockMs() }.getOrDefault(0L),

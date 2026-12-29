@@ -440,4 +440,101 @@ class RootGatewayPolicyTest {
         }
         assertEquals(100, RootGateway.recentAuditLogs().size)
     }
+
+    @Test
+    fun scopedLogcatAllowsOnlyWhitelistedTagsAndRedactsOutput() = runBlocking {
+        val snapshot = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(callerId = "diag_caller")
+            ),
+            diagnosticsLogCallers = setOf("diag_caller"),
+            // Attempt to widen whitelist with an illegal tag; must be intersected with hard ceiling
+            allowedLogcatTags = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS + setOf("UnauthorizedTag", "Bad;Tag")
+        )
+        assertFalse("UnauthorizedTag" in snapshot.allowedLogcatTags)
+        assertFalse("Bad;Tag" in snapshot.allowedLogcatTags)
+
+        val logExecutor = object : RootShellExecutor {
+            val commands = mutableListOf<String>()
+            override fun init() = Unit
+            override suspend fun isRootGranted(): Boolean = true
+            override suspend fun exec(vararg commands: String): RootCommandResult {
+                this.commands += commands.toList()
+                return RootCommandResult(
+                    isSuccess = true,
+                    code = 0,
+                    stdout = listOf(
+                        "12-29 10:00:00.000 I/Calendar(123): line1",
+                        "12-29 10:00:01.000 I/XiaoAi(123): Authorization: Bearer secretLogcatToken",
+                        "12-29 10:00:02.000 W/RootGateway(123): path=/data/user/0/com.example/files/a.json"
+                    ),
+                    stderr = emptyList()
+                )
+            }
+            override suspend fun writeFileForPackage(targetPackage: String, targetPath: String, content: String) =
+                RootCommandResult(true, 0, emptyList(), emptyList())
+            override suspend fun writeDeviceProtectedFileForPackage(targetPackage: String, targetPath: String, content: String) =
+                RootCommandResult(true, 0, emptyList(), emptyList())
+            override suspend fun writeSystemConfig(targetPath: String, content: String) =
+                RootCommandResult(true, 0, emptyList(), emptyList())
+        }
+
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = logExecutor)
+
+        val okRes = RootGateway.dispatch(
+            RootAction.ReadScopedLogcat(tags = setOf("XiaoAi", "RootGateway"), maxLines = 2, minLevel = "i"),
+            "diag_caller"
+        )
+        assertTrue(okRes.isSuccess)
+        assertEquals(0, okRes.code)
+        assertEquals(2, okRes.stdout.size)
+        assertTrue(okRes.stdout.any { it.contains("XiaoAi") && it.contains("<REDACTED>") })
+        assertTrue(okRes.stdout.none { it.contains("secretLogcatToken") })
+        assertTrue(okRes.stdout.any { it.contains("/data/user/<uid>/") })
+        assertEquals(
+            "logcat -d -v time -t 2 'RootGateway:I' 'XiaoAi:I' '*:S'",
+            logExecutor.commands.single()
+        )
+
+        val beforeRejectedCount = logExecutor.commands.size
+
+        // Non-whitelisted tag -> -403 + audited
+        val badTag = RootGateway.dispatch(
+            RootAction.ReadScopedLogcat(tags = setOf("UnauthorizedTag")),
+            "diag_caller"
+        )
+        assertFalse(badTag.isSuccess)
+        assertEquals(-403, badTag.code)
+        assertTrue(badTag.rejectedByPolicy)
+
+        // Shell injection / CLI flag injection -> -403 + audited
+        val injectTag = RootGateway.dispatch(
+            RootAction.ReadScopedLogcat(tags = setOf("XiaoAi;id")),
+            "diag_caller"
+        )
+        assertEquals(-403, injectTag.code)
+        assertTrue(injectTag.rejectedByPolicy)
+
+        val flagTag = RootGateway.dispatch(
+            RootAction.ReadScopedLogcat(tags = setOf("-c")),
+            "diag_caller"
+        )
+        assertEquals(-403, flagTag.code)
+        assertTrue(flagTag.rejectedByPolicy)
+
+        // Out-of-bounds maxLines, invalid level, empty tags, unauthorized caller -> -403
+        assertEquals(-403, RootGateway.dispatch(RootAction.ReadScopedLogcat(setOf("XiaoAi"), maxLines = 0), "diag_caller").code)
+        assertEquals(-403, RootGateway.dispatch(RootAction.ReadScopedLogcat(setOf("XiaoAi"), maxLines = 501), "diag_caller").code)
+        assertEquals(-403, RootGateway.dispatch(RootAction.ReadScopedLogcat(setOf("XiaoAi"), minLevel = "Z"), "diag_caller").code)
+        assertEquals(-403, RootGateway.dispatch(RootAction.ReadScopedLogcat(emptySet()), "diag_caller").code)
+        assertEquals(-403, RootGateway.dispatch(RootAction.ReadScopedLogcat(setOf("XiaoAi")), "other_caller").code)
+
+        // Ensure no rejected command ever touched executor
+        assertEquals(beforeRejectedCount, logExecutor.commands.size)
+
+        // Verify all rejections recorded in RootGateway audit buffer
+        val deniedAudits = RootGateway.recentAuditLogs().filter { !it.allowed && it.exitCode == -403 }
+        assertEquals(8, deniedAudits.size)
+        assertTrue(deniedAudits.all { it.actionName == "ReadScopedLogcat" })
+    }
 }

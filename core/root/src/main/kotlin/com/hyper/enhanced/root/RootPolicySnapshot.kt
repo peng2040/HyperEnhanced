@@ -34,8 +34,13 @@ class RootPolicySnapshot private constructor(
     val grantSelfPermissionCallers: Set<String>,
     val restartSystemUiCallers: Set<String>,
     val rebootCallers: Set<String>,
-    val healthScanCallers: Set<String>
+    val healthScanCallers: Set<String>,
+    val diagnosticsLogCallers: Set<String>,
+    allowedLogcatTags: Set<String>
 ) {
+    /** Hard-safety capped whitelist: snapshot can narrow but never widen the fixed ceiling. */
+    val allowedLogcatTags: Set<String> = allowedLogcatTags
+        .intersect(DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS)
     val allAllowedHostPackages: Set<String> = callers.values
         .flatMapTo(LinkedHashSet()) { it.allowedHostPackages }
 
@@ -70,7 +75,9 @@ class RootPolicySnapshot private constructor(
             grantSelfPermissionCallers: Set<String> = emptySet(),
             restartSystemUiCallers: Set<String> = emptySet(),
             rebootCallers: Set<String> = emptySet(),
-            healthScanCallers: Set<String> = emptySet()
+            healthScanCallers: Set<String> = emptySet(),
+            diagnosticsLogCallers: Set<String> = emptySet(),
+            allowedLogcatTags: Set<String> = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
         ): RootPolicySnapshot {
             val grouped = descriptors.groupBy { it.callerId }
             val mergedCallers = LinkedHashMap<String, CallerPolicy>(grouped.size)
@@ -123,7 +130,9 @@ class RootPolicySnapshot private constructor(
                 grantSelfPermissionCallers = grantSelfPermissionCallers.toSet(),
                 restartSystemUiCallers = restartSystemUiCallers.toSet(),
                 rebootCallers = rebootCallers.toSet(),
-                healthScanCallers = healthScanCallers.toSet()
+                healthScanCallers = healthScanCallers.toSet(),
+                diagnosticsLogCallers = diagnosticsLogCallers.toSet(),
+                allowedLogcatTags = allowedLogcatTags.toSet()
             )
         }
     }
