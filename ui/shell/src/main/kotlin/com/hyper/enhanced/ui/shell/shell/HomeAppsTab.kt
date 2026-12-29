@@ -135,7 +135,8 @@ internal fun HomeAppsTab(
     onOpenHostApp: (String) -> Unit,
     onRestartRegularScopes: () -> Unit,
     onRestartSystemUi: () -> Unit,
-    onRebootDevice: () -> Unit
+    onRebootDevice: () -> Unit,
+    isFirstPartyOnly: Boolean = false
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val focusManager = LocalFocusManager.current
@@ -544,15 +545,24 @@ internal fun HomeAppsTab(
                     failureSummary = contactsDiag.shortSummary
                 )
             )
-            musicAppEntry(miuiPlayerPkg)?.let(::add)
+            if (!isFirstPartyOnly) {
+                musicAppEntry(miuiPlayerPkg)?.let(::add)
+            }
         }
 
-        val thirdPartyMusic = HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS
-            .filter { it.packageName != miuiPlayerPkg && it.packageName in superLyricInstalledVersions }
-            .sortedBy { it.displayName.lowercase() }
-            .mapNotNull { musicAppEntry(it.packageName) }
+        val thirdPartyMusic = if (isFirstPartyOnly) {
+            emptyList()
+        } else {
+            HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS
+                .filter { it.packageName != miuiPlayerPkg && it.packageName in superLyricInstalledVersions }
+                .sortedBy { it.displayName.lowercase() }
+                .mapNotNull { musicAppEntry(it.packageName) }
+        }
 
-        val thirdList = buildList {
+        val thirdList = if (isFirstPartyOnly) {
+            emptyList()
+        } else {
+            buildList {
             if (env == null || env.fanqieInstalled) {
                 add(
                     HostAppEntry(
@@ -598,7 +608,8 @@ internal fun HomeAppsTab(
                     )
                 )
             }
-            addAll(thirdPartyMusic)
+                addAll(thirdPartyMusic)
+            }
         }
         sysList to thirdList
     }
@@ -822,7 +833,11 @@ internal fun HomeAppsTab(
         OverlayDialog(
             show = activePower != null,
             title = activePower?.dialogTitle.orEmpty(),
-            summary = activePower?.dialogSummary.orEmpty(),
+            summary = if (activePower == PowerMenuAction.RESTART_REGULAR_SCOPES && isFirstPartyOnly) {
+                "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫及通讯录与拨号进程，使最新配置生效（不含 SystemUI 与系统框架）。"
+            } else {
+                activePower?.dialogSummary.orEmpty()
+            },
             onDismissRequest = { pendingPowerAction = null }
         ) {
             Row(

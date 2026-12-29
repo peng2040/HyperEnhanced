@@ -68,10 +68,15 @@ fun LazyListScope.superLyricSystemDetailItems(
     onProbeSuperLyric: suspend () -> SuperLyricProbeSnapshot,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit,
-    onOpenDeveloperLogs: (String) -> Unit = {}
+    onOpenDeveloperLogs: (String) -> Unit = {},
+    isFirstPartyOnly: Boolean = false
 ) {
     val installedVersions = env?.installedSuperLyricMusicVersions.orEmpty()
-    val uninstalledSpecs = HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS.filter { it.packageName !in installedVersions }
+    val uninstalledSpecs = if (isFirstPartyOnly) {
+        emptyList()
+    } else {
+        HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS.filter { it.packageName !in installedVersions }
+    }
 
     if (env?.standaloneSuperLyricInstalled == true) {
         item(key = "superlyric_conflict_card") {
@@ -138,7 +143,11 @@ fun LazyListScope.superLyricSystemDetailItems(
             insideMargin = PaddingValues(16.dp)
         ) {
             Text(
-                text = "整合自 HChenX/SuperLyric（GPL-3.0）与 SuperLyricApi（LGPL-2.1）。system_server 提供标准 super_lyric.v4 与 3.x 服务，HyperLyric 等第三方接收端无需修改即可直连。",
+                text = if (isFirstPartyOnly) {
+                    "整合自 HChenX/SuperLyric（GPL-3.0）与 SuperLyricApi（LGPL-2.1）。当前公开版仅保留 system_server 系统级超级歌词服务，未打包任何音乐播放器 Hook。"
+                } else {
+                    "整合自 HChenX/SuperLyric（GPL-3.0）与 SuperLyricApi（LGPL-2.1）。system_server 提供标准 super_lyric.v4 与 3.x 服务，HyperLyric 等第三方接收端无需修改即可直连。"
+                },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )

@@ -32,7 +32,9 @@ class HostConfigOrchestrator(
     private val rootPorts: GatewayBackedRootPorts,
     private val hostConfigSyncPort: HostConfigSyncPort = rootPorts,
     private val hostProcessControlPort: HostProcessControlPort = rootPorts,
-    private val selfPermissionPort: SelfPermissionPort = rootPorts
+    private val selfPermissionPort: SelfPermissionPort = rootPorts,
+    private val syncTargetPackages: List<String> = HostCatalogRegistry.SYNC_TARGET_PACKAGES,
+    private val regularRestartPackages: List<String> = HostCatalogRegistry.REGULAR_RESTART_PACKAGES
 ) {
     private val hostConfigMutex = Mutex()
 
@@ -61,7 +63,7 @@ class HostConfigOrchestrator(
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
         if (!rootPorts.isRootGranted()) return@withLock false
         val json = HostConfigJsonCodec.buildHookConfigJson(updated)
-        val installedTargets = resolveInstalledTargets(HostCatalogRegistry.SYNC_TARGET_PACKAGES)
+        val installedTargets = resolveInstalledTargets(syncTargetPackages)
         val sysOk = hostConfigSyncPort.writeSystemHookConfig(json).isSuccess
         var pkgsOk = true
         for (pkg in installedTargets) {
@@ -88,7 +90,7 @@ class HostConfigOrchestrator(
     suspend fun restartRegularScopes(): Int {
         if (!rootPorts.isRootGranted()) return -1
         val targets = resolveInstalledTargets(
-            HostCatalogRegistry.REGULAR_RESTART_PACKAGES.filter { HostCatalogRegistry.isForceStoppable(it) }
+            regularRestartPackages.filter { HostCatalogRegistry.isForceStoppable(it) }
         )
         var stopped = 0
         for (pkg in targets) {

@@ -7,5 +7,6 @@ data class AppBuildInfo(
     val versionName: String,
     val versionCode: Long,
     val buildChannel: String = "release",
-    val isPrivateBuild: Boolean = false
+    val isPrivateBuild: Boolean = false,
+    val isFirstPartyOnly: Boolean = false
 )

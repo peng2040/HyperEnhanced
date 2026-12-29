@@ -238,7 +238,8 @@ fun HyperEnhancedRoot(
                                                     onRebootDevice = {
                                                         haptics.confirm()
                                                         actions.onRebootDevice()
-                                                    }
+                                                    },
+                                                    isFirstPartyOnly = buildInfo.isFirstPartyOnly
                                                 )
                                                 1 -> SettingsTab(
                                                     prefs = prefs,
@@ -334,6 +335,7 @@ fun HyperEnhancedRoot(
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
                                     },
+                                    isFirstPartyOnly = buildInfo.isFirstPartyOnly,
                                     onNavigateToHostApp = { targetPkg ->
                                         haptics.tap()
                                         navBackStack.navigateToPackage(HyperRoute.HostApp(targetPkg))

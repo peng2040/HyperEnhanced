@@ -66,18 +66,20 @@ android {
             signingConfig = preferredSigningConfig
             buildConfigField("String", "BUILD_CHANNEL", "\"debug\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
+            buildConfigField("boolean", "IS_FIRST_PARTY_ONLY", "false")
         }
         getByName("release") {
+            // Internal R8 base inherited by privateStable & publicStable (variant disabled below)
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Uses configured release keystore when present; CI without secrets falls back to debug
             signingConfig = preferredSigningConfig
-            buildConfigField("String", "BUILD_CHANNEL", "\"release\"")
+            buildConfigField("String", "BUILD_CHANNEL", "\"public\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "false")
+            buildConfigField("boolean", "IS_FIRST_PARTY_ONLY", "true")
         }
         create("privateStable") {
             initWith(getByName("release"))
@@ -85,6 +87,7 @@ android {
             signingConfig = preferredSigningConfig
             buildConfigField("String", "BUILD_CHANNEL", "\"private\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
+            buildConfigField("boolean", "IS_FIRST_PARTY_ONLY", "false")
         }
         create("publicStable") {
             initWith(getByName("release"))
@@ -92,6 +95,7 @@ android {
             signingConfig = if (hasPublicKeystore) signingConfigs.getByName("publicRelease") else null
             buildConfigField("String", "BUILD_CHANNEL", "\"public\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "false")
+            buildConfigField("boolean", "IS_FIRST_PARTY_ONLY", "true")
         }
     }
 
@@ -105,8 +109,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // Disable standalone `release` variant: release builds are strictly `privateStable` and `publicStable`.
     testOptions {
         unitTests.isIncludeAndroidResources = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variantBuilder ->
+        variantBuilder.enable = false
     }
 }
 
@@ -137,8 +148,10 @@ dependencies {
     implementation(project(":features:xiaoai:domain"))
     implementation(project(":features:reminder:domain"))
 
-    // L3 (Xposed entry assembler)
-    implementation(project(":entry-xposed"))
+    // L3 (Xposed entry assembler: full bundle for debug/privateStable, first-party-only for publicStable)
+    "debugImplementation"(project(":entry-xposed"))
+    "privateStableImplementation"(project(":entry-xposed"))
+    "publicStableImplementation"(project(":entry-xposed-public"))
 
     // Xposed service binding (App process -> LSPosed service)
     compileOnly(libs.libxposed.api)
@@ -187,14 +200,6 @@ val copyDebugApkToApks = tasks.register<Copy>("copyDebugApkToApks") {
     rename { "HyperEnhanced-debug.apk" }
 }
 
-val copyReleaseApkToApks = tasks.register<Copy>("copyReleaseApkToApks") {
-    from(layout.buildDirectory.dir("outputs/apk/release")) {
-        include("*.apk")
-    }
-    into(apksOutputDir)
-    rename { "HyperEnhanced-release.apk" }
-}
-
 val copyPrivateStableApkToApks = tasks.register<Copy>("copyPrivateStableApkToApks") {
     from(layout.buildDirectory.dir("outputs/apk/privateStable")) {
         include("*.apk")
@@ -214,9 +219,6 @@ val copyPublicStableApkToApks = tasks.register<Copy>("copyPublicStableApkToApks"
 tasks.configureEach {
     if (name == "assembleDebug") {
         finalizedBy(copyDebugApkToApks)
-    }
-    if (name == "assembleRelease") {
-        finalizedBy(copyReleaseApkToApks)
     }
     if (name == "assemblePrivateStable") {
         finalizedBy(copyPrivateStableApkToApks)

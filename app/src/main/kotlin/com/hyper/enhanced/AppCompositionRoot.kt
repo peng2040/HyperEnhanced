@@ -120,7 +120,8 @@ object AppCompositionRoot {
         versionName = BuildConfig.VERSION_NAME,
         versionCode = BuildConfig.VERSION_CODE.toLong(),
         buildChannel = BuildConfig.BUILD_CHANNEL,
-        isPrivateBuild = BuildConfig.IS_PRIVATE_BUILD
+        isPrivateBuild = BuildConfig.IS_PRIVATE_BUILD,
+        isFirstPartyOnly = BuildConfig.IS_FIRST_PARTY_ONLY
     )
 
     private val initialized = AtomicBoolean(false)
@@ -157,27 +158,30 @@ object AppCompositionRoot {
 
     private lateinit var reminderStore: ReminderStore
 
-    val allHostScopeSpecs: List<HostScopeSpec> = HostCatalogRegistry.ALL_HOSTS.map { entry ->
-        HostScopeSpec(
-            packageName = entry.packageName,
-            displayName = entry.displayName,
-            deConfigSupported = entry.deConfigSupported,
-            forceStoppable = entry.forceStoppable,
-            isSystemServer = entry.isSystemServer,
-            isSystemUi = entry.isSystemUi
-        )
-    }
+    val allHostScopeSpecs: List<HostScopeSpec> =
+        HostCatalogRegistry.hostsForBuild(buildInfo.isFirstPartyOnly).map { entry ->
+            HostScopeSpec(
+                packageName = entry.packageName,
+                displayName = entry.displayName,
+                deConfigSupported = entry.deConfigSupported,
+                forceStoppable = entry.forceStoppable,
+                isSystemServer = entry.isSystemServer,
+                isSystemUi = entry.isSystemUi
+            )
+        }
 
-    val standaloneConflictPackages: Set<String> = setOf(
-        HostCatalogRegistry.PKG_PASSKEY_STANDALONE,
-        HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE,
-        HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE,
-        HostCatalogRegistry.PKG_FANQIE_STANDALONE,
-        HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE,
-        HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE,
-        HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE,
-        HostCatalogRegistry.PKG_BILIROAMING_STANDALONE
-    )
+    val standaloneConflictPackages: Set<String> = buildSet {
+        add(HostCatalogRegistry.PKG_PASSKEY_STANDALONE)
+        add(HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE)
+        add(HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE)
+        if (!buildInfo.isFirstPartyOnly) {
+            add(HostCatalogRegistry.PKG_FANQIE_STANDALONE)
+            add(HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE)
+            add(HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE)
+            add(HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE)
+            add(HostCatalogRegistry.PKG_BILIROAMING_STANDALONE)
+        }
+    }
 
     /**
      * Complete set of host/unit health probes matching all Java + Native hooks and `:ui:shell` keys.
@@ -320,38 +324,40 @@ object AppCompositionRoot {
             )
         )
 
-        // Fanqie / CoolApk / Bilibili
-        add(
-            HealthProbeSpec(
-                healthKey = HostCatalogRegistry.PKG_FANQIE,
-                unitId = "fanqie_reader",
-                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_FANQIE)
-            )
-        )
-        add(
-            HealthProbeSpec(
-                healthKey = HostCatalogRegistry.PKG_COOLAPK,
-                unitId = "coolapk_purifier",
-                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_COOLAPK, "coolapk_purifier")
-            )
-        )
-        add(
-            HealthProbeSpec(
-                healthKey = HostCatalogRegistry.PKG_BILIBILI,
-                unitId = "bilibili_purifier",
-                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_BILIBILI, "bilibili_purifier")
-            )
-        )
-
-        // SuperLyric 14 music apps
-        for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+        if (!buildInfo.isFirstPartyOnly) {
+            // Fanqie / CoolApk / Bilibili
             add(
                 HealthProbeSpec(
-                    healthKey = musicPkg,
-                    unitId = "superlyric_music",
-                    ceStatusPath = HookConfigKeys.hostCeStatusPath(musicPkg)
+                    healthKey = HostCatalogRegistry.PKG_FANQIE,
+                    unitId = "fanqie_reader",
+                    ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_FANQIE)
                 )
             )
+            add(
+                HealthProbeSpec(
+                    healthKey = HostCatalogRegistry.PKG_COOLAPK,
+                    unitId = "coolapk_purifier",
+                    ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_COOLAPK, "coolapk_purifier")
+                )
+            )
+            add(
+                HealthProbeSpec(
+                    healthKey = HostCatalogRegistry.PKG_BILIBILI,
+                    unitId = "bilibili_purifier",
+                    ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_BILIBILI, "bilibili_purifier")
+                )
+            )
+
+            // SuperLyric 14 music apps
+            for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+                add(
+                    HealthProbeSpec(
+                        healthKey = musicPkg,
+                        unitId = "superlyric_music",
+                        ceStatusPath = HookConfigKeys.hostCeStatusPath(musicPkg)
+                    )
+                )
+            }
         }
     }
 
@@ -378,11 +384,13 @@ object AppCompositionRoot {
         addProbe(HostCatalogRegistry.PKG_XIAOMI_SCANNER, HostCatalogRegistry.PKG_XIAOMI_SCANNER)
         addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.PKG_CONTACTS)
         addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH)
-        addProbe(HostCatalogRegistry.PKG_FANQIE, HostCatalogRegistry.PKG_FANQIE)
-        addProbe(HostCatalogRegistry.PKG_COOLAPK, HostCatalogRegistry.PKG_COOLAPK)
-        addProbe(HostCatalogRegistry.PKG_BILIBILI, HostCatalogRegistry.PKG_BILIBILI)
-        for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
-            addProbe(musicPkg, musicPkg)
+        if (!buildInfo.isFirstPartyOnly) {
+            addProbe(HostCatalogRegistry.PKG_FANQIE, HostCatalogRegistry.PKG_FANQIE)
+            addProbe(HostCatalogRegistry.PKG_COOLAPK, HostCatalogRegistry.PKG_COOLAPK)
+            addProbe(HostCatalogRegistry.PKG_BILIBILI, HostCatalogRegistry.PKG_BILIBILI)
+            for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+                addProbe(musicPkg, musicPkg)
+            }
         }
     }.mapValues { it.value.toList() }
 
@@ -433,7 +441,9 @@ object AppCompositionRoot {
             appContext = app,
             appScope = appScope,
             prefsDataSource = prefsDataSource,
-            rootPorts = appPorts
+            rootPorts = appPorts,
+            syncTargetPackages = HostCatalogRegistry.syncTargetPackagesForBuild(buildInfo.isFirstPartyOnly),
+            regularRestartPackages = HostCatalogRegistry.regularRestartPackagesForBuild(buildInfo.isFirstPartyOnly)
         )
         appIconCache = AndroidAppIconCache(app)
         musicAppScanner = AndroidMusicAppScanner(app)
@@ -446,9 +456,9 @@ object AppCompositionRoot {
     fun buildRootPolicySnapshot(): RootPolicySnapshot {
         val shellDescriptor = RootPolicyDescriptor(
             callerId = CALLER_APP_SHELL,
-            allowedHostPackages = HostCatalogRegistry.SYNC_TARGET_PACKAGES.toSet(),
+            allowedHostPackages = HostCatalogRegistry.syncTargetPackagesForBuild(buildInfo.isFirstPartyOnly).toSet(),
             deConfigHostPackages = HostCatalogRegistry.DE_CONFIG_HOST_PACKAGES,
-            forceStoppablePackages = HostCatalogRegistry.REGULAR_RESTART_PACKAGES.toSet(),
+            forceStoppablePackages = HostCatalogRegistry.regularRestartPackagesForBuild(buildInfo.isFirstPartyOnly).toSet(),
             allowedSystemProps = setOf(
                 EnvironmentProber.DEFAULT_PROP_HYPEROS_VERSION,
                 EnvironmentProber.DEFAULT_PROP_RUST_ACTIVE,

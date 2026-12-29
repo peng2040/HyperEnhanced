@@ -71,11 +71,26 @@ class ScopeManifestConsistencyTest {
 
     @Test
     fun manifestQueriesCoverAllQueryableHostsAndStandaloneConflictApps() {
-        val manifest = File(resolveAppMainDir(), "AndroidManifest.xml").readText()
-        val queriedPackages = Regex("""<package\s+android:name="([^"]+)"\s*/>""")
-            .findAll(manifest)
+        val mainDir = resolveAppMainDir()
+        val manifests = listOf(
+            File(mainDir, "AndroidManifest.xml"),
+            File(mainDir.parentFile, "debug/AndroidManifest.xml")
+        )
+        val queriedPackages = manifests.flatMap { file ->
+            Regex("""<package\s+android:name="([^"]+)"\s*/>""")
+                .findAll(file.readText())
+                .map { it.groupValues[1] }
+                .toList()
+        }.toSet()
+
+        val mainQueriedPackages = Regex("""<package\s+android:name="([^"]+)"\s*/>""")
+            .findAll(File(mainDir, "AndroidManifest.xml").readText())
             .map { it.groupValues[1] }
             .toSet()
+        assertTrue(HostCatalogRegistry.PKG_FANQIE !in mainQueriedPackages)
+        assertTrue(HostCatalogRegistry.PKG_COOLAPK !in mainQueriedPackages)
+        assertTrue(HostCatalogRegistry.PKG_BILIBILI !in mainQueriedPackages)
+        assertTrue(HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.none { it in mainQueriedPackages })
 
         val requiredQueryablePackages = buildSet {
             add(HostCatalogRegistry.PKG_CALENDAR)
@@ -104,5 +119,26 @@ class ScopeManifestConsistencyTest {
             "AndroidManifest.xml <queries> missing packages: $missing",
             missing.isEmpty()
         )
+    }
+
+    @Test
+    fun publicStableScopeListContainsOnlyFirstPartySystemApps() {
+        val publicScopeFile = File(resolveAppMainDir().parentFile, "publicStable/resources/META-INF/xposed/scope.list")
+        assertTrue("publicStable scope.list must exist", publicScopeFile.isFile)
+        val publicScopes = publicScopeFile.readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+        val expected = HostCatalogRegistry.FIRST_PARTY_HOSTS.map { it.packageName }.toSet()
+        assertEquals(
+            "publicStable scope.list must match FIRST_PARTY_HOSTS (10 system apps only)",
+            expected,
+            publicScopes
+        )
+        assertTrue(HostCatalogRegistry.PKG_FANQIE !in publicScopes)
+        assertTrue(HostCatalogRegistry.PKG_COOLAPK !in publicScopes)
+        assertTrue(HostCatalogRegistry.PKG_BILIBILI !in publicScopes)
+        assertTrue(HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.none { it in publicScopes })
     }
 }

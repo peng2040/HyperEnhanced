@@ -40,8 +40,15 @@ class FanqieIntegrationConsistencyTest {
 
     @Test
     fun manifestQueriesDeclareFanqieAndStandaloneModule() {
-        val manifest = File(resolveAppMainDir(), "AndroidManifest.xml").readText()
-        assertTrue(manifest.contains("""<package android:name="com.dragon.read" />"""))
-        assertTrue(manifest.contains("""<package android:name="dev.operit.fanqiehook" />"""))
+        val mainDir = resolveAppMainDir()
+        val mainManifest = File(mainDir, "AndroidManifest.xml").readText()
+        assertFalse(mainManifest.contains("""<package android:name="com.dragon.read" />"""))
+        assertFalse(mainManifest.contains("""<package android:name="dev.operit.fanqiehook" />"""))
+
+        for (overlay in listOf("debug", "privateStable")) {
+            val overlayManifest = File(mainDir.parentFile, "$overlay/AndroidManifest.xml").readText()
+            assertTrue("$overlay manifest must declare com.dragon.read", overlayManifest.contains("""<package android:name="com.dragon.read" />"""))
+            assertTrue("$overlay manifest must declare dev.operit.fanqiehook", overlayManifest.contains("""<package android:name="dev.operit.fanqiehook" />"""))
+        }
     }
 }

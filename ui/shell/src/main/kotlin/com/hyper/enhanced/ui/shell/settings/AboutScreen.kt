@@ -80,6 +80,29 @@ private data class AboutCreditItem(
     val url: String
 )
 
+private val INTEGRATED_MODULES_FIRST_PARTY = listOf(
+    AboutCreditItem(
+        title = "HyperPasskey",
+        summary = "Howard20181 | GPL-3.0",
+        url = "https://github.com/Howard20181/HyperPasskey"
+    ),
+    AboutCreditItem(
+        title = "HyperCeiler",
+        summary = "ReChronoRain | BgEffect、About、网络助手、媒体音量阶数、营业厅去广告与离线配置禁用 · AGPL-3.0",
+        url = "https://github.com/ReChronoRain/HyperCeiler"
+    ),
+    AboutCreditItem(
+        title = "SuperLyric",
+        summary = "HChenX | 仅系统歌词服务 · GPL-3.0",
+        url = "https://github.com/HChenX/SuperLyric"
+    ),
+    AboutCreditItem(
+        title = "Hyper Helper",
+        summary = "HowieHChen | Google 设置、桌面预测性返回与系统界面图标调整/美化 · GPL-3.0-or-later",
+        url = "https://github.com/HowieHChen/XiaomiHelper"
+    )
+)
+
 private val INTEGRATED_MODULES = listOf(
     AboutCreditItem(
         title = "HyperPasskey",
@@ -396,7 +419,7 @@ fun AboutScreen(
                 insideMargin = compactSmallTitleMargin
             )
             AboutGlassCard(
-                items = INTEGRATED_MODULES,
+                items = if (buildInfo.isFirstPartyOnly) INTEGRATED_MODULES_FIRST_PARTY else INTEGRATED_MODULES,
                 onClick = { item ->
                     haptics.tap()
                     onOpenUrl(item.url)
@@ -535,19 +558,27 @@ fun AboutScreen(
                     color = MiuixTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "• HyperPasskey（:features:passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n" +
-                        "• SuperLyric（:features:superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n" +
-                        "• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n" +
-                        "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告与离线配置禁用）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
-                        "• Hyper Helper（设置首页显示 Google 设置、桌面预测性返回原生修复、系统界面状态栏图标调整、组合图标、左侧容器、电池样式与双排信号/自定义 Wi-Fi 图标美化及内置 SVG 预设）：移植自 HowieHChen/XiaomiHelper，版权归原作者 HowieHChen 所有，基于 GPL-3.0-or-later 协议修改并整合。\n" +
-                        "• FanqieHook（:features:fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n" +
-                        "• Coolapk Purifier（:features:coolapk）：移植自 yylsping/coolapk-purifier（v2.11.0），版权归原作者 yylsping 所有，基于 MIT 协议修改并整合。\n" +
-                        "• Bilibili 广告净化（:features:bilibili）：HyperEnhanced 原创自研轻量模块（GPL-3.0-or-later，未引入任何第三方闭源或协议冲突代码）。\n" +
-                        "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
-                        "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
-                        "• Josefin Sans（Santiago Orozco）：关于页眉题展示字体，基于 SIL OFL-1.1 协议。\n" +
-                        "• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：移植自 Hybrid-Mount/meta-hybrid_mount（webui/src/components/DynamicLogo.vue），基于 Apache-2.0 协议。\n" +
-                        "• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。",
+                    text = buildString {
+                        append("• HyperPasskey（:features:passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n")
+                        if (buildInfo.isFirstPartyOnly) {
+                            append("• SuperLyric（:features:superlyric:system-plugin）：移植自 HChenX/SuperLyric（v4.2）系统服务部分，版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合（公开版不含音乐播放器 Hook）。\n")
+                        } else {
+                            append("• SuperLyric（:features:superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n")
+                        }
+                        append("• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n")
+                        append("• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告与离线配置禁用）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n")
+                        append("• Hyper Helper（设置首页显示 Google 设置、桌面预测性返回原生修复、系统界面状态栏图标调整、组合图标、左侧容器、电池样式与双排信号/自定义 Wi-Fi 图标美化及内置 SVG 预设）：移植自 HowieHChen/XiaomiHelper，版权归原作者 HowieHChen 所有，基于 GPL-3.0-or-later 协议修改并整合。\n")
+                        if (!buildInfo.isFirstPartyOnly) {
+                            append("• FanqieHook（:features:fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n")
+                            append("• Coolapk Purifier（:features:coolapk）：移植自 yylsping/coolapk-purifier（v2.11.0），版权归原作者 yylsping 所有，基于 MIT 协议修改并整合。\n")
+                            append("• Bilibili 广告净化（:features:bilibili）：HyperEnhanced 原创自研轻量模块（GPL-3.0-or-later，未引入任何第三方闭源或协议冲突代码）。\n")
+                        }
+                        append("• HookTool（com.github.HChenX:HookTool）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 支撑。\n")
+                        append("• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n")
+                        append("• Josefin Sans（Santiago Orozco）：关于页眉题展示字体，基于 SIL OFL-1.1 协议。\n")
+                        append("• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：移植自 Hybrid-Mount/meta-hybrid_mount（webui/src/components/DynamicLogo.vue），基于 Apache-2.0 协议。\n")
+                        append("• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。")
+                    },
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )

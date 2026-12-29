@@ -369,7 +369,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         path in CONTAINER_PROJECTS -> Layer.CONTAINER
         path == ":app" -> Layer.L4_APP
         path == ":app-ui" -> Layer.L4_APP_UI
-        path == ":entry-xposed" -> Layer.L3_ENTRY
+        path == ":entry-xposed" || path == ":entry-xposed-public" -> Layer.L3_ENTRY
         path == ":ui:shell" || path == ":ui:debug" -> Layer.L2_UI
         path == ":data:api" || path == ":data:local" || path == ":data:template" -> Layer.L2_DATA
         path == ":platform:hook-catalog" || path == ":platform:root-api" || path == ":platform:diagnostics" -> Layer.L1_PLATFORM
@@ -408,6 +408,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
 
     private fun isHookModule(path: String): Boolean {
         return path == ":entry-xposed" ||
+            path == ":entry-xposed-public" ||
             path == ":core:hook-java" ||
             isFeatureHookModule(path)
     }
@@ -474,7 +475,9 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             ":platform:diagnostics->:platform:hook-catalog",
             // Data implementations depend on :data:api
             ":data:local->:data:api",
-            ":data:template->:data:api"
+            ":data:template->:data:api",
+            // First-party publicStable entry only pulls in SuperLyric system service (no music player hooks)
+            ":entry-xposed-public->:features:superlyric:system-plugin"
         )
 
         val DATA_ALLOWED_L0_DEPS = setOf(

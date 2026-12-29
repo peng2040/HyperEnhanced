@@ -271,6 +271,43 @@ object HostCatalogRegistry {
 
     val SYNC_TARGET_PACKAGES: List<String> = listOf(PKG_SYSTEMUI) + REGULAR_RESTART_PACKAGES
 
+    val FIRST_PARTY_PACKAGE_SET: Set<String> = linkedSetOf(
+        PKG_SYSTEM,
+        PKG_SYSTEMUI,
+        PKG_MIUI_HOME,
+        PKG_CALENDAR,
+        PKG_XIAOAI,
+        PKG_DESKCLOCK,
+        PKG_SETTINGS,
+        PKG_SECURITY_CENTER,
+        PKG_XIAOMI_SCANNER,
+        PKG_CONTACTS
+    )
+
+    val FIRST_PARTY_HOSTS: List<HostCatalogEntry> = CORE_HOSTS.filter { it.packageName in FIRST_PARTY_PACKAGE_SET }
+
+    val FIRST_PARTY_REGULAR_RESTART_PACKAGES: List<String> = listOf(
+        PKG_MIUI_HOME,
+        PKG_CALENDAR,
+        PKG_XIAOAI,
+        PKG_DESKCLOCK,
+        PKG_SETTINGS,
+        PKG_SECURITY_CENTER,
+        PKG_XIAOMI_SCANNER,
+        PKG_CONTACTS
+    )
+
+    val FIRST_PARTY_SYNC_TARGET_PACKAGES: List<String> = listOf(PKG_SYSTEMUI) + FIRST_PARTY_REGULAR_RESTART_PACKAGES
+
+    fun hostsForBuild(firstPartyOnly: Boolean): List<HostCatalogEntry> =
+        if (firstPartyOnly) FIRST_PARTY_HOSTS else ALL_HOSTS
+
+    fun regularRestartPackagesForBuild(firstPartyOnly: Boolean): List<String> =
+        if (firstPartyOnly) FIRST_PARTY_REGULAR_RESTART_PACKAGES else REGULAR_RESTART_PACKAGES
+
+    fun syncTargetPackagesForBuild(firstPartyOnly: Boolean): List<String> =
+        if (firstPartyOnly) FIRST_PARTY_SYNC_TARGET_PACKAGES else SYNC_TARGET_PACKAGES
+
     fun findHost(packageName: String): HostCatalogEntry? = HOST_BY_PACKAGE[packageName]
 
     fun findMusicApp(packageName: String): SuperLyricMusicAppSpec? = MUSIC_BY_PACKAGE[packageName]

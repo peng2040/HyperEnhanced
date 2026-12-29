@@ -72,10 +72,12 @@ include(":features:superlyric:hooks-id")
 include(":features:superlyric:lyric-hook")
 include(":features:superlyric:lyric-network")
 include(":features:superlyric:lyric-service")
+include(":features:superlyric:system-plugin")
 include(":features:superlyric")
 
-// L3: Xposed entry assembler
+// L3: Xposed entry assemblers
 include(":entry-xposed")
+include(":entry-xposed-public")
 
 // L4: Dual thin application shells
 include(":app")

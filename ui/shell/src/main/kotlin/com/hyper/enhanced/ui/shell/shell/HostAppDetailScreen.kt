@@ -91,6 +91,7 @@ internal fun HostAppDetailScreen(
     onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
     onNavigateToHostApp: (String) -> Unit = {},
+    isFirstPartyOnly: Boolean = false,
     onConfirmRestartApp: (String, String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
@@ -597,7 +598,8 @@ internal fun HostAppDetailScreen(
                             onProbeSuperLyric = onProbeSuperLyric,
                             onUpdatePrefs = onUpdatePrefs,
                             onShowFeedback = onShowFeedback,
-                            onOpenDeveloperLogs = onOpenDeveloperLogs
+                            onOpenDeveloperLogs = onOpenDeveloperLogs,
+                            isFirstPartyOnly = isFirstPartyOnly
                         )
                         item { HyperSmallTitle(text = "媒体音量阶数") }
                         item {
