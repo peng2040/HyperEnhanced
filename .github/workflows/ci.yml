@@ -15,10 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-and-test:
-    name: Architecture Guard & JVM Unit Tests
+  verify-and-build-release:
+    name: Guard, Unit Tests & Release Build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -30,39 +30,66 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Ensure Android SDK 37 platform and build-tools
+      - name: Ensure Android SDK 37, build-tools, NDK and CMake
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-
-          sdkmanager --install "platform-tools"
-
-          # Handle compileSdk = 37 across SDK repository naming variants (android-37 / android-37.0).
-          if ! sdkmanager --install "platforms;android-37"; then
-            echo "::warning::platforms;android-37 unavailable, trying platforms;android-37.0"
-            sdkmanager --install "platforms;android-37.0"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "${SDK_ROOT}" ]; then
+            echo "::error::Android SDK root not found at ${SDK_ROOT}"
+            exit 1
           fi
 
-          # Prefer matching build-tools 37.x when available, otherwise fall back to latest installed/available 36.x+.
-          BT_PKG=$(sdkmanager --list 2>/dev/null \
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER=$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null \
+              | sort -V \
+              | tail -n 1 || true)
+          fi
+
+          if [ -z "${SDKMANAGER}" ] || [ ! -x "${SDKMANAGER}" ]; then
+            echo "::error::Unable to locate sdkmanager under ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+
+          "${SDKMANAGER}" --install "platform-tools"
+
+          # Handle compileSdk = 37 across SDK repository naming variants (android-37 / android-37.0).
+          if ! "${SDKMANAGER}" --install "platforms;android-37"; then
+            echo "::warning::platforms;android-37 unavailable, trying platforms;android-37.0"
+            "${SDKMANAGER}" --install "platforms;android-37.0"
+          fi
+
+          # Prefer matching build-tools 37.x when available, otherwise fall back to build-tools 36.0.0.
+          BT_PKG=$("${SDKMANAGER}" --list 2>/dev/null \
             | awk '/build-tools;37\./ {print $1}' \
             | sort -V \
             | tail -n 1 || true)
           if [ -n "${BT_PKG}" ]; then
             echo "Installing ${BT_PKG}"
-            sdkmanager --install "${BT_PKG}"
+            "${SDKMANAGER}" --install "${BT_PKG}"
           else
-            echo "::warning::No build-tools;37.* package found, installing latest build-tools;36.0.0"
-            sdkmanager --install "build-tools;36.0.0"
+            echo "::warning::No build-tools;37.* package found, installing build-tools;36.0.0"
+            "${SDKMANAGER}" --install "build-tools;36.0.0"
           fi
 
-          echo "Installed SDK platforms and build-tools:"
-          ls -1 "${ANDROID_HOME}/platforms" || true
-          ls -1 "${ANDROID_HOME}/build-tools" || true
+          "${SDKMANAGER}" --install "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+
+          echo "Installed SDK components:"
+          ls -1 "${SDK_ROOT}/platforms" || true
+          ls -1 "${SDK_ROOT}/build-tools" || true
+          ls -1 "${SDK_ROOT}/ndk" || true
+          ls -1 "${SDK_ROOT}/cmake" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -76,9 +103,30 @@ jobs:
           test -f "${LIBSU_DIR}/core-6.0.0.pom"
           echo "Verified ${LIBSU_DIR}"
 
-      - name: Ensure gradlew is executable
+      - name: Ensure gradlew scripts are executable
         shell: bash
-        run: chmod +x ./gradlew
+        run: chmod +x ./gradlew ./hma-zygisk/gradlew
+
+      - name: Configure optional release signing from GitHub Secrets
+        shell: bash
+        env:
+          HYPER_KEYSTORE_BASE64: ${{ secrets.HYPER_KEYSTORE_BASE64 }}
+          HYPER_KEYSTORE_PASSWORD: ${{ secrets.HYPER_KEYSTORE_PASSWORD }}
+          HYPER_KEYSTORE_ALIAS: ${{ secrets.HYPER_KEYSTORE_ALIAS }}
+          HYPER_KEY_PASSWORD: ${{ secrets.HYPER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${HYPER_KEYSTORE_BASE64}" ]; then
+            KS_PATH="${RUNNER_TEMP}/hyperenhanced-release.p12"
+            printf '%s' "${HYPER_KEYSTORE_BASE64}" | base64 --decode > "${KS_PATH}"
+            echo "HYPER_KEYSTORE_PATH=${KS_PATH}" >> "${GITHUB_ENV}"
+            echo "HYPER_KEYSTORE_PASSWORD=${HYPER_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "HYPER_KEYSTORE_ALIAS=${HYPER_KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
+            echo "HYPER_KEY_PASSWORD=${HYPER_KEY_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "Configured release keystore signing from GitHub Secrets."
+          else
+            echo "No HYPER_KEYSTORE_BASE64 secret configured; release builds will use debug fallback signing."
+          fi
 
       - name: Run 5-layer dependency architecture guard
         run: ./gradlew :verifyModuleDependencies --no-daemon
@@ -128,6 +176,25 @@ jobs:
             :features:superlyric:lyric-service:testDebugUnitTest \
             :features:superlyric:testDebugUnitTest \
             --no-daemon
+
+      - name: Build release APKs
+        run: ./gradlew :app:assembleRelease :app-ui:assembleRelease --no-daemon
+
+      - name: Build Zygisk release package
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd hma-zygisk && ./gradlew :packageZygiskPublicStable --no-daemon)
+
+      - name: Upload release build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperenhanced-release-artifacts
+          path: |
+            APKS/HyperEnhanced-release.apk
+            app-ui/build/outputs/apk/release/app-ui-release.apk
+            APKS/HyperEnhanced-Zygisk-public-stable.zip
+          if-no-files-found: error
 
       - name: Upload unit test reports on failure
         if: failure()
