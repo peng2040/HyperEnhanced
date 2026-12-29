@@ -37,18 +37,19 @@
 ### 2.4 统一脱敏诊断包标准格式（面向 `publicStable` 反馈）
 由 `:platform:diagnostics` 的 `DiagnosticsCollector` 组装为单份结构化 **JSON / Markdown**（默认全部经过 `LogRedactor` 脱敏），包含：**环境头**（系统/应用/渠道/LSPosed/Root/Zygisk）、**脱敏配置快照**、**单元矩阵与宿主版本清单**、**日志与审计摘要**（100 条 Root 审计 + 500 条主进程日志 + 可选白名单 `logcat` 片段）。
 
-### 2.5 命令行 CLI 管理模块（`hectl`）
+### 2.5 命令行 CLI 管理模块（PC-First `hectl`）
 
 #### 运行形态与双模式架构
-- **本机 CLI 主入口（`hectl`）**：随 KernelSU 后端模块安装至可执行路径（如 `/system/bin/hectl`），支持在 Termux、Root Shell 与 `adb shell` 中直接运行，零记忆长 URI。
-- **PC 端薄转发脚本（可选）**：`scripts/hectl.ps1` / `scripts/hectl.sh` 仅做参数透传（优先调用 `adb shell hectl <args>`，未刷入 KSU 后端时可提示或回退至基础 IPC）。
+- **核心定位与受众**：`hectl` 的一等受众是 **PC 端开发者与 LLM Coding Agent**（零手机端依赖、零第三方依赖），位于 `tools/hectl/`（纯 Python 3 标准库，跨 Windows/Linux/macOS 同一套实现），通过极薄包装脚本 `scripts/hectl.ps1` / `scripts/hectl.sh` / `scripts/hectl.cmd` 直接调用。
+- **无需刷入 Zygisk 模块**：只要 PC 连接 `adb`，即可直接完整使用在线 IPC 与离线直读双执行平面，并将 `content call` 返回的 `Result: Bundle[{...}]` 自动解包为纯净 JSON。
 - **双执行平面**：
   1. **在线应用态（经受控 IPC 通道）**：连接主 App 的 `DebugCommandProvider`（`android.permission.DUMP`，仅 `debug` / `privateStable` 注册），处理需要主进程上下文的指令（开关同步、主进程 `RingLogBuffer`、Root 审计、闹钟预演、小爱路由轨迹、完整 `diag_bundle`）；
-  2. **离线急救态（无主 App 依赖）**：主 App 未启动或异常崩溃时，CLI 可直接只读核查各宿主独占状态 JSON、`zygisk_status.json`、管理应急熔断标记（`/data/system/hyper_enhanced/zygisk_disable`）、执行白名单 Tag 的 `logcat -f` 流式跟踪，以及按白名单安全重启宿主。
+  2. **离线急救态（`--offline`，无主 App 依赖）**：主 App 未启动或异常崩溃时，CLI 通过受控白名单只读脚本直接核查各宿主独占状态 JSON、`zygisk_status.json`、比对 `system` 与各宿主 CE/DE `hyper_enhanced_hook_config.json`（size/mtime/SHA-256）、管理应急熔断标记（`/data/system/hyper_enhanced/zygisk_disable`）、执行白名单 Tag 的 `logcat` 流式跟踪、查看 LSPosed 最新日志，以及按白名单安全重启宿主。
+- **Agent / 开发者高频复合命令**：`doctor`（一键全量体检）、`smoke <pkg|new|core>`（受控冷启冒烟并核查存活 PID / 状态 JSON / 缓存文件）、`deploy`（装包并带冷启动自动重试执行 `config.sync`）。
 
 #### 标准输出与退出码契约
-- 全局选项：`--json`（机器可读，便于脚本管道处理）、`--no-color`、`--help`、`--version`。
-- 退出码约定：`0` 成功；`1` 一般执行失败；`2` 参数错误；`3` 权限/鉴权拒绝或策略拦截（`-403`）；`4` 主 App IPC 不可用（提示可加 `--offline`）；`5` 熔断或版本不匹配。
+- 全局选项：`--json`（严格可解析的单对象纯净 JSON，便于 `jq` 与 Agent 直接消费）、`--offline`、`-s / --serial <id>`、`--no-color`、`--help`、`--version`。
+- 退出码约定：`0` 成功；`1` 一般执行失败；`2` 参数错误；`3` 权限/鉴权拒绝或策略拦截（`-403`）；`4` 设备或主 App IPC 不可用（可加 `--offline`）；`5` 配置漂移、熔断、`PARTIAL` 或冒烟异常。
 
 #### 子命令树大纲
 
