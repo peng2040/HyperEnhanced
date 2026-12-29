@@ -74,4 +74,84 @@ class XiaoAiHookQueryAndPolicyTest {
         assertTrue(js.contains("takeoverReminder: false"))
         assertTrue(js.contains("HyperEnhancedBridge.openIcsImport"))
     }
+
+    @Test
+    fun redirectsVirtualOfficialMiuiPlayerAndNormalizesGenericPlayPhrase() {
+        assertTrue(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "com.miui.player",
+                defaultCustomPkg = "com.md3music.md3music",
+                isRequestedPkgInstalled = false,
+                explicitCpSpecified = false
+            )
+        )
+        assertTrue(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "com.miui.player",
+                defaultCustomPkg = "com.md3music.md3music",
+                isRequestedPkgInstalled = true,
+                explicitCpSpecified = false
+            )
+        )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.buildSearchQuery(MusicPlayRequest(rawQuery = "播放音乐"))
+        )
+    }
+
+    @Test
+    fun normalizesSongListPackagesAndRespectsInstalledOtherOfficialCp() {
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayFavorites", "")
+        )
+        assertEquals(
+            "com.tencent.qqmusic",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayFavorites", "com.tencent.qqmusic")
+        )
+        assertEquals(
+            "com.tencent.qqmusic",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayFavorites", "qq_music")
+        )
+        assertEquals(
+            "com.miui.player",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayFavorites", "com.miui.player")
+        )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayLocalMusic", "")
+        )
+        assertEquals(
+            "com.netease.cloudmusic",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayLocalMusic", "netease")
+        )
+        assertEquals(
+            "com.netease.cloudmusic",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage(
+                "AudioPlayer.PlayLocalMusic",
+                "com.netease.cloudmusic"
+            )
+        )
+        assertEquals(
+            "",
+            XiaoAiMusicQueryExtractor.resolveSongListRequestedPackage("AudioPlayer.PlayLocalMusic", "unknown_cp")
+        )
+
+        assertFalse(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "com.netease.cloudmusic",
+                defaultCustomPkg = "com.md3music.md3music",
+                isRequestedPkgInstalled = true,
+                explicitCpSpecified = true
+            )
+        )
+        assertTrue(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "com.netease.cloudmusic",
+                defaultCustomPkg = "com.md3music.md3music",
+                isRequestedPkgInstalled = false,
+                explicitCpSpecified = true
+            )
+        )
+    }
 }

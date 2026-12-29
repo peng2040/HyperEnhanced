@@ -155,6 +155,39 @@ internal object XiaoAiMusicQueryExtractor {
         "play a song"
     )
 
+    private val OFFICIAL_CP_PACKAGE_MAP: Map<String, String> = mapOf(
+        "miui" to "com.miui.player",
+        "xiaomi" to "com.miui.player",
+        "xiaomi_music" to "com.miui.player",
+        "qqlite" to "com.tencent.qqmusic",
+        "xiaowei" to "com.tencent.qqmusic",
+        "qq" to "com.tencent.qqmusic",
+        "qq_music" to "com.tencent.qqmusic",
+        "qqmusic" to "com.tencent.qqmusic",
+        "wangyiyun" to "com.netease.cloudmusic",
+        "netease" to "com.netease.cloudmusic",
+        "netease_music" to "com.netease.cloudmusic",
+        "kugou" to "com.kugou.android",
+        "kugou_music" to "com.kugou.android",
+        "kuwo" to "cn.kuwo.player",
+        "kuwo_music" to "cn.kuwo.player"
+    )
+
+    fun resolveSongListRequestedPackage(fullName: String, rawAppOrCp: String?): String {
+        val raw = cleanSegment(rawAppOrCp.orEmpty())
+        if (raw.isEmpty()) return ""
+        val mapped = OFFICIAL_CP_PACKAGE_MAP[raw.lowercase()]
+        return when (fullName) {
+            "AudioPlayer.PlayLocalMusic" -> when {
+                mapped != null -> mapped
+                raw.contains('.') -> raw
+                else -> ""
+            }
+            "AudioPlayer.PlayFavorites" -> mapped ?: raw
+            else -> mapped ?: raw
+        }
+    }
+
     fun isExplicitOtherCpSpecified(
         specifiedCp: String?,
         defaultCustomPkg: String?,
