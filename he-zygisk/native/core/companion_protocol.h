@@ -12,13 +12,16 @@
 namespace he::core {
 
 inline constexpr uint32_t kCompanionMagic = 0x48455A31u;  // "HEZ1"
-inline constexpr uint16_t kCompanionProtocolVersion = 1u;
+inline constexpr uint16_t kCompanionProtocolVersion = 2u;
 
 inline constexpr size_t kMaxTargetCount = 8;
 inline constexpr size_t kMaxTargetNameLen = 40;
 inline constexpr size_t kMaxErrorLen = 192;
 inline constexpr size_t kMaxProcessNameLen = 64;
 inline constexpr size_t kMaxVersionLen = 32;
+
+inline constexpr uint8_t kRuntimeFlagZygiskV4 = (1u << 0);
+inline constexpr uint8_t kRuntimeFlagHyos = (1u << 1);
 
 // Explicit whitelist opcodes ONLY. Any other opcode is denied immediately.
 enum class CompanionOpcode : uint16_t {
@@ -72,6 +75,8 @@ struct WriteStatusRequest {
     uint8_t disabled;
     uint8_t ok;
     uint8_t target_count;
+    uint8_t runtime_mask;
+    uint8_t reserved[3];
     char source_process[kMaxProcessNameLen];
     char targets[kMaxTargetCount][kMaxTargetNameLen];
     char error[kMaxErrorLen];

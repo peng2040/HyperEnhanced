@@ -9,7 +9,7 @@ plugins {
     base
 }
 
-val moduleId = "hyper_enhanced_zygisk"
+val moduleId = "he_zygisk"
 val moduleVersion = "1.1.0-RC1"
 val moduleVersionCode = 5
 val targetAbi = "arm64-v8a"
@@ -103,28 +103,28 @@ val channels = listOf(
     ZygiskChannelSpec(
         id = "debug",
         taskSuffix = "Debug",
-        zipFileName = "HyperEnhanced-Zygisk-debug.zip",
+        zipFileName = "he-zygisk-debug.zip",
         cmakeBuildType = "RelWithDebInfo",
         stripBinaries = false,
-        propName = "HyperEnhanced Zygisk Backend (Debug)",
+        propName = "HE-Zygisk Backend (Debug)",
         propVersion = "v$moduleVersion-debug"
     ),
     ZygiskChannelSpec(
         id = "private-stable",
         taskSuffix = "PrivateStable",
-        zipFileName = "HyperEnhanced-Zygisk-private-stable.zip",
+        zipFileName = "he-zygisk-private-stable.zip",
         cmakeBuildType = "Release",
         stripBinaries = true,
-        propName = "HyperEnhanced Zygisk Backend (Private Stable)",
+        propName = "HE-Zygisk Backend (Private Stable)",
         propVersion = "v$moduleVersion-private"
     ),
     ZygiskChannelSpec(
         id = "public-stable",
         taskSuffix = "PublicStable",
-        zipFileName = "HyperEnhanced-Zygisk-public-stable.zip",
+        zipFileName = "he-zygisk-public-stable.zip",
         cmakeBuildType = "Release",
         stripBinaries = true,
-        propName = "HyperEnhanced Zygisk Backend",
+        propName = "HE-Zygisk Backend",
         propVersion = "v$moduleVersion"
     )
 )
@@ -135,7 +135,7 @@ val packageTasks = channels.map { spec ->
 
     val configureTask = tasks.register<Exec>("configureNative${spec.taskSuffix}") {
         group = "build"
-        description = "Configure CMake (arm64-v8a) for Zygisk channel ${spec.id}"
+        description = "Configure CMake (arm64-v8a) for HE-Zygisk channel ${spec.id}"
         inputs.dir(file("native"))
         outputs.file(cmakeBuildDir.map { it.file("build.ninja") })
         doFirst {
@@ -169,12 +169,12 @@ val packageTasks = channels.map { spec ->
 
     val buildNativeTask = tasks.register<Exec>("buildNative${spec.taskSuffix}") {
         group = "build"
-        description = "Compile arm64-v8a.so and hectl for Zygisk channel ${spec.id}"
+        description = "Compile arm64-v8a.so and libhe_zygisk_zn.so for HE-Zygisk channel ${spec.id}"
         dependsOn(configureTask)
         inputs.dir(file("native"))
         outputs.files(
             cmakeBuildDir.map { it.file("entry/arm64-v8a.so") },
-            cmakeBuildDir.map { it.file("hectl/hectl") }
+            cmakeBuildDir.map { it.file("entry_zn/libhe_zygisk_zn.so") }
         )
         doFirst {
             val sdkDir = resolveSdkDir()
@@ -183,7 +183,7 @@ val packageTasks = channels.map { spec ->
             commandLine(
                 cmakeExe.absolutePath,
                 "--build", cmakeBuildDir.get().asFile.absolutePath,
-                "--target", "hyper_enhanced_zygisk", "hectl"
+                "--target", "hyper_enhanced_zygisk", "he_zygisk_zn"
             )
         }
     }
@@ -194,10 +194,11 @@ val packageTasks = channels.map { spec ->
         dependsOn(buildNativeTask)
         inputs.files(
             cmakeBuildDir.map { it.file("entry/arm64-v8a.so") },
-            cmakeBuildDir.map { it.file("hectl/hectl") },
+            cmakeBuildDir.map { it.file("entry_zn/libhe_zygisk_zn.so") },
             file("module/customize.sh"),
             file("module/post-fs-data.sh"),
             file("module/service.sh"),
+            file("module/zn_modules.txt"),
             file("LICENSE")
         )
         outputs.dir(stagingDir)
@@ -206,7 +207,7 @@ val packageTasks = channels.map { spec ->
             val root = stagingDir.get().asFile
             root.deleteRecursively()
             File(root, "zygisk").mkdirs()
-            File(root, "system/bin").mkdirs()
+            File(root, "lib/$targetAbi").mkdirs()
 
             // Write Unix-LF module.prop
             val moduleProp = buildString {
@@ -215,31 +216,31 @@ val packageTasks = channels.map { spec ->
                 append("version=${spec.propVersion}\n")
                 append("versionCode=$moduleVersionCode\n")
                 append("author=HyperEnhanced\n")
-                append("description=KernelSU Zygisk native backend and hectl CLI for HyperEnhanced (arm64-v8a, Android 15+, GPL-3.0-or-later).\n")
+                append("description=Generic Zygisk v4 + Zygisk Next hyos_runtime native backend for HyperEnhanced (arm64-v8a, Android 15+, GPL-3.0-or-later).\n")
             }
             File(root, "module.prop").writeText(moduleProp, Charsets.UTF_8)
 
-            // Normalize shell scripts to Unix LF
-            listOf("customize.sh", "post-fs-data.sh", "service.sh").forEach { scriptName ->
-                val text = file("module/$scriptName").readText(Charsets.UTF_8).replace("\r\n", "\n")
-                File(root, scriptName).writeText(text, Charsets.UTF_8)
+            // Normalize shell scripts & manifest to Unix LF
+            listOf("customize.sh", "post-fs-data.sh", "service.sh", "zn_modules.txt").forEach { name ->
+                val text = file("module/$name").readText(Charsets.UTF_8).replace("\r\n", "\n")
+                File(root, name).writeText(text, Charsets.UTF_8)
             }
 
             file("LICENSE").copyTo(File(root, "LICENSE"), overwrite = true)
 
             val builtSo = cmakeBuildDir.get().file("entry/arm64-v8a.so").asFile
-            val builtHectl = cmakeBuildDir.get().file("hectl/hectl").asFile
+            val builtZnSo = cmakeBuildDir.get().file("entry_zn/libhe_zygisk_zn.so").asFile
             val stagedSo = File(root, "zygisk/arm64-v8a.so")
-            val stagedHectl = File(root, "system/bin/hectl")
+            val stagedZnSo = File(root, "lib/$targetAbi/libhe_zygisk_zn.so")
             builtSo.copyTo(stagedSo, overwrite = true)
-            builtHectl.copyTo(stagedHectl, overwrite = true)
+            builtZnSo.copyTo(stagedZnSo, overwrite = true)
 
             if (spec.stripBinaries) {
                 val sdkDir = resolveSdkDir()
                 val ndkDir = resolveNdkDir(sdkDir)
                 val stripTool = resolveLlvmTool(ndkDir, "llvm-strip")
                 if (stripTool.isFile) {
-                    listOf(stagedSo, stagedHectl).forEach { bin ->
+                    listOf(stagedSo, stagedZnSo).forEach { bin ->
                         val proc = ProcessBuilder(stripTool.absolutePath, "--strip-unneeded", bin.absolutePath)
                             .redirectErrorStream(true)
                             .start()
@@ -264,12 +265,24 @@ val packageTasks = channels.map { spec ->
         isReproducibleFileOrder = true
 
         from(stagingDir) {
-            exclude("zygisk/arm64-v8a.so", "system/bin/hectl", "customize.sh", "post-fs-data.sh", "service.sh")
+            exclude(
+                "zygisk/arm64-v8a.so",
+                "lib/arm64-v8a/libhe_zygisk_zn.so",
+                "customize.sh",
+                "post-fs-data.sh",
+                "service.sh"
+            )
             filePermissions { unix("rw-r--r--") }
             dirPermissions { unix("rwxr-xr-x") }
         }
         from(stagingDir) {
-            include("zygisk/arm64-v8a.so", "system/bin/hectl", "customize.sh", "post-fs-data.sh", "service.sh")
+            include(
+                "zygisk/arm64-v8a.so",
+                "lib/arm64-v8a/libhe_zygisk_zn.so",
+                "customize.sh",
+                "post-fs-data.sh",
+                "service.sh"
+            )
             filePermissions { unix("rwxr-xr-x") }
             dirPermissions { unix("rwxr-xr-x") }
         }
@@ -278,6 +291,6 @@ val packageTasks = channels.map { spec ->
 
 tasks.register("packageAllZygisk") {
     group = "distribution"
-    description = "Build and package all HyperEnhanced Zygisk KernelSU ZIP channels into ../APKS/"
+    description = "Build and package all HE-Zygisk KernelSU ZIP channels into ../APKS/"
     dependsOn(packageTasks)
 }

@@ -57,6 +57,7 @@ void report_status_via_companion(he::zygisk::Api *api,
     req.active = active ? 1u : 0u;
     req.disabled = disabled ? 1u : 0u;
     req.ok = ok ? 1u : 0u;
+    req.runtime_mask = he::core::kRuntimeFlagZygiskV4;
     if (process_name) {
         std::snprintf(req.source_process, sizeof(req.source_process), "%s", process_name);
     }

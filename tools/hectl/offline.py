@@ -118,6 +118,7 @@ def offline_health(adb: AdbClient, target: Optional[str] = None) -> Dict[str, An
                 "active": bool(zobj.get("active", False)),
                 "disabled": bool(zobj.get("disabled", False)) or zygisk_disabled,
                 "loadedTargets": zobj.get("loadedTargets", []),
+                "runtimes": zobj.get("runtimes", []),
                 "ts": zobj.get("ts", 0),
                 "error": redact_text(str(zobj["error"])) if zobj.get("error") else None,
             }

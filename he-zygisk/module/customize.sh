@@ -1,10 +1,10 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# HyperEnhanced KernelSU Zygisk Backend installer hook
+# HE-Zygisk Backend installer hook (Zygisk API v4 + Zygisk Next hyos_runtime)
 
 SKIPUNZIP=0
 
-ui_print "- Installing HyperEnhanced Zygisk Backend"
+ui_print "- Installing HE-Zygisk Backend"
 
 if [ "$ARCH" != "arm64" ]; then
   abort "! Unsupported architecture: $ARCH (arm64-v8a required)"
@@ -25,7 +25,7 @@ else
 fi
 
 if [ -d "/data/adb/modules/zygisksu" ]; then
-  ui_print "- Detected Zygisk Next module"
+  ui_print "- Detected Zygisk Next module (hyos_runtime supported)"
 elif [ -d "/data/adb/modules/rezygisk" ]; then
   ui_print "- Detected ReZygisk module"
 else
@@ -37,9 +37,10 @@ chmod 0755 /data/system/hyper_enhanced
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/zygisk/arm64-v8a.so" 0 0 0755
-set_perm "$MODPATH/system/bin/hectl" 0 2000 0755
+set_perm "$MODPATH/lib/arm64-v8a/libhe_zygisk_zn.so" 0 0 0755
+set_perm "$MODPATH/zn_modules.txt" 0 0 0644
 set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 
-ui_print "- Installed zygisk/arm64-v8a.so and /system/bin/hectl"
-ui_print "- Reboot to activate HyperEnhanced Zygisk Backend"
+ui_print "- Installed zygisk/arm64-v8a.so and lib/arm64-v8a/libhe_zygisk_zn.so"
+ui_print "- Reboot to activate HE-Zygisk Backend"

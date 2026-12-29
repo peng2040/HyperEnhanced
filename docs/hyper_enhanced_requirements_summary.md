@@ -59,12 +59,12 @@
 
 ---
 
-## 5. KernelSU Zygisk 后端模块
+## 5. KernelSU Zygisk 双运行时后端模块（`he-zygisk`）
 
 对应大纲：`kernelsu_zygisk_backend_outline.md`
 
-- **目标定位**：提前准备可刷入 KernelSU 的 Zygisk 后端模块产物（`APKS/HyperEnhanced-Zygisk-*.zip`），为后续早期原生注入、特权守护与 `hectl` 命令行前端提供统一底座。
-- **约束要点**：首期以可插拔三层 C++ 骨架 + `health_beacon` 心跳探针闭环验收；与 `hma-zygisk`（AGPL-3.0）严格隔离不复用其代码；满足 `arm64-v8a`、16KB 页对齐、非目标进程 `DLCLOSE_MODULE_LIBRARY` 零残留卸载与应急熔断文件保护；主 App 仅通过只读探针识别状态与版本。
+- **目标定位**：提前准备可刷入 KernelSU 的纯净通用后端模块产物（`APKS/he-zygisk-*.zip`，原 `hma-zygisk` 更名并移除手机端 `hectl`），为未来原生功能提供统一的 **Zygisk API v4（ART/Zygote）+ Zygisk Next `hyos_runtime` API v1（`/system_ext/bin/hyos_spawner`）** 双运行时后端底座。
+- **约束要点**：以可插拔三层 C++ 骨架 + 双运行时 `health_beacon` 心跳探针闭环验收；与旧 AGPL 代码严格隔离；满足 `arm64-v8a`、16KB 页对齐、最小符号导出、非目标进程 `DLCLOSE_MODULE_LIBRARY` 零残留卸载与应急熔断文件保护；主 App 仅通过只读探针识别状态与双运行时列表。
 
 ---
 

@@ -31,6 +31,7 @@ data class ZygiskBackendStatus(
     val expectedApiVersion: Int? = null,
     val active: Boolean = false,
     val loadedTargets: List<String> = emptyList(),
+    val runtimes: List<String> = emptyList(),
     val timestampMs: Long = 0L,
     val error: String? = null,
     val sourcePath: String = ZygiskStatusProbe.DEFAULT_STATUS_PATH
@@ -82,6 +83,9 @@ object ZygiskStatusProbe {
         val loadedTargets = (obj["loadedTargets"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
             .orEmpty()
+        val runtimes = (obj["runtimes"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+            .orEmpty()
         val timestampMs = (obj["ts"] as? JsonPrimitive)?.longOrNull
             ?: (obj["timestampMs"] as? JsonPrimitive)?.longOrNull
             ?: 0L
@@ -119,6 +123,7 @@ object ZygiskStatusProbe {
             expectedApiVersion = expectedApiVersion,
             active = active,
             loadedTargets = loadedTargets,
+            runtimes = runtimes,
             timestampMs = timestampMs,
             error = finalError,
             sourcePath = sourcePath

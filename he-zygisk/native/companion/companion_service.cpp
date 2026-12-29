@@ -13,10 +13,42 @@
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 namespace he::companion {
 
 namespace {
+
+struct MergedRuntimeStatus {
+    uint8_t runtime_mask = 0;
+    uint8_t active = 0;
+    uint8_t disabled = 0;
+    uint8_t ok = 1;
+    char targets[core::kMaxTargetCount][core::kMaxTargetNameLen]{};
+    size_t target_count = 0;
+    char error[core::kMaxErrorLen]{};
+};
+
+std::mutex g_status_mutex;
+MergedRuntimeStatus g_merged_status{};
+
+void merge_target_name_locked(const char *raw_name) {
+    if (!raw_name || raw_name[0] == '\0') return;
+    if (!core::is_safe_identifier(raw_name, core::kMaxTargetNameLen - 1)) return;
+    for (size_t i = 0; i < g_merged_status.target_count; ++i) {
+        if (std::strcmp(g_merged_status.targets[i], raw_name) == 0) {
+            return;
+        }
+    }
+    if (g_merged_status.target_count < core::kMaxTargetCount) {
+        std::snprintf(
+            g_merged_status.targets[g_merged_status.target_count],
+            core::kMaxTargetNameLen,
+            "%s",
+            raw_name);
+        ++g_merged_status.target_count;
+    }
+}
 
 void send_reply(int fd, core::CompanionStatus status, const void *payload, uint32_t payload_size) {
     const core::CompanionReplyHeader hdr{
@@ -32,12 +64,44 @@ void send_reply(int fd, core::CompanionStatus status, const void *payload, uint3
 }
 
 bool format_and_write_status(const core::WriteStatusRequest &req, int64_t ts_ms) {
-    char json[1536]{};
+    MergedRuntimeStatus snapshot{};
+    {
+        std::lock_guard<std::mutex> lock(g_status_mutex);
+        if (req.runtime_mask != 0) {
+            g_merged_status.runtime_mask |= req.runtime_mask;
+        }
+        g_merged_status.active = (req.active || g_merged_status.active) ? 1u : 0u;
+        g_merged_status.disabled = req.disabled ? 1u : 0u;
+        if (req.disabled) {
+            g_merged_status.active = 0u;
+        }
+        g_merged_status.ok = req.ok ? g_merged_status.ok : 0u;
+        if (req.ok && req.error[0] == '\0' && req.active) {
+            g_merged_status.ok = 1u;
+            g_merged_status.error[0] = '\0';
+        }
+        if (req.error[0] != '\0') {
+            std::snprintf(g_merged_status.error, sizeof(g_merged_status.error), "%s", req.error);
+        }
+
+        const size_t count = (req.target_count <= core::kMaxTargetCount)
+                                 ? static_cast<size_t>(req.target_count)
+                                 : core::kMaxTargetCount;
+        for (size_t i = 0; i < count; ++i) {
+            char safe_name[core::kMaxTargetNameLen]{};
+            std::memcpy(safe_name, req.targets[i], sizeof(safe_name) - 1);
+            safe_name[sizeof(safe_name) - 1] = '\0';
+            merge_target_name_locked(safe_name);
+        }
+        snapshot = g_merged_status;
+    }
+
+    char json[1792]{};
     size_t pos = 0;
 
-    const bool active = (req.active != 0);
-    const bool disabled = (req.disabled != 0);
-    const bool ok = (req.ok != 0);
+    const bool active = (snapshot.active != 0);
+    const bool disabled = (snapshot.disabled != 0);
+    const bool ok = (snapshot.ok != 0);
     const char *state = ok ? "OK" : "FAILED";
 
     const int header_len = std::snprintf(
@@ -45,7 +109,7 @@ bool format_and_write_status(const core::WriteStatusRequest &req, int64_t ts_ms)
         sizeof(json),
         "{\"unitId\":\"%s\",\"moduleId\":\"%s\",\"moduleVersion\":\"%s\","
         "\"versionCode\":%d,\"channel\":\"%s\",\"apiVersion\":%d,"
-        "\"active\":%s,\"disabled\":%s,\"ok\":%s,\"state\":\"%s\",\"loadedTargets\":[",
+        "\"active\":%s,\"disabled\":%s,\"ok\":%s,\"state\":\"%s\",\"runtimes\":[",
         core::kZygiskUnitId,
         core::kModuleId,
         core::kModuleVersion,
@@ -61,20 +125,27 @@ bool format_and_write_status(const core::WriteStatusRequest &req, int64_t ts_ms)
     }
     pos = static_cast<size_t>(header_len);
 
-    const size_t count = (req.target_count <= core::kMaxTargetCount)
-                             ? static_cast<size_t>(req.target_count)
-                             : core::kMaxTargetCount;
+    bool first_rt = true;
+    if ((snapshot.runtime_mask & core::kRuntimeFlagZygiskV4) != 0) {
+        if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
+        core::append_json_escaped(json, sizeof(json), pos, core::kRuntimeZygiskV4);
+        if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
+        first_rt = false;
+    }
+    if ((snapshot.runtime_mask & core::kRuntimeFlagHyos) != 0) {
+        if (!first_rt && !core::append_literal(json, sizeof(json), pos, ",")) return false;
+        if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
+        core::append_json_escaped(json, sizeof(json), pos, core::kRuntimeHyos);
+        if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
+    }
+
+    if (!core::append_literal(json, sizeof(json), pos, "],\"loadedTargets\":[")) return false;
+
     bool first = true;
-    for (size_t i = 0; i < count; ++i) {
-        char safe_name[core::kMaxTargetNameLen]{};
-        std::memcpy(safe_name, req.targets[i], sizeof(safe_name) - 1);
-        safe_name[sizeof(safe_name) - 1] = '\0';
-        if (!core::is_safe_identifier(safe_name, core::kMaxTargetNameLen - 1)) {
-            continue;
-        }
+    for (size_t i = 0; i < snapshot.target_count; ++i) {
         if (!first && !core::append_literal(json, sizeof(json), pos, ",")) return false;
         if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
-        core::append_json_escaped(json, sizeof(json), pos, safe_name);
+        core::append_json_escaped(json, sizeof(json), pos, snapshot.targets[i]);
         if (!core::append_literal(json, sizeof(json), pos, "\"")) return false;
         first = false;
     }
@@ -85,12 +156,8 @@ bool format_and_write_status(const core::WriteStatusRequest &req, int64_t ts_ms)
     if (ts_len <= 0 || static_cast<size_t>(ts_len) >= sizeof(ts_buf)) return false;
     if (!core::append_literal(json, sizeof(json), pos, ts_buf)) return false;
 
-    char raw_error[core::kMaxErrorLen]{};
-    std::memcpy(raw_error, req.error, sizeof(raw_error) - 1);
-    raw_error[sizeof(raw_error) - 1] = '\0';
-
     char redacted_error[core::kMaxErrorLen]{};
-    core::redact_text(raw_error, redacted_error, sizeof(redacted_error));
+    core::redact_text(snapshot.error, redacted_error, sizeof(redacted_error));
     core::append_json_escaped(json, sizeof(json), pos, redacted_error);
 
     if (!core::append_literal(json, sizeof(json), pos, "\"}\n")) return false;
