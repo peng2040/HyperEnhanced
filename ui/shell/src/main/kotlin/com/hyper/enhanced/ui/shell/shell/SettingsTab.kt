@@ -1,0 +1,147 @@
+package com.hyper.enhanced.ui.shell.shell
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.data.api.AppThemeMode
+import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.design.HyperCeilerCard
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Key
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun SettingsTab(
+    prefs: ModulePreferences,
+    env: HostEnvironmentSnapshot?,
+    bottomNavPadding: Dp,
+    listState: LazyListState = rememberLazyListState(),
+    onOpenThemeSettings: () -> Unit,
+    onGrantPermissionsRoot: () -> Unit
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    var showGrantConfirm by remember { mutableStateOf(false) }
+    val themeModeLabel = when (prefs.themeMode) {
+        AppThemeMode.SYSTEM -> "跟随系统"
+        AppThemeMode.LIGHT -> "浅色"
+        AppThemeMode.DARK -> "深色"
+    }
+    val blurLabel = when {
+        !prefs.enableBlur -> "关闭模糊"
+        prefs.enableLiquidGlass -> "液态玻璃"
+        else -> "毛玻璃"
+    }
+    val themeSummary = buildList {
+        add(themeModeLabel)
+        if (prefs.enableMonet) add("莫奈")
+        add(blurLabel)
+        add("${prefs.uiScalePercent}%")
+    }.joinToString(" · ")
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = "设置",
+                    scrollBehavior = scrollBehavior,
+                    actions = {
+                        IconButton(onClick = { showGrantConfirm = true }) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Key,
+                                contentDescription = "补齐权限",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                )
+            }
+        ) { innerPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = bottomNavPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item { HyperSmallTitle(text = "主题") }
+
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        ArrowPreference(
+                            title = "主题设置",
+                            summary = themeSummary,
+                            onClick = onOpenThemeSettings
+                        )
+                    }
+                }
+            }
+        }
+
+        OverlayDialog(
+            show = showGrantConfirm,
+            title = "确认补齐系统权限？",
+            summary = if (env?.kernelSuRootGranted == true) {
+                "将通过 KernelSU 静默授予日历读写、通知与精准闹钟权限（全程无需所有文件权限）。"
+            } else {
+                "将弹出系统权限申请窗口，申请日历读写与通知权限（全程采用 Picker API，零存储权限）。"
+            },
+            onDismissRequest = { showGrantConfirm = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showGrantConfirm = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认授权",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showGrantConfirm = false
+                        onGrantPermissionsRoot()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}

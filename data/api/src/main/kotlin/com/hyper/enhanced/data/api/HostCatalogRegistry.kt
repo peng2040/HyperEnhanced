@@ -1,0 +1,298 @@
+package com.hyper.enhanced.data.api
+
+import com.hyper.enhanced.contract.HookConfigKeys
+import com.hyper.enhanced.contract.RelatedGroupId
+
+enum class SuperLyricAcquireMode(val label: String) {
+    HOOK("Hook 获取"),
+    HOOK_WITH_KUGOU_FALLBACK("Hook 获取 + 酷狗兜底"),
+    NETWORK("网络获取")
+}
+
+data class SuperLyricMusicAppSpec(
+    val packageName: String,
+    val displayName: String,
+    val acquireMode: SuperLyricAcquireMode
+)
+
+data class HostCatalogEntry(
+    val packageName: String,
+    val displayName: String,
+    val keywords: List<String> = emptyList(),
+    val relatedGroups: Set<RelatedGroupId> = emptySet(),
+    val deConfigSupported: Boolean = false,
+    val forceStoppable: Boolean = true,
+    val isSystemServer: Boolean = false,
+    val isSystemUi: Boolean = false
+)
+
+/**
+ * Single source of truth for host package identifiers, standalone module packages,
+ * health keys, JSON schema keys, and the 14 supported SuperLyric music apps.
+ * Eliminates duplicate hardcoding across UI, repository, and environment layers.
+ */
+object HostCatalogRegistry {
+    const val PKG_SELF = "com.hyper.enhanced"
+    const val PKG_SYSTEM = "system"
+    const val PKG_SYSTEMUI = "com.android.systemui"
+    const val PKG_MIUI_HOME = "com.miui.home"
+    const val PKG_CALENDAR = "com.android.calendar"
+    const val PKG_XIAOAI = "com.miui.voiceassist"
+    const val PKG_DESKCLOCK = "com.android.deskclock"
+    const val PKG_SETTINGS = "com.android.settings"
+    const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
+    const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
+    const val PKG_CONTACTS = "com.android.contacts"
+    const val PKG_FANQIE = "com.dragon.read"
+
+    // Standalone counterpart module packages (for conflict detection)
+    const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
+    const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
+    const val PKG_HYPERHELPER_STANDALONE = "dev.lackluster.mihelper"
+    const val PKG_FANQIE_STANDALONE = "dev.operit.fanqiehook"
+
+    // Group & health keys
+    const val KEY_PASSKEY_GROUP = "feature_passkey_group"
+    const val KEY_SUPERLYRIC_GROUP = "feature_superlyric_group"
+    const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
+    const val KEY_SYSTEM_MEDIA_VOLUME_HEALTH = "system:media_volume"
+    const val KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH = "systemui:media_volume"
+    const val KEY_SETTINGS_HEALTH = "settings:google"
+    const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
+    const val KEY_CONTACTS_OFFLINE_HEALTH = "contacts:offline"
+
+    // Config & status filenames (delegated to :core:contract)
+    const val HOOK_CONFIG_FILENAME = HookConfigKeys.HOOK_CONFIG_FILENAME
+    const val HOOK_STATUS_FILENAME = HookConfigKeys.HOOK_STATUS_FILENAME
+    const val SYSTEM_HOOK_CONFIG_PATH = HookConfigKeys.SYSTEM_HOOK_CONFIG_PATH
+
+    // XiaoAi music source policy constants
+    const val XIAOAI_SMART_PACKAGE = "smart"
+    val XIAOAI_OFFICIAL_MUSIC_PACKAGES: Set<String> = setOf(
+        "com.miui.player",
+        "com.tencent.qqmusic",
+        "com.netease.cloudmusic",
+        "com.kugou.android",
+        "cn.kuwo.player"
+    )
+    val XIAOAI_EXCLUDED_SYSTEM_PACKAGES: Set<String> = setOf(
+        PKG_XIAOAI,
+        PKG_SELF,
+        "com.android.musicfx",
+        "com.miui.audioeffect",
+        "com.android.soundrecorder",
+        "com.miui.soundrecorder",
+        PKG_SYSTEMUI,
+        "com.android.bluetooth",
+        "com.android.telecom",
+        "com.android.phone",
+        PKG_SETTINGS,
+        "com.android.providers.media",
+        "com.google.android.providers.media.module",
+        "com.miui.video",
+        "com.miui.gallery",
+        "com.android.fileexplorer"
+    )
+
+    // Audited Fanqie version codes
+    val FANQIE_AUDITED_VERSION_CODES: Set<Long> = setOf(
+        73532L,
+        73718L,
+        73732L,
+        73917L,
+        73967L,
+        73932L,
+        74132L,
+        74332L,
+        74532L
+    )
+
+    // 14 supported SuperLyric music apps
+    val SUPERLYRIC_MUSIC_APPS: List<SuperLyricMusicAppSpec> = listOf(
+        SuperLyricMusicAppSpec("com.apple.android.music", "Apple Music", SuperLyricAcquireMode.HOOK),
+        SuperLyricMusicAppSpec("cn.wenyu.bodian", "波点音乐", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("com.kugou.android", "酷狗音乐", SuperLyricAcquireMode.HOOK),
+        SuperLyricMusicAppSpec("com.kugou.android.lite", "酷狗概念版", SuperLyricAcquireMode.HOOK),
+        SuperLyricMusicAppSpec("cn.kuwo.player", "酷我音乐", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("cn.kuwo.kwmusiccar", "酷我音乐车机版", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("cmccwm.mobilemusic", "咪咕音乐", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("com.miui.player", "小米音乐", SuperLyricAcquireMode.HOOK),
+        SuperLyricMusicAppSpec("com.netease.cloudmusic", "网易云音乐", SuperLyricAcquireMode.NETWORK),
+        SuperLyricMusicAppSpec("com.maxmpz.audioplayer", "Poweramp", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("com.tencent.qqmusic", "QQ 音乐", SuperLyricAcquireMode.HOOK),
+        SuperLyricMusicAppSpec("com.salt.music", "椒盐音乐", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("com.luna.music", "汽水音乐", SuperLyricAcquireMode.HOOK_WITH_KUGOU_FALLBACK),
+        SuperLyricMusicAppSpec("com.spotify.music", "Spotify", SuperLyricAcquireMode.NETWORK)
+    )
+
+    val SUPERLYRIC_MUSIC_PACKAGES: List<String> = SUPERLYRIC_MUSIC_APPS.map { it.packageName }
+    val SUPERLYRIC_MUSIC_PACKAGE_SET: Set<String> = SUPERLYRIC_MUSIC_PACKAGES.toSet()
+
+    val DE_CONFIG_HOST_PACKAGES: Set<String> = setOf(
+        PKG_SETTINGS,
+        PKG_SECURITY_CENTER,
+        PKG_MIUI_HOME
+    )
+
+    val CORE_HOSTS: List<HostCatalogEntry> = listOf(
+        HostCatalogEntry(
+            packageName = PKG_SYSTEM,
+            displayName = "系统框架",
+            keywords = listOf("system", "android", "通行密钥", "passkey", "音量", "超级歌词", "superlyric"),
+            relatedGroups = setOf(RelatedGroupId.PASSKEY, RelatedGroupId.SUPERLYRIC),
+            forceStoppable = false,
+            isSystemServer = true
+        ),
+        HostCatalogEntry(
+            packageName = PKG_SYSTEMUI,
+            displayName = "系统界面",
+            keywords = listOf("systemui", "控制中心", "音量"),
+            forceStoppable = false,
+            isSystemUi = true
+        ),
+        HostCatalogEntry(
+            packageName = PKG_MIUI_HOME,
+            displayName = "系统桌面",
+            keywords = listOf("miui home", "预测性返回", "桌面", "手势"),
+            deConfigSupported = true
+        ),
+        HostCatalogEntry(
+            packageName = PKG_CALENDAR,
+            displayName = "日历",
+            keywords = listOf("calendar", "ics", "课表", "合订集", "导出"),
+            relatedGroups = setOf(RelatedGroupId.SCHEDULE)
+        ),
+        HostCatalogEntry(
+            packageName = PKG_XIAOAI,
+            displayName = "超级小爱",
+            keywords = listOf("xiaoai", "小爱", "课表", "音乐源", "教务"),
+            relatedGroups = setOf(RelatedGroupId.SCHEDULE)
+        ),
+        HostCatalogEntry(
+            packageName = PKG_DESKCLOCK,
+            displayName = "时钟",
+            keywords = listOf("deskclock", "闹钟", "早课", "午休", "倒计时"),
+            relatedGroups = setOf(RelatedGroupId.SCHEDULE)
+        ),
+        HostCatalogEntry(
+            packageName = PKG_SETTINGS,
+            displayName = "系统设置",
+            keywords = listOf("settings", "通行密钥", "passkey", "google", "谷歌"),
+            relatedGroups = setOf(RelatedGroupId.PASSKEY),
+            deConfigSupported = true
+        ),
+        HostCatalogEntry(
+            packageName = PKG_SECURITY_CENTER,
+            displayName = "手机管家",
+            keywords = listOf("securitycenter", "通行密钥", "网络助手", "流量"),
+            relatedGroups = setOf(RelatedGroupId.PASSKEY, RelatedGroupId.SECURITY_CONTACTS),
+            deConfigSupported = true
+        ),
+        HostCatalogEntry(
+            packageName = PKG_XIAOMI_SCANNER,
+            displayName = "扫一扫",
+            keywords = listOf("scanner", "扫码", "fido", "passkey", "通行密钥"),
+            relatedGroups = setOf(RelatedGroupId.PASSKEY)
+        ),
+        HostCatalogEntry(
+            packageName = PKG_CONTACTS,
+            displayName = "通讯录与拨号",
+            keywords = listOf("contacts", "营业厅", "离线", "余额", "套餐"),
+            relatedGroups = setOf(RelatedGroupId.SECURITY_CONTACTS)
+        ),
+        HostCatalogEntry(
+            packageName = PKG_FANQIE,
+            displayName = "番茄免费小说",
+            keywords = listOf("fanqie", "番茄", "广告", "净化", "会员"),
+            relatedGroups = emptySet()
+        )
+    )
+
+    val MUSIC_HOST_ENTRIES: List<HostCatalogEntry> = SUPERLYRIC_MUSIC_APPS.map { spec ->
+        HostCatalogEntry(
+            packageName = spec.packageName,
+            displayName = spec.displayName,
+            keywords = listOf("歌词", "超级歌词", "superlyric", spec.acquireMode.label),
+            relatedGroups = setOf(RelatedGroupId.SUPERLYRIC)
+        )
+    }
+
+    val ALL_HOSTS: List<HostCatalogEntry> = CORE_HOSTS + MUSIC_HOST_ENTRIES
+
+    private val HOST_BY_PACKAGE: Map<String, HostCatalogEntry> = ALL_HOSTS.associateBy { it.packageName }
+    private val MUSIC_BY_PACKAGE: Map<String, SuperLyricMusicAppSpec> = SUPERLYRIC_MUSIC_APPS.associateBy { it.packageName }
+
+    val REGULAR_RESTART_PACKAGES: List<String> = listOf(
+        PKG_MIUI_HOME,
+        PKG_CALENDAR,
+        PKG_XIAOAI,
+        PKG_DESKCLOCK,
+        PKG_SETTINGS,
+        PKG_SECURITY_CENTER,
+        PKG_XIAOMI_SCANNER,
+        PKG_CONTACTS,
+        PKG_FANQIE
+    ) + SUPERLYRIC_MUSIC_PACKAGES
+
+    val SYNC_TARGET_PACKAGES: List<String> = listOf(PKG_SYSTEMUI) + REGULAR_RESTART_PACKAGES
+
+    fun findHost(packageName: String): HostCatalogEntry? = HOST_BY_PACKAGE[packageName]
+
+    fun findMusicApp(packageName: String): SuperLyricMusicAppSpec? = MUSIC_BY_PACKAGE[packageName]
+
+    fun isMusicApp(packageName: String): Boolean = packageName in MUSIC_BY_PACKAGE
+
+    fun isForceStoppable(packageName: String): Boolean =
+        packageName != PKG_SYSTEM && packageName != PKG_SYSTEMUI && packageName != "android" && packageName != PKG_SELF
+
+    /**
+     * Exact JSON key constants shared between HostConfigJsonCodec and Hook consumers.
+     */
+    object HookJsonKeys {
+        const val GLOBAL_ENABLED = HookConfigKeys.KEY_GLOBAL_ENABLED
+        const val SYSTEM_MASTER_ENABLED = "systemMasterEnabled"
+        const val SYSTEM_MEDIA_VOLUME_STEPS_ENABLED = "systemMediaVolumeStepsEnabled"
+        const val SYSTEM_MEDIA_VOLUME_STEPS = "systemMediaVolumeSteps"
+        const val SYSTEM_MEDIA_VOLUME_SYNC_CONTROL_CENTER = "systemMediaVolumeSyncControlCenter"
+        const val CALENDAR_MASTER_ENABLED = "calendarMasterEnabled"
+        const val XIAOAI_MASTER_ENABLED = "xiaoAiMasterEnabled"
+        const val DESKCLOCK_MASTER_ENABLED = "deskClockMasterEnabled"
+        const val PASSKEY_MASTER_ENABLED = "passkeyMasterEnabled"
+        const val PASSKEY_SYSTEM_SERVER = "passkeySystemServer"
+        const val PASSKEY_SETTINGS = "passkeySettings"
+        const val PASSKEY_SECURITY_CENTER = "passkeySecurityCenter"
+        const val PASSKEY_SCANNER = "passkeyScanner"
+        const val SUPERLYRIC_MASTER_ENABLED = "superLyricMasterEnabled"
+        const val SUPERLYRIC_SYSTEM_SERVICE_ENABLED = "superLyricSystemServiceEnabled"
+        const val SUPERLYRIC_DISABLED_APPS = "superLyricDisabledApps"
+        const val SUPERLYRIC_LOG_LEVEL = "superLyricLogLevel"
+        const val SUPERLYRIC_DEXKIT_CACHE_VERSION = "superLyricDexKitCacheVersion"
+        const val SETTINGS_MASTER_ENABLED = "settingsMasterEnabled"
+        const val SETTINGS_SHOW_GOOGLE_ENTRY = "settingsShowGoogleEntry"
+        const val MIUI_HOME_MASTER_ENABLED = "miuiHomeMasterEnabled"
+        const val MIUI_HOME_FIX_PREDICTIVE_BACK = "miuiHomeFixPredictiveBack"
+        const val MIUI_HOME_PREDICTIVE_BACK_DISTANCE_DP = "miuiHomePredictiveBackDistanceDp"
+        const val MIUI_HOME_PREDICTIVE_BACK_CURVE_PERCENT = "miuiHomePredictiveBackCurvePercent"
+        const val SECURITY_CENTER_MASTER_ENABLED = "securityCenterMasterEnabled"
+        const val SECURITY_CENTER_RESTORE_NETWORK_ASSISTANT = "securityCenterRestoreNetworkAssistant"
+        const val CONTACTS_MASTER_ENABLED = "contactsMasterEnabled"
+        const val CONTACTS_BLOCK_BUSINESS_HALL_ADS = "contactsBlockBusinessHallAds"
+        const val CONTACTS_DISABLE_OFFLINE_CONFIG = "contactsDisableOfflineConfig"
+        const val FANQIE_MASTER_ENABLED = "fanqieMasterEnabled"
+        const val FANQIE_BLOCK_ADS = "fanqieBlockAds"
+        const val FANQIE_PURIFY_UI = "fanqiePurifyUi"
+        const val FANQIE_UNLOCK_LOCAL_VIP = "fanqieUnlockLocalVip"
+        const val FANQIE_ANTI_DETECT = "fanqieAntiDetect"
+        const val CALENDAR_INJECT_ICS_IMPORT = "calendarInjectIcsImport"
+        const val CALENDAR_INJECT_PRESETS = "calendarInjectPresets"
+        const val CALENDAR_INJECT_EXPORT = "calendarInjectExport"
+        const val XIAOAI_REVIVE_ACADEMIC_IMPORT = "xiaoAiReviveAcademicImport"
+        const val XIAOAI_TAKEOVER_COURSE_REMINDER = "xiaoAiTakeoverCourseReminder"
+        const val XIAOAI_HIDE_MUSIC_ADS = "xiaoAiHideMusicAds"
+        const val XIAOAI_CUSTOM_MUSIC_SOURCES = "xiaoAiCustomMusicSources"
+        const val XIAOAI_MUSIC_INCLUDE_PACKAGES = "xiaoAiMusicIncludePackages"
+        const val XIAOAI_MUSIC_EXCLUDE_PACKAGES = "xiaoAiMusicExcludePackages"
+        const val DESKCLOCK_INJECT_ALARM_CONTROL = "deskClockInjectAlarmControl"
+        const val DESKCLOCK_SHOW_MANAGED_ALARM_HINT = "deskClockShowManagedAlarmHint"
+    }
+}

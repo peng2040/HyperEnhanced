@@ -1,0 +1,443 @@
+package com.hyper.enhanced.root
+
+import com.hyper.enhanced.contract.ContentProviderRuleSpec
+import com.hyper.enhanced.contract.HealthProbeSpec
+import com.hyper.enhanced.contract.RootBroadcastSpec
+import com.hyper.enhanced.contract.RootFileSlotSpec
+import com.hyper.enhanced.contract.RootPolicyDescriptor
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class RootGatewayPolicyTest {
+
+    private class FakeRootShellExecutor : RootShellExecutor {
+        val executedCommands = mutableListOf<List<String>>()
+        val writtenCe = mutableListOf<Triple<String, String, String>>()
+        val writtenDe = mutableListOf<Triple<String, String, String>>()
+        val writtenSystem = mutableListOf<Pair<String, String>>()
+        var rootGranted: Boolean = true
+        var ceWriteResult: RootCommandResult = RootCommandResult(
+            isSuccess = true,
+            code = 0,
+            stdout = emptyList(),
+            stderr = emptyList()
+        )
+
+        override fun init() = Unit
+
+        override suspend fun isRootGranted(): Boolean = rootGranted
+
+        override suspend fun exec(vararg commands: String): RootCommandResult {
+            executedCommands += commands.toList()
+            return RootCommandResult(isSuccess = true, code = 0, stdout = listOf("ok"), stderr = emptyList())
+        }
+
+        override suspend fun writeFileForPackage(
+            targetPackage: String,
+            targetPath: String,
+            content: String
+        ): RootCommandResult {
+            writtenCe += Triple(targetPackage, targetPath, content)
+            return ceWriteResult
+        }
+
+        override suspend fun writeDeviceProtectedFileForPackage(
+            targetPackage: String,
+            targetPath: String,
+            content: String
+        ): RootCommandResult {
+            writtenDe += Triple(targetPackage, targetPath, content)
+            return RootCommandResult(isSuccess = true, code = 0, stdout = emptyList(), stderr = emptyList())
+        }
+
+        override suspend fun writeSystemConfig(
+            targetPath: String,
+            content: String
+        ): RootCommandResult {
+            writtenSystem += targetPath to content
+            return RootCommandResult(isSuccess = true, code = 0, stdout = emptyList(), stderr = emptyList())
+        }
+    }
+
+    private lateinit var fakeExecutor: FakeRootShellExecutor
+
+    private fun buildDefaultSnapshot(): RootPolicySnapshot {
+        val repoDescriptor = RootPolicyDescriptor(
+            callerId = "repo",
+            allowedHostPackages = setOf("com.example.hosta", "com.example.hostb"),
+            deConfigHostPackages = setOf("com.example.hosta"),
+            forceStoppablePackages = setOf("com.example.hosta"),
+            allowedSystemProps = setOf("ro.mi.os.version.name"),
+            healthProbes = listOf(
+                HealthProbeSpec(
+                    healthKey = "hosta:unit1",
+                    unitId = "unit1",
+                    ceStatusPath = "/data/data/com.example.hosta/files/s1.json",
+                    deStatusPath = "/data/user_de/0/com.example.hosta/files/s1.json"
+                ),
+                HealthProbeSpec(
+                    healthKey = "hostb:unit2",
+                    unitId = "unit2",
+                    ceStatusPath = "/data/data/com.example.hostb/files/s2.json"
+                )
+            )
+        )
+        val featureDescriptor = RootPolicyDescriptor(
+            callerId = "feature_alpha",
+            allowedHostPackages = setOf("com.example.hostb"),
+            allowedFileSlots = listOf(
+                RootFileSlotSpec(
+                    slotId = "alpha_rw",
+                    targetPackage = "com.example.hostb",
+                    path = "/data/data/com.example.hostb/files/alpha.json",
+                    allowWrite = true,
+                    allowRead = true,
+                    allowDelete = true
+                ),
+                RootFileSlotSpec(
+                    slotId = "alpha_ro",
+                    targetPackage = "com.example.hostb",
+                    path = "/data/data/com.example.hostb/files/alpha_ro.json",
+                    allowRead = true
+                )
+            ),
+            allowedBroadcasts = listOf(
+                RootBroadcastSpec(
+                    broadcastId = "alpha_refresh",
+                    action = "com.example.hostb.ACTION_REFRESH",
+                    targetPackage = "com.example.hostb"
+                )
+            ),
+            allowedContentRules = listOf(
+                ContentProviderRuleSpec(
+                    ruleId = "alpha_records",
+                    authority = "com.example.hostb",
+                    path = "items",
+                    uri = "content://com.example.hostb/items",
+                    allowQuery = true,
+                    allowUpsert = true,
+                    allowDelete = true,
+                    allowedColumns = setOf("hour", "minutes", "message", "alert", "enabled"),
+                    managedExternalIds = setOf(1001, 1002)
+                )
+            )
+        )
+        return RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(repoDescriptor, featureDescriptor),
+            systemConfigWriterCallers = setOf("repo"),
+            grantSelfPermissionCallers = setOf("repo"),
+            restartSystemUiCallers = setOf("repo"),
+            rebootCallers = setOf("repo"),
+            healthScanCallers = setOf("repo")
+        )
+    }
+
+    @Before
+    fun setUp() {
+        fakeExecutor = FakeRootShellExecutor()
+        RootGateway.resetForTesting(snapshot = null, customExecutor = fakeExecutor)
+    }
+
+    @After
+    fun tearDown() {
+        RootGateway.resetForTesting(snapshot = null, customExecutor = null)
+    }
+
+    @Test
+    fun unfrozenGatewayFailsClosedExceptCheckRootGranted() = runBlocking {
+        assertFalse(RootGateway.isPolicyFrozen())
+
+        assertTrue(RootGateway.isRootGranted("bootstrap"))
+
+        val writeDenied = RootGateway.dispatch(
+            RootAction.WriteSystemHookConfig("{}"),
+            "repo"
+        )
+        assertFalse(writeDenied.isSuccess)
+        assertTrue(writeDenied.rejectedByPolicy)
+
+        val scanDenied = RootGateway.dispatch(RootAction.ScanHealthFiles, "repo")
+        assertTrue(scanDenied.rejectedByPolicy)
+
+        assertTrue(fakeExecutor.writtenSystem.isEmpty())
+        assertTrue(fakeExecutor.executedCommands.isEmpty())
+        assertEquals(3, RootGateway.recentAuditLogs().size)
+        assertFalse(RootGateway.recentAuditLogs()[1].allowed)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun freezePolicySecondCallThrowsIllegalStateException() {
+        val snapshot = buildDefaultSnapshot()
+        RootGateway.freezePolicy(snapshot)
+        assertTrue(RootGateway.isPolicyFrozen())
+        RootGateway.freezePolicy(snapshot)
+    }
+
+    @Test
+    fun hardSafetyFloorCannotBeOverriddenByMaliciousDescriptor() = runBlocking {
+        val malicious = RootPolicyDescriptor(
+            callerId = "malicious",
+            allowedHostPackages = setOf(
+                "system",
+                "android",
+                "com.android.systemui",
+                "com.hyper.enhanced",
+                "com.example.target"
+            ),
+            forceStoppablePackages = setOf(
+                "system",
+                "android",
+                "com.android.systemui",
+                "com.hyper.enhanced"
+            ),
+            allowedFileSlots = listOf(
+                RootFileSlotSpec(
+                    slotId = "traversal_slot",
+                    targetPackage = "com.example.target",
+                    path = "/data/data/com.example.target/files/../../etc/passwd",
+                    allowWrite = true,
+                    allowRead = true
+                ),
+                RootFileSlotSpec(
+                    slotId = "outside_prefix",
+                    targetPackage = "com.example.target",
+                    path = "/etc/hosts",
+                    allowRead = true
+                ),
+                RootFileSlotSpec(
+                    slotId = "cross_pkg_slot",
+                    targetPackage = "com.example.target",
+                    path = "/data/data/com.example.other/files/secret.json",
+                    allowRead = true
+                )
+            ),
+            allowedContentRules = listOf(
+                ContentProviderRuleSpec(
+                    ruleId = "evil_uri",
+                    authority = "com.example.target",
+                    path = "items",
+                    uri = "content://com.example.target/items;id",
+                    allowQuery = true,
+                    managedExternalIds = setOf(1)
+                )
+            )
+        )
+        RootGateway.freezePolicy(
+            RootPolicySnapshot.fromDescriptors(
+                descriptors = listOf(malicious),
+                grantSelfPermissionCallers = setOf("malicious")
+            )
+        )
+
+        assertTrue(RootGateway.dispatch(RootAction.ForceStopHostPackage("system"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.ForceStopHostPackage("android"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.ForceStopHostPackage("com.android.systemui"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.ForceStopHostPackage("com.hyper.enhanced"), "malicious").rejectedByPolicy)
+        assertTrue(
+            RootGateway.dispatch(
+                RootAction.GrantSelfPermissions(
+                    selfPackageName = "com.other.evil",
+                    permissions = listOf("android.permission.POST_NOTIFICATIONS")
+                ),
+                "malicious"
+            ).rejectedByPolicy
+        )
+        assertTrue(RootGateway.dispatch(RootAction.WriteScopedFile("traversal_slot", "x"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.ReadScopedFile("outside_prefix"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.ReadScopedFile("cross_pkg_slot"), "malicious").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.QueryScopedContent("evil_uri"), "malicious").rejectedByPolicy)
+
+        assertTrue(fakeExecutor.executedCommands.isEmpty())
+        assertTrue(fakeExecutor.writtenCe.isEmpty())
+        assertTrue(RootGateway.recentAuditLogs().all { !it.allowed && it.rejectReason != null })
+    }
+
+    @Test
+    fun callerIsolationRejectsCrossDomainEscalation() = runBlocking {
+        RootGateway.freezePolicy(buildDefaultSnapshot())
+
+        assertTrue(RootGateway.dispatch(RootAction.RebootDevice, "feature_alpha").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.WriteSystemHookConfig("{}"), "feature_alpha").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.SendScopedBroadcast("alpha_refresh"), "repo").rejectedByPolicy)
+        assertTrue(RootGateway.dispatch(RootAction.WriteScopedFile("alpha_ro", "{}"), "feature_alpha").rejectedByPolicy)
+        assertTrue(
+            RootGateway.dispatch(
+                RootAction.WriteHostHookConfig("com.example.hostb", "{}", includeDeviceProtected = true),
+                "repo"
+            ).rejectedByPolicy
+        )
+        assertTrue(
+            RootGateway.dispatch(
+                RootAction.ReadWhitelistedProp("ro.debuggable"),
+                "repo"
+            ).rejectedByPolicy
+        )
+        assertTrue(RootGateway.dispatch(RootAction.WriteSystemHookConfig("{}"), "unregistered").rejectedByPolicy)
+
+        assertTrue(fakeExecutor.executedCommands.isEmpty())
+    }
+
+    @Test
+    fun authorizedActionsAndContentGuardsWorkAsExpected() = runBlocking {
+        RootGateway.freezePolicy(buildDefaultSnapshot())
+
+        val configRes = RootGateway.dispatch(
+            RootAction.WriteHostHookConfig("com.example.hosta", "{\"ok\":true}", includeDeviceProtected = true),
+            "repo"
+        )
+        assertTrue(configRes.isSuccess)
+        assertEquals("/data/data/com.example.hosta/files/hyper_enhanced_hook_config.json", fakeExecutor.writtenCe.single().second)
+        assertEquals("/data/user_de/0/com.example.hosta/files/hyper_enhanced_hook_config.json", fakeExecutor.writtenDe.single().second)
+
+        val upsertRes = RootGateway.dispatch(
+            RootAction.UpsertScopedContent(
+                ruleId = "alpha_records",
+                existingRowId = 7L,
+                externalId = 1001,
+                values = listOf(
+                    ContentBindValue("hour", ContentColumnType.INT, "7"),
+                    ContentBindValue("message", ContentColumnType.STRING, "test's:alarm"),
+                    ContentBindValue("alert", ContentColumnType.STRING, "content://settings/system/alarm_alert")
+                ),
+                uriColumnChecks = mapOf("alert" to listOf("content://settings/system/alarm_alert"))
+            ),
+            "feature_alpha"
+        )
+        assertTrue(upsertRes.isSuccess)
+        val cmd = fakeExecutor.executedCommands.last().single()
+        assertTrue(cmd.contains("content update --uri 'content://com.example.hostb/items/7'"))
+        assertTrue(cmd.contains("--where 'external_id IN (1001,1002)'"))
+        assertTrue(cmd.contains("'message:s:tests\\:alarm'"))
+
+        val unmanagedId = RootGateway.dispatch(
+            RootAction.UpsertScopedContent(
+                ruleId = "alpha_records",
+                existingRowId = null,
+                externalId = 9999,
+                values = listOf(ContentBindValue("hour", ContentColumnType.INT, "7"))
+            ),
+            "feature_alpha"
+        )
+        assertTrue(unmanagedId.rejectedByPolicy)
+
+        val badColumn = RootGateway.dispatch(
+            RootAction.UpsertScopedContent(
+                ruleId = "alpha_records",
+                existingRowId = null,
+                externalId = 1001,
+                values = listOf(ContentBindValue("illegal_col", ContentColumnType.INT, "1"))
+            ),
+            "feature_alpha"
+        )
+        assertTrue(badColumn.rejectedByPolicy)
+
+        val badAlert = RootGateway.dispatch(
+            RootAction.UpsertScopedContent(
+                ruleId = "alpha_records",
+                existingRowId = null,
+                externalId = 1001,
+                values = listOf(ContentBindValue("alert", ContentColumnType.STRING, "file:///etc/passwd")),
+                uriColumnChecks = mapOf("alert" to listOf("content://settings/system/alarm_alert"))
+            ),
+            "feature_alpha"
+        )
+        assertTrue(badAlert.rejectedByPolicy)
+
+        val deleteRes = RootGateway.dispatch(
+            RootAction.DeleteScopedContent("alpha_records", rowId = 7L),
+            "feature_alpha"
+        )
+        assertTrue(deleteRes.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("content delete --uri 'content://com.example.hostb/items/7'"))
+
+        val grantOk = RootGateway.dispatch(
+            RootAction.GrantSelfPermissions(
+                selfPackageName = "com.hyper.enhanced",
+                permissions = listOf("android.permission.POST_NOTIFICATIONS"),
+                appOps = mapOf("SCHEDULE_EXACT_ALARM" to "allow")
+            ),
+            "repo"
+        )
+        assertTrue(grantOk.isSuccess)
+
+        val grantBadMode = RootGateway.dispatch(
+            RootAction.GrantSelfPermissions(
+                selfPackageName = "com.hyper.enhanced",
+                permissions = emptyList(),
+                appOps = mapOf("SCHEDULE_EXACT_ALARM" to "allow;reboot")
+            ),
+            "repo"
+        )
+        assertTrue(grantBadMode.rejectedByPolicy)
+    }
+
+    @Test
+    fun writeHostHookConfigAttemptsDeEvenWhenCeFails() = runBlocking {
+        RootGateway.freezePolicy(buildDefaultSnapshot())
+        fakeExecutor.ceWriteResult = RootCommandResult(false, 1, emptyList(), listOf("ce failed"))
+
+        val res = RootGateway.dispatch(
+            RootAction.WriteHostHookConfig("com.example.hosta", "{\"ok\":true}", includeDeviceProtected = true),
+            "repo"
+        )
+        assertEquals(1, fakeExecutor.writtenCe.size)
+        assertEquals(1, fakeExecutor.writtenDe.size)
+        assertFalse(res.isSuccess)
+        assertFalse(res.rejectedByPolicy)
+        assertTrue(res.stderr.contains("ce failed"))
+    }
+
+    @Test
+    fun healthScanScriptGeneratesDynamicQuotedCommandsAndSkipsTraversal() = runBlocking {
+        val probes = listOf(
+            HealthProbeSpec(
+                healthKey = "hosta:unit1",
+                unitId = "unit1",
+                ceStatusPath = "/data/data/com.example.hosta/files/u1.json",
+                deStatusPath = "/data/user_de/0/com.example.hosta/files/u1.json"
+            ),
+            HealthProbeSpec(
+                healthKey = "bad:traversal",
+                unitId = "bad",
+                ceStatusPath = "/data/data/com.example.hosta/files/../secret"
+            ),
+            HealthProbeSpec(
+                healthKey = "hostb:unit2",
+                unitId = "unit2",
+                ceStatusPath = "/data/data/com.example.hostb/files/u2.json"
+            )
+        )
+        val script = RootPolicyEngine.buildHealthScanScript(probes)
+        assertTrue(script.contains("if [ -r '/data/user_de/0/com.example.hosta/files/u1.json' ]; then"))
+        assertTrue(script.contains("read_status 'hosta:unit1' '/data/data/com.example.hosta/files/u1.json'"))
+        assertTrue(script.contains("read_status 'hostb:unit2' '/data/data/com.example.hostb/files/u2.json'"))
+        assertFalse(script.contains("bad:traversal"))
+        assertFalse(script.contains("secret"))
+
+        val parsed = EnvironmentProber.parseRawHealthLines(
+            listOf(
+                "hosta:unit1={\"ok\":true,\"ts\":123}",
+                "hostb:unit2={\"ok\":false,\"error\":\"boom\"}",
+                "malformed_no_equals"
+            )
+        )
+        assertEquals(2, parsed.size)
+        assertEquals("{\"ok\":true,\"ts\":123}", parsed["hosta:unit1"])
+    }
+
+    @Test
+    fun escapeContentBindValueAndAuditRingBufferCapacity() = runBlocking {
+        val escaped = RootGateway.escapeContentBindValue(" 'a' \"b\"\n\\c:d\r ")
+        assertEquals("a b \\\\c\\:d", escaped)
+
+        repeat(105) {
+            RootGateway.dispatch(RootAction.CheckRootGranted, "bootstrap")
+        }
+        assertEquals(100, RootGateway.recentAuditLogs().size)
+    }
+}

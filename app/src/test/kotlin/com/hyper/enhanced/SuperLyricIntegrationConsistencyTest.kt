@@ -1,30 +1,30 @@
 package com.hyper.enhanced
 
-import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.superlyric.SuperLyricConstants
+import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.hook.HyperEnhancedHookCatalog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SuperLyricIntegrationConsistencyTest {
 
     @Test
-    fun coreRootAndSuperLyricConstantsStayInSync() {
-        assertEquals(14, SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES.size)
-        assertEquals(
-            SuperLyricConstants.SUPPORTED_MUSIC_PACKAGES,
-            HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.toSet()
+    fun hostCatalogAndHookCatalogCoverAll14SuperLyricMusicPackages() {
+        assertEquals(14, HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.size)
+        assertEquals("superlyric:system", HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH)
+        assertEquals("com.hchen.superlyric", HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE)
+        assertEquals("feature_superlyric_group", HostCatalogRegistry.KEY_SUPERLYRIC_GROUP)
+
+        val catalog = HyperEnhancedHookCatalog.buildDefault()
+        assertTrue(
+            "system_server must include SuperLyricHookPlugin",
+            catalog.systemServerPlugins.any { it.pluginId.contains("superlyric", ignoreCase = true) }
         )
-        assertEquals(
-            SuperLyricConstants.SYSTEM_HEALTH_KEY,
-            HyperOsEnvironment.KEY_SUPERLYRIC_SYSTEM_HEALTH
-        )
-        assertEquals(
-            SuperLyricConstants.PKG_STANDALONE,
-            HyperOsEnvironment.PKG_SUPERLYRIC_STANDALONE
-        )
-        assertEquals(
-            SuperLyricConstants.KEY_GROUP,
-            HyperOsEnvironment.KEY_SUPERLYRIC_GROUP
-        )
+        for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+            assertTrue(
+                "Music package $musicPkg must be registered in HyperEnhancedHookCatalog",
+                catalog.pluginsForPackage(musicPkg).isNotEmpty()
+            )
+        }
     }
 }

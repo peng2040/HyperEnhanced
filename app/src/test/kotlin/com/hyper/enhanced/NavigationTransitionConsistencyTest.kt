@@ -1,8 +1,8 @@
 package com.hyper.enhanced
 
-import com.hyper.enhanced.ui.HyperRoute
-import com.hyper.enhanced.ui.popSafe
-import com.hyper.enhanced.ui.pushUnique
+import com.hyper.enhanced.ui.shell.model.HyperRoute
+import com.hyper.enhanced.ui.shell.model.popSafe
+import com.hyper.enhanced.ui.shell.model.pushUnique
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -14,13 +14,15 @@ import java.io.File
 
 class NavigationTransitionConsistencyTest {
 
-    private fun resolveUiDir(): File {
-        val candidates = listOf(
-            File("src/main/kotlin/com/hyper/enhanced/ui"),
-            File("app/src/main/kotlin/com/hyper/enhanced/ui")
-        )
-        return candidates.firstOrNull { it.isDirectory }
-            ?: error("Cannot locate ui directory from CWD: ${File(".").absolutePath}")
+    private fun resolveRepoRoot(): File {
+        var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(4) {
+            if (File(dir, "settings.gradle.kts").isFile && File(dir, "ui").isDirectory) {
+                return dir
+            }
+            dir = dir.parentFile ?: return dir
+        }
+        return File(System.getProperty("user.dir") ?: ".").absoluteFile
     }
 
     @Test
@@ -54,7 +56,10 @@ class NavigationTransitionConsistencyTest {
 
     @Test
     fun hyperEnhancedRootUsesMiuixNavDisplayWithoutOuterSubRouteBackHandler() {
-        val rootFile = File(resolveUiDir(), "HyperEnhancedRoot.kt")
+        val rootFile = File(
+            resolveRepoRoot(),
+            "ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/shell/HyperEnhancedRoot.kt"
+        )
         assertTrue("HyperEnhancedRoot.kt must exist", rootFile.isFile)
         val content = rootFile.readText()
 

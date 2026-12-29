@@ -1,0 +1,77 @@
+package com.hyper.enhanced.xiaoai.hook
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class XiaoAiHookQueryAndPolicyTest {
+
+    @Test
+    fun parsesMusicPlayInstructionAndBuildsQuery() {
+        val raw = """
+            {
+              "mediaType": "music",
+              "packageName": "smart",
+              "query": "播放周杰伦的晴天",
+              "playIndex": 0,
+              "items": [
+                {"audio_name": "晴天", "artist_name": "周杰伦", "album_name": "叶惠美"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = XiaoAiMusicQueryExtractor.parseMusicPlayInstructionJson(raw)
+        assertNotNull(parsed)
+        assertEquals("晴天", parsed!!.song)
+        assertEquals("周杰伦", parsed.artist)
+        assertEquals("周杰伦 晴天", XiaoAiMusicQueryExtractor.buildSearchQuery(parsed))
+    }
+
+    @Test
+    fun respectsExplicitCpAndCustomSourcePolicy() {
+        assertTrue(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("qq_music", "com.salt.music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("smart", "com.salt.music"))
+        assertFalse(XiaoAiMusicQueryExtractor.isExplicitOtherCpSpecified("com.salt.music", "com.salt.music"))
+
+        assertTrue(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "smart",
+                defaultCustomPkg = "com.salt.music",
+                isRequestedPkgInstalled = true,
+                explicitCpSpecified = false
+            )
+        )
+        assertFalse(
+            XiaoAiMusicQueryExtractor.shouldRedirectToCustomApp(
+                requestedPkg = "com.tencent.qqmusic",
+                defaultCustomPkg = "com.salt.music",
+                isRequestedPkgInstalled = true,
+                explicitCpSpecified = true
+            )
+        )
+    }
+
+    @Test
+    fun injectsFallbackPlayInstructionUsingOrgJson() {
+        val updated = XiaoAiMusicQueryExtractor.ensurePlayInstructionInSearchResponse(
+            responseJson = """{"status":"ok"}""",
+            defaultCustomPkg = "com.salt.music",
+            fallbackRequest = MusicPlayRequest(song = "稻香", artist = "周杰伦")
+        )
+        val obj = JSONObject(updated!!)
+        assertEquals("music", obj.getString("mediaType"))
+        val instruction = obj.getJSONObject("playInstruction")
+        assertEquals("com.salt.music", instruction.getString("packageName"))
+        assertEquals("周杰伦 稻香", instruction.getString("query"))
+    }
+
+    @Test
+    fun buildsSettingsPatchJsWithExpectedFlags() {
+        val js = XiaoAiHookPlugin.buildXiaoAiSettingsPatchJs(reviveAcademic = true, takeoverReminder = false)
+        assertTrue(js.contains("reviveAcademic: true"))
+        assertTrue(js.contains("takeoverReminder: false"))
+        assertTrue(js.contains("HyperEnhancedBridge.openIcsImport"))
+    }
+}
