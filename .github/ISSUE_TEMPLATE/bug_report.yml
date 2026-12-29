@@ -1,0 +1,81 @@
+name: Bug 反馈（Bug Report）
+description: 反馈闪退、卡顿/ANR、Hook 失效、UI 异常或 hectl/Zygisk 问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认已隐藏任何个人账号、Cookie、Token、课表订阅链接等敏感信息。
+        如涉及**安全漏洞或提权风险**，请改用「报告安全漏洞」私密通道。
+
+  - type: input
+    id: app_version
+    attributes:
+      label: HyperEnhanced 版本与渠道
+      description: 可在「关于」页查看，例如 `0.1.0-canary / Public`、`1.1.0-RC1 / Private`
+      placeholder: 0.1.0-canary / Public
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: 系统与设备版本
+      placeholder: HyperOS 4 / Android 17（机型代号可选）
+    validations:
+      required: true
+
+  - type: input
+    id: framework_version
+    attributes:
+      label: Root 与 Xposed 框架版本
+      placeholder: KernelSU x.x / LSPosed (libxposed 102) / Zygisk Next x.x
+    validations:
+      required: true
+
+  - type: input
+    id: host_app
+    attributes:
+      label: 受影响的宿主应用与版本（如适用）
+      placeholder: 例如 com.miui.voiceassist x.x / com.android.systemui / com.coolapk.market x.x
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰说明实际表现与预期行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 开启开关 ...
+        3. 重启目标应用后 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断包 / 日志摘要（可选）
+      description: 推荐从「设置 → 开发者选项 → 日志」导出脱敏 JSON/Markdown 诊断包粘贴关键片段，或运行 `hectl health --json`
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认移除日志/截图中的个人隐私信息（Token、Cookie、订阅链接、手机号等）
+          required: true
+        - label: 我已确认已勾选对应 LSPosed 作用域并重启过目标应用（或 SystemUI）
+          required: false

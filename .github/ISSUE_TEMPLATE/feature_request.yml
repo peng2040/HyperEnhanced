@@ -1,0 +1,41 @@
+name: 功能建议（Feature Request）
+description: 提出新增强功能、宿主适配或体验改进建议
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出功能建议！HyperEnhanced 优先复用宿主原生能力与协议兼容（`GPL-3.0-or-later` / `MIT` / `Apache-2.0` 等）的成熟开源实现。
+
+  - type: input
+    id: target_host
+    attributes:
+      label: 目标宿主应用 / 模块
+      placeholder: 例如 com.android.systemui / com.coolapk.market / 开发者选项 / hectl
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 背景与需求描述
+      description: 说明你想解决什么痛点，以及期望的交互与默认行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: 现有开源项目或原生能力参考（可选）
+      description: 如已知有开源实现（请确认许可证是否兼容 GPL-3.0-or-later）或系统隐藏入口，请附上链接
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索过现有 Issue，确认未重复提出
+          required: true

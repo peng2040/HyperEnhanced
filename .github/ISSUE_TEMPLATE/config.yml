@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 报告安全漏洞（私密通道）
+    url: https://github.com/peng2040/HyperEnhanced/security/advisories/new
+    about: 请勿在公开 Issue 中披露漏洞细节、提权路径或敏感凭据
+  - name: 查看开发规范
+    url: https://github.com/peng2040/HyperEnhanced/blob/main/docs/feature-development-spec.md
+    about: 了解五层架构约束、三层门禁与提交流程
