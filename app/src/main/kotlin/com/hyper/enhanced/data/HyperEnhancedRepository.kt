@@ -418,93 +418,7 @@ class HyperEnhancedRepository(private val context: Context) {
 
     suspend fun syncHookConfigToHosts(updated: ModulePreferences): Boolean = hostConfigMutex.withLock {
         if (!RootRouter.isRootGranted(RootCaller.APP_REPOSITORY)) return@withLock false
-        val systemOk = updated.globalEnabled && updated.systemMasterEnabled
-        val calOk = updated.globalEnabled && updated.calendarMasterEnabled
-        val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
-        val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
-        val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
-        val homeOk = updated.globalEnabled && updated.miuiHomeMasterEnabled
-        val secOk = updated.globalEnabled && updated.securityCenterMasterEnabled
-        val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
-        val contactsOk = updated.globalEnabled && updated.contactsMasterEnabled
-        val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
-        val effPasskeySystem = systemOk && updated.passkeySystemServer
-        val effPasskeySettings = settingsOk && updated.passkeySettings
-        val effPasskeySecurity = secOk && updated.passkeySecurityCenter
-        val effPasskeyScanner = scannerOk && updated.passkeyScanner
-        val anyPasskeyActive = effPasskeySystem || effPasskeySettings || effPasskeySecurity || effPasskeyScanner
-        val effSuperLyricSystem = systemOk && updated.superLyricSystemServiceEnabled
-        val anyMusicActive = updated.globalEnabled && HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.any {
-            it !in updated.superLyricDisabledApps
-        }
-        val anySuperLyricActive = effSuperLyricSystem || anyMusicActive
-        val sanitizedMediaVolumeSteps = if (updated.systemMediaVolumeSteps in SUPPORTED_MEDIA_VOLUME_STEPS) {
-            updated.systemMediaVolumeSteps
-        } else {
-            DEFAULT_MEDIA_VOLUME_STEPS
-        }
-        val json = JSONObject()
-            .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
-            .put("systemMasterEnabled", updated.systemMasterEnabled)
-            .put("systemMediaVolumeStepsEnabled", systemOk && updated.systemMediaVolumeStepsEnabled)
-            .put("systemMediaVolumeSteps", sanitizedMediaVolumeSteps)
-            .put(
-                "systemMediaVolumeSyncControlCenter",
-                systemOk && updated.systemMediaVolumeStepsEnabled && updated.systemMediaVolumeSyncControlCenter
-            )
-            .put("calendarMasterEnabled", updated.calendarMasterEnabled)
-            .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
-            .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
-            .put(PasskeyConstants.KEY_PASSKEY_MASTER, anyPasskeyActive)
-            .put(SuperLyricConstants.KEY_MASTER_ENABLED, anySuperLyricActive)
-            .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, effSuperLyricSystem)
-            .put(SuperLyricConstants.KEY_DISABLED_APPS, JSONArray(updated.superLyricDisabledApps.sorted()))
-            .put(SuperLyricConstants.KEY_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
-            .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
-            .put("settingsMasterEnabled", updated.settingsMasterEnabled)
-            .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
-            .put("miuiHomeMasterEnabled", updated.miuiHomeMasterEnabled)
-            .put("miuiHomeFixPredictiveBack", homeOk && updated.miuiHomeFixPredictiveBack)
-            .put(
-                "miuiHomePredictiveBackDistanceDp",
-                updated.miuiHomePredictiveBackDistanceDp.coerceIn(
-                    MIN_PREDICTIVE_BACK_DISTANCE_DP,
-                    MAX_PREDICTIVE_BACK_DISTANCE_DP
-                )
-            )
-            .put(
-                "miuiHomePredictiveBackCurvePercent",
-                updated.miuiHomePredictiveBackCurvePercent.coerceIn(
-                    MIN_PREDICTIVE_BACK_CURVE_PERCENT,
-                    MAX_PREDICTIVE_BACK_CURVE_PERCENT
-                )
-            )
-            .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
-            .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
-            .put("contactsMasterEnabled", updated.contactsMasterEnabled)
-            .put("contactsBlockBusinessHallAds", contactsOk && updated.contactsBlockBusinessHallAds)
-            .put("contactsDisableOfflineConfig", contactsOk && updated.contactsDisableOfflineConfig)
-            .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
-            .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
-            .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
-            .put(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, fanqieOk && updated.fanqieUnlockLocalVip)
-            .put(FanqieConstants.KEY_ANTI_DETECT, fanqieOk && updated.fanqieAntiDetect)
-            .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
-            .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
-            .put("calendarInjectExport", calOk && updated.calendarInjectExport)
-            .put("xiaoAiReviveAcademicImport", xiaoAiOk && updated.xiaoAiReviveAcademicImport)
-            .put("xiaoAiTakeoverCourseReminder", xiaoAiOk && updated.xiaoAiTakeoverCourseReminder)
-            .put("xiaoAiHideMusicAds", xiaoAiOk && updated.xiaoAiHideMusicAds)
-            .put("xiaoAiCustomMusicSources", xiaoAiOk && updated.xiaoAiCustomMusicSources)
-            .put("xiaoAiMusicIncludePackages", JSONArray(updated.xiaoAiMusicIncludePackages.sorted()))
-            .put("xiaoAiMusicExcludePackages", JSONArray(updated.xiaoAiMusicExcludePackages.sorted()))
-            .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
-            .put("deskClockShowManagedAlarmHint", clockOk && updated.deskClockShowManagedAlarmHint)
-            .put(PasskeyConstants.KEY_SYSTEM_SERVER, effPasskeySystem)
-            .put(PasskeyConstants.KEY_SETTINGS, effPasskeySettings)
-            .put(PasskeyConstants.KEY_SECURITY_CENTER, effPasskeySecurity)
-            .put(PasskeyConstants.KEY_SCANNER, effPasskeyScanner)
-            .toString()
+        val json = buildHookConfigJson(updated)
         val pm = context.packageManager
         val installedTargets = listOf(
             HyperOsEnvironment.PKG_SYSTEMUI,
@@ -801,6 +715,96 @@ class HyperEnhancedRepository(private val context: Context) {
 
         fun setHostSyncListener(listener: ((Boolean) -> Unit)?) {
             hostSyncListener = listener
+        }
+
+        internal fun buildHookConfigJson(updated: ModulePreferences): String {
+            val systemOk = updated.globalEnabled && updated.systemMasterEnabled
+            val calOk = updated.globalEnabled && updated.calendarMasterEnabled
+            val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
+            val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
+            val settingsOk = updated.globalEnabled && updated.settingsMasterEnabled
+            val homeOk = updated.globalEnabled && updated.miuiHomeMasterEnabled
+            val secOk = updated.globalEnabled && updated.securityCenterMasterEnabled
+            val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
+            val contactsOk = updated.globalEnabled && updated.contactsMasterEnabled
+            val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
+            val effPasskeySystem = systemOk && updated.passkeySystemServer
+            val effPasskeySettings = settingsOk && updated.passkeySettings
+            val effPasskeySecurity = secOk && updated.passkeySecurityCenter
+            val effPasskeyScanner = scannerOk && updated.passkeyScanner
+            val anyPasskeyActive = effPasskeySystem || effPasskeySettings || effPasskeySecurity || effPasskeyScanner
+            val effSuperLyricSystem = systemOk && updated.superLyricSystemServiceEnabled
+            val anyMusicActive = updated.globalEnabled && HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.any {
+                it !in updated.superLyricDisabledApps
+            }
+            val anySuperLyricActive = effSuperLyricSystem || anyMusicActive
+            val sanitizedMediaVolumeSteps = if (updated.systemMediaVolumeSteps in SUPPORTED_MEDIA_VOLUME_STEPS) {
+                updated.systemMediaVolumeSteps
+            } else {
+                DEFAULT_MEDIA_VOLUME_STEPS
+            }
+            return JSONObject()
+                .put(PasskeyConstants.KEY_GLOBAL_ENABLED, updated.globalEnabled)
+                .put("systemMasterEnabled", updated.systemMasterEnabled)
+                .put("systemMediaVolumeStepsEnabled", systemOk && updated.systemMediaVolumeStepsEnabled)
+                .put("systemMediaVolumeSteps", sanitizedMediaVolumeSteps)
+                .put(
+                    "systemMediaVolumeSyncControlCenter",
+                    systemOk && updated.systemMediaVolumeStepsEnabled && updated.systemMediaVolumeSyncControlCenter
+                )
+                .put("calendarMasterEnabled", updated.calendarMasterEnabled)
+                .put("xiaoAiMasterEnabled", updated.xiaoAiMasterEnabled)
+                .put("deskClockMasterEnabled", updated.deskClockMasterEnabled)
+                .put(PasskeyConstants.KEY_PASSKEY_MASTER, anyPasskeyActive)
+                .put(SuperLyricConstants.KEY_MASTER_ENABLED, anySuperLyricActive)
+                .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, effSuperLyricSystem)
+                .put(SuperLyricConstants.KEY_DISABLED_APPS, JSONArray(updated.superLyricDisabledApps.sorted()))
+                .put(SuperLyricConstants.KEY_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
+                .put(SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
+                .put("settingsMasterEnabled", updated.settingsMasterEnabled)
+                .put("settingsShowGoogleEntry", settingsOk && updated.settingsShowGoogleEntry)
+                .put("miuiHomeMasterEnabled", updated.miuiHomeMasterEnabled)
+                .put("miuiHomeFixPredictiveBack", homeOk && updated.miuiHomeFixPredictiveBack)
+                .put(
+                    "miuiHomePredictiveBackDistanceDp",
+                    updated.miuiHomePredictiveBackDistanceDp.coerceIn(
+                        MIN_PREDICTIVE_BACK_DISTANCE_DP,
+                        MAX_PREDICTIVE_BACK_DISTANCE_DP
+                    )
+                )
+                .put(
+                    "miuiHomePredictiveBackCurvePercent",
+                    updated.miuiHomePredictiveBackCurvePercent.coerceIn(
+                        MIN_PREDICTIVE_BACK_CURVE_PERCENT,
+                        MAX_PREDICTIVE_BACK_CURVE_PERCENT
+                    )
+                )
+                .put("securityCenterMasterEnabled", updated.securityCenterMasterEnabled)
+                .put("securityCenterRestoreNetworkAssistant", secOk && updated.securityCenterRestoreNetworkAssistant)
+                .put("contactsMasterEnabled", updated.contactsMasterEnabled)
+                .put("contactsBlockBusinessHallAds", contactsOk && updated.contactsBlockBusinessHallAds)
+                .put("contactsDisableOfflineConfig", contactsOk && updated.contactsDisableOfflineConfig)
+                .put(FanqieConstants.KEY_MASTER_ENABLED, updated.fanqieMasterEnabled)
+                .put(FanqieConstants.KEY_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
+                .put(FanqieConstants.KEY_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
+                .put(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, fanqieOk && updated.fanqieUnlockLocalVip)
+                .put(FanqieConstants.KEY_ANTI_DETECT, fanqieOk && updated.fanqieAntiDetect)
+                .put("calendarInjectIcsImport", calOk && updated.calendarInjectIcsImport)
+                .put("calendarInjectPresets", calOk && updated.calendarInjectPresets)
+                .put("calendarInjectExport", calOk && updated.calendarInjectExport)
+                .put("xiaoAiReviveAcademicImport", xiaoAiOk && updated.xiaoAiReviveAcademicImport)
+                .put("xiaoAiTakeoverCourseReminder", xiaoAiOk && updated.xiaoAiTakeoverCourseReminder)
+                .put("xiaoAiHideMusicAds", xiaoAiOk && updated.xiaoAiHideMusicAds)
+                .put("xiaoAiCustomMusicSources", xiaoAiOk && updated.xiaoAiCustomMusicSources)
+                .put("xiaoAiMusicIncludePackages", JSONArray(updated.xiaoAiMusicIncludePackages.sorted()))
+                .put("xiaoAiMusicExcludePackages", JSONArray(updated.xiaoAiMusicExcludePackages.sorted()))
+                .put("deskClockInjectAlarmControl", clockOk && updated.deskClockInjectAlarmControl)
+                .put("deskClockShowManagedAlarmHint", clockOk && updated.deskClockShowManagedAlarmHint)
+                .put(PasskeyConstants.KEY_SYSTEM_SERVER, effPasskeySystem)
+                .put(PasskeyConstants.KEY_SETTINGS, effPasskeySettings)
+                .put(PasskeyConstants.KEY_SECURITY_CENTER, effPasskeySecurity)
+                .put(PasskeyConstants.KEY_SCANNER, effPasskeyScanner)
+                .toString()
         }
     }
 
