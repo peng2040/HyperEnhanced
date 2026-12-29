@@ -55,8 +55,15 @@ android {
         }
     }
 
+    val preferredSigningConfig = if (hasPublicKeystore) {
+        signingConfigs.getByName("publicRelease")
+    } else {
+        signingConfigs.getByName("debug")
+    }
+
     buildTypes {
         getByName("debug") {
+            signingConfig = preferredSigningConfig
             buildConfigField("String", "BUILD_CHANNEL", "\"debug\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
         }
@@ -67,15 +74,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Internal baseline template; use privateStable / publicStable for actual distribution
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses configured release keystore when present; CI without secrets falls back to debug
+            signingConfig = preferredSigningConfig
             buildConfigField("String", "BUILD_CHANNEL", "\"release\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "false")
         }
         create("privateStable") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = preferredSigningConfig
             buildConfigField("String", "BUILD_CHANNEL", "\"private\"")
             buildConfigField("boolean", "IS_PRIVATE_BUILD", "true")
         }

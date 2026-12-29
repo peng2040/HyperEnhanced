@@ -1,7 +1,31 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+val publicKeystorePropsFile = rootProject.file("keystore.properties")
+val publicKeystoreProps = Properties().apply {
+    if (publicKeystorePropsFile.exists()) {
+        publicKeystorePropsFile.inputStream().use { load(it) }
+    }
+}
+val publicStorePath = System.getenv("HYPER_KEYSTORE_PATH")
+    ?: publicKeystoreProps.getProperty("storeFile")
+val publicStorePassword = System.getenv("HYPER_KEYSTORE_PASSWORD")
+    ?: publicKeystoreProps.getProperty("storePassword")
+val publicKeyAlias = System.getenv("HYPER_KEYSTORE_ALIAS")
+    ?: publicKeystoreProps.getProperty("keyAlias")
+val publicKeyPassword = System.getenv("HYPER_KEY_PASSWORD")
+    ?: publicKeystoreProps.getProperty("keyPassword")
+
+val publicStoreFile = publicStorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
+val hasPublicKeystore = publicStoreFile != null &&
+    publicStoreFile.exists() &&
+    !publicStorePassword.isNullOrBlank() &&
+    !publicKeyAlias.isNullOrBlank() &&
+    !publicKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.hyper.enhanced.ui.preview"
@@ -15,13 +39,31 @@ android {
         versionName = "1.1.0-ui-preview"
     }
 
+    if (hasPublicKeystore) {
+        signingConfigs {
+            create("publicRelease") {
+                storeFile = publicStoreFile
+                storePassword = publicStorePassword
+                keyAlias = publicKeyAlias
+                keyPassword = publicKeyPassword
+            }
+        }
+    }
+
+    val preferredSigningConfig = if (hasPublicKeystore) {
+        signingConfigs.getByName("publicRelease")
+    } else {
+        signingConfigs.getByName("debug")
+    }
+
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
+            signingConfig = preferredSigningConfig
         }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = preferredSigningConfig
         }
     }
 
