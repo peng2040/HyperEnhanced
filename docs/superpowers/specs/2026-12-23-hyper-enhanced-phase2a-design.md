@@ -1,5 +1,7 @@
 # HyperEnhanced Phase 2A 设计文档
 
+> **[历史归档]** 本文档为 2026-12-23 早期阶段设计/实施记录，其中旧模块名与接口已被当前五层单向依赖架构取代。现行规范请以 [feature-development-spec.md](../../feature-development-spec.md) 与 [README.md](../../../README.md) 为准。
+
 > 日期：2026-12-23 | 目标系统：小米 HyperOS 4（Android 17 / API 37）
 
 ## 1. 目标与边界

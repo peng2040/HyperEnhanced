@@ -1,5 +1,7 @@
 # HyperEnhanced 第一期设计文档
 
+> **[历史归档]** 本文档为 2026-12-23 早期阶段设计/实施记录，其中旧模块名与接口已被当前五层单向依赖架构取代。现行规范请以 [feature-development-spec.md](../../feature-development-spec.md) 与 [README.md](../../../README.md) 为准。
+
 - **日期**：2026-12-23
 - **目标平台**：小米 HyperOS 4（已实测真机：Android 17 / SDK 37，HyperOS `OS4.0` / `V816`）
 - **权限与框架**：KernelSU（`libsu 6.0.0`）+ LSPosed（`libxposed 102.0.0`）+ MIUIX（`0.9.5-rc05` Jetpack Compose）

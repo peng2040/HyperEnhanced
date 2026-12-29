@@ -1,5 +1,7 @@
 # HyperEnhanced Phase 1 Implementation Plan
 
+> **[历史归档]** 本文档为 2026-12-23 早期阶段设计/实施记录，其中旧模块名与接口已被当前五层单向依赖架构取代。现行规范请以 [feature-development-spec.md](../../feature-development-spec.md) 与 [README.md](../../../README.md) 为准。
+
 > **For agentic workers:** Implementing directly in this session with TDD for pure logic (`core-ics`, `feature-xiaoai` serializer, `feature-reminder` scheduler) and full Gradle + ADB verification on the connected HyperOS 4 device.
 
 **Goal:** Build `HyperEnhanced` (`com.hyper.enhanced`), a KernelSU + LSPosed + MIUIX HyperOS 4 enhancement module supporting bidirectional `.ics` import into Xiaomi Calendar and Super XiaoAi Course Schedule, dual-insurance pre-class reminders, and a cohesive line-art icon system.
