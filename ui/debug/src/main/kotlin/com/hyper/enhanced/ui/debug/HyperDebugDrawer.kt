@@ -31,6 +31,8 @@ import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.TemplateDebugController
 import com.hyper.enhanced.data.api.TemplateDebugScenario
+import com.hyper.enhanced.data.api.ZygiskStatusModel
+import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
@@ -51,6 +53,7 @@ private val DEBUG_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss").withZone
 
 private val DEBUG_SCOPE_TARGETS: List<Pair<String, String>> = listOf(
     HostCatalogRegistry.PKG_SYSTEM to "系统框架",
+    HostCatalogRegistry.PKG_SYSTEMUI to "系统界面",
     HostCatalogRegistry.PKG_SETTINGS to "设置",
     HostCatalogRegistry.PKG_MIUI_HOME to "桌面",
     HostCatalogRegistry.PKG_CALENDAR to "日历",
@@ -59,16 +62,21 @@ private val DEBUG_SCOPE_TARGETS: List<Pair<String, String>> = listOf(
     HostCatalogRegistry.PKG_SECURITY_CENTER to "管家",
     HostCatalogRegistry.PKG_XIAOMI_SCANNER to "扫一扫",
     HostCatalogRegistry.PKG_CONTACTS to "通讯录",
-    HostCatalogRegistry.PKG_FANQIE to "番茄"
+    HostCatalogRegistry.PKG_FANQIE to "番茄",
+    HostCatalogRegistry.PKG_COOLAPK to "酷安",
+    HostCatalogRegistry.PKG_BILIBILI to "哔哩哔哩"
 )
 
 private val DEBUG_FAULT_TARGETS: List<Pair<String, String>> = listOf(
+    HostCatalogRegistry.PKG_SYSTEMUI to "系统界面",
     HostCatalogRegistry.PKG_CALENDAR to "日历",
     HostCatalogRegistry.PKG_XIAOAI to "超级小爱",
     HostCatalogRegistry.PKG_DESKCLOCK to "时钟",
     HostCatalogRegistry.PKG_MIUI_HOME to "系统桌面",
     HostCatalogRegistry.PKG_SETTINGS to "系统设置",
-    HostCatalogRegistry.PKG_FANQIE to "番茄小说"
+    HostCatalogRegistry.PKG_FANQIE to "番茄小说",
+    HostCatalogRegistry.PKG_COOLAPK to "酷安",
+    HostCatalogRegistry.PKG_BILIBILI to "哔哩哔哩"
 )
 
 /**
@@ -87,7 +95,10 @@ fun HyperDebugDrawer(
     onDismiss: () -> Unit,
     onCopyRedactedReport: (String) -> Unit,
     debugController: TemplateDebugController? = null,
-    onOpenBridgeSheet: ((DebugBridgeSheetTarget) -> Unit)? = null
+    onOpenBridgeSheet: ((DebugBridgeSheetTarget) -> Unit)? = null,
+    floatingTriggerVisible: Boolean? = null,
+    onToggleFloatingTrigger: ((Boolean) -> Unit)? = null,
+    onResetUnitCircuitBreaker: ((String) -> Unit)? = null
 ) {
     val haptics = rememberHyperHaptics()
     val isTemplateMode = debugController != null
@@ -95,7 +106,7 @@ fun HyperDebugDrawer(
     val subtitle = if (isTemplateMode) {
         "纯内存模板驱动 · 实时切换场景、注入故障与直通 Bridge 弹窗"
     } else {
-        "只读诊断视图 · 宿主健康明细、作用域比对、脱敏日志与 Root 审计"
+        "只读诊断视图 · 宿主健康明细、性能熔断、Zygisk 探针与脱敏日志"
     }
 
     NativePickerSheetFrame(
@@ -103,6 +114,17 @@ fun HyperDebugDrawer(
         subtitle = subtitle,
         onDismiss = onDismiss
     ) {
+        if (floatingTriggerVisible != null && onToggleFloatingTrigger != null) {
+            HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+                HyperSwitchPreference(
+                    title = "显示右下角调试悬浮按钮",
+                    summary = "截图或录屏时可临时隐藏，后续仍可从设置页随时拉起本抽屉",
+                    checked = floatingTriggerVisible,
+                    onCheckedChange = onToggleFloatingTrigger
+                )
+            }
+        }
+
         if (debugController != null) {
             TemplateControlsSection(
                 controller = debugController,
@@ -117,6 +139,12 @@ fun HyperDebugDrawer(
             onCopyRedactedReport = {
                 haptics.confirm()
                 onCopyRedactedReport(diagnostics.redactedReportText)
+            },
+            onResetUnitCircuitBreaker = onResetUnitCircuitBreaker ?: debugController?.let { ctrl ->
+                { unitId ->
+                    haptics.confirm()
+                    ctrl.resetUnitCircuitBreaker(unitId)
+                }
             }
         )
 
@@ -141,7 +169,7 @@ private fun TemplateControlsSection(
     val haptics = rememberHyperHaptics()
     val activeScenario by controller.activeScenario.collectAsState()
 
-    SmallTitle(text = "模板场景预设（5 套）")
+    SmallTitle(text = "模板场景预设 · 5 套")
     HyperCeilerCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
@@ -212,7 +240,7 @@ private fun TemplateControlsSection(
         }
     }
 
-    SmallTitle(text = "单包故障注入（ok:false / 恢复）")
+    SmallTitle(text = "单包故障注入与恢复")
     HyperCeilerCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
@@ -311,6 +339,42 @@ private fun TemplateControlsSection(
             }
         )
         ArrowPreference(
+            title = "轮换 Zygisk 后端探针状态",
+            summary = "当前：${zygiskStateLabel(diagnostics.zygiskStatus.state)} · 点击切换在线/版本不匹配/异常/未安装",
+            onClick = {
+                haptics.tick()
+                val next = when (diagnostics.zygiskStatus.state) {
+                    ZygiskStatusModel.ACTIVE -> ZygiskStatusView(
+                        state = ZygiskStatusModel.VERSION_MISMATCH,
+                        moduleVersion = "1.0.9",
+                        apiVersion = 3,
+                        expectedApiVersion = 4,
+                        active = false,
+                        error = "API 版本不匹配（期望 v4）"
+                    )
+                    ZygiskStatusModel.VERSION_MISMATCH -> ZygiskStatusView(
+                        state = ZygiskStatusModel.ERROR,
+                        moduleVersion = "1.1.0",
+                        apiVersion = 4,
+                        active = false,
+                        error = "Companion Socket 连接超时"
+                    )
+                    ZygiskStatusModel.ERROR -> ZygiskStatusView(
+                        state = ZygiskStatusModel.NOT_INSTALLED
+                    )
+                    ZygiskStatusModel.NOT_INSTALLED -> ZygiskStatusView(
+                        state = ZygiskStatusModel.ACTIVE,
+                        moduleVersion = "1.1.0-RC1",
+                        apiVersion = 4,
+                        expectedApiVersion = 4,
+                        active = true,
+                        loadedTargets = listOf("health_beacon", "miui_home")
+                    )
+                }
+                controller.setZygiskStatus(next)
+            }
+        )
+        ArrowPreference(
             title = "追加模拟脱敏日志",
             summary = "写入一条含 Bearer token 与用户路径的测试日志以验证脱敏",
             onClick = {
@@ -320,6 +384,14 @@ private fun TemplateControlsSection(
                     tag = "MockBridge",
                     message = "请求 /data/user/0/com.miui.voiceassist/cache Authorization: Bearer demo_secret_12345"
                 )
+            }
+        )
+        ArrowPreference(
+            title = "清空日志缓冲并留痕",
+            summary = "测试清空后自动写入首条「日志缓冲已清空」审计记录",
+            onClick = {
+                haptics.confirm()
+                controller.clearLogsWithAudit(source = "debug_drawer", reason = "drawer_quick_clear")
             }
         )
     }
@@ -338,7 +410,8 @@ private fun TemplateControlsSection(
 @Composable
 private fun ReadOnlyDiagnosticsSection(
     diagnostics: DiagnosticsViewSnapshot,
-    onCopyRedactedReport: () -> Unit
+    onCopyRedactedReport: () -> Unit,
+    onResetUnitCircuitBreaker: ((String) -> Unit)? = null
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
@@ -355,6 +428,34 @@ private fun ReadOnlyDiagnosticsSection(
                 color = MiuixTheme.colorScheme.onSurface
             )
             Text(
+                text = buildString {
+                    append("Zygisk 后端：${zygiskStateLabel(diagnostics.zygiskStatus.state)}")
+                    if (diagnostics.zygiskStatus.moduleVersion.isNotBlank()) {
+                        append(" · ${diagnostics.zygiskStatus.moduleVersion}")
+                    }
+                    if (diagnostics.zygiskStatus.apiVersion > 0) {
+                        append(" (API v${diagnostics.zygiskStatus.apiVersion})")
+                    }
+                    if (diagnostics.zygiskStatus.loadedTargets.isNotEmpty()) {
+                        append(" · 目标 ${diagnostics.zygiskStatus.loadedTargets.joinToString(",")}")
+                    }
+                },
+                style = MiuixTheme.textStyles.footnote2,
+                color = when (diagnostics.zygiskStatus.state) {
+                    ZygiskStatusModel.ACTIVE -> if (isDark) Color(0xFF4ADE80) else Color(0xFF1E7E34)
+                    ZygiskStatusModel.VERSION_MISMATCH -> if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
+                    ZygiskStatusModel.ERROR -> if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    ZygiskStatusModel.NOT_INSTALLED -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                }
+            )
+            if (!diagnostics.zygiskStatus.error.isNullOrBlank()) {
+                Text(
+                    text = "Zygisk 错误：${diagnostics.zygiskStatus.error}",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                )
+            }
+            Text(
                 text = if (diagnostics.missingScopes.isEmpty()) {
                     "作用域比对：全部追踪宿主均已勾选"
                 } else {
@@ -367,6 +468,13 @@ private fun ReadOnlyDiagnosticsSection(
                     if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
                 }
             )
+            if (diagnostics.conflictModules.isNotEmpty()) {
+                Text(
+                    text = "冲突模块：${diagnostics.conflictModules.entries.joinToString("；") { "${it.key} (${it.value})" }}",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
+                )
+            }
         }
     }
 
@@ -411,18 +519,69 @@ private fun ReadOnlyDiagnosticsSection(
                                         if (row.versionLabel.isNotBlank()) {
                                             append(" · ${row.versionLabel}")
                                         }
+                                        if (row.initCostMs != null) {
+                                            append(" · ${row.initCostMs}ms")
+                                        }
+                                        if ((row.slowCalls ?: 0) > 0) {
+                                            append(" · 慢调用 ${row.slowCalls}")
+                                        }
                                     },
                                     style = MiuixTheme.textStyles.footnote2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            HyperStatusBadge(
-                                text = row.state.name,
-                                containerColor = bg,
-                                contentColor = fg
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (row.circuitBroken) {
+                                    HyperStatusBadge(
+                                        text = "熔断",
+                                        containerColor = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
+                                        contentColor = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                    )
+                                }
+                                HyperStatusBadge(
+                                    text = row.state.name,
+                                    containerColor = bg,
+                                    contentColor = fg
+                                )
+                            }
+                        }
+                        row.units.forEach { unit ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 6.dp, top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("${unit.unitId} [${unit.state.name}]")
+                                        if (unit.initCostMs != null) append(" ${unit.initCostMs}ms")
+                                        if ((unit.slowCalls ?: 0) > 0) append(" slow=${unit.slowCalls}")
+                                        if (unit.circuitBroken == true) append(" 熔断")
+                                    },
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (unit.circuitBroken == true) {
+                                        if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (unit.circuitBroken == true && onResetUnitCircuitBreaker != null) {
+                                    DebugActionChip(
+                                        label = "重置熔断",
+                                        isPrimary = false,
+                                        onClick = { onResetUnitCircuitBreaker(unit.unitId) }
+                                    )
+                                }
+                            }
                         }
                         row.errors.forEach { err ->
                             Text(
@@ -560,6 +719,13 @@ private fun DebugActionChip(
             color = fg
         )
     }
+}
+
+private fun zygiskStateLabel(state: ZygiskStatusModel): String = when (state) {
+    ZygiskStatusModel.ACTIVE -> "在线"
+    ZygiskStatusModel.VERSION_MISMATCH -> "版本不匹配"
+    ZygiskStatusModel.ERROR -> "异常"
+    ZygiskStatusModel.NOT_INSTALLED -> "未安装"
 }
 
 private fun healthStateColors(state: HookHealthState, isDark: Boolean): Pair<Color, Color> = when (state) {

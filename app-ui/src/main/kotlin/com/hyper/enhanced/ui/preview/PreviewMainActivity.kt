@@ -3,9 +3,11 @@ package com.hyper.enhanced.ui.preview
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -22,9 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.CalendarImportSummary
 import com.hyper.enhanced.data.api.CombinedImportSummary
+import com.hyper.enhanced.data.api.DiagnosticsExportFormat
+import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
@@ -67,7 +72,10 @@ class PreviewMainActivity : ComponentActivity() {
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         window.disableSystemBarContrastEnforced()
         super.onCreate(savedInstanceState)
 
@@ -82,6 +90,7 @@ class PreviewMainActivity : ComponentActivity() {
 
             var feedbackBanner by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDebugDrawer by remember { mutableStateOf(false) }
+            var previewFloatingVisible by remember { mutableStateOf(true) }
             var activeBridgeSheet by remember { mutableStateOf<DebugBridgeSheetTarget?>(null) }
             var mockImportReport by remember { mutableStateOf<CombinedImportSummary?>(null) }
             var mockAlarmConfig by remember(alarmSummary) {
@@ -112,7 +121,11 @@ class PreviewMainActivity : ComponentActivity() {
                     }
 
                     override fun onUpdatePrefs(updated: ModulePreferences) {
-                        store.save(updated, store.load())
+                        val old = store.load()
+                        if (old.showDebugFloatingButton != updated.showDebugFloatingButton) {
+                            previewFloatingVisible = updated.showDebugFloatingButton
+                        }
+                        store.save(updated, old)
                     }
 
                     override fun onRestartHostApp(packageName: String, displayName: String) {
@@ -163,6 +176,74 @@ class PreviewMainActivity : ComponentActivity() {
                     override suspend fun onProbeSuperLyric(): SuperLyricProbeSnapshot = store.probe()
 
                     override suspend fun onScanMusicApps(): List<MusicAppCandidate> = store.scanLaunchableApps()
+
+                    override fun onOpenDebugDrawer() {
+                        showDebugDrawer = true
+                    }
+
+                    override fun onRefreshDiagnostics() {
+                        store.appendMockLog("INFO", "PreviewShell", "模拟刷新完整诊断快照")
+                        showFeedback("已刷新模板诊断矩阵与日志")
+                    }
+
+                    override fun onCopyText(label: String, text: String) {
+                        copyToClipboard(text)
+                        showFeedback("已复制：$label")
+                    }
+
+                    override fun onClearLogBuffer(reason: String) {
+                        store.clearLogsWithAudit(source = "ui_settings", reason = reason)
+                        showFeedback("已清空日志缓冲并写入脱敏留痕记录")
+                    }
+
+                    override fun onExportDiagnosticsBundle(format: DiagnosticsExportFormat) {
+                        val snap = store.diagnostics.value
+                        val payload = when (format) {
+                            DiagnosticsExportFormat.JSON -> snap.redactedBundleJson.ifBlank { snap.redactedReportText }
+                            DiagnosticsExportFormat.MARKDOWN -> snap.redactedBundleMarkdown.ifBlank { snap.redactedReportText }
+                        }
+                        copyToClipboard(payload)
+                        val label = if (format == DiagnosticsExportFormat.JSON) "JSON" else "Markdown"
+                        store.appendMockLog("INFO", "DebugAction", "模拟 SAF 导出脱敏诊断包 format=$label")
+                        showFeedback("预览模式：已模拟导出 $label 脱敏诊断包并复制至剪贴板")
+                    }
+
+                    override suspend fun onFetchHostLogcat(
+                        tags: List<String>,
+                        maxLines: Int,
+                        minLevel: String
+                    ): List<LogEntryView> {
+                        val existing = store.diagnostics.value.hostLogcatLines
+                        val filtered = if (tags.isEmpty()) existing else existing.filter { line ->
+                            tags.any { tag -> line.tag.equals(tag, ignoreCase = true) }
+                        }
+                        return filtered.takeLast(maxLines)
+                    }
+
+                    override fun onForceResyncAllHostConfigs() {
+                        store.appendMockLog("INFO", "DebugAction", "模拟强制重推全部已安装宿主配置（CE/DE/System）")
+                        showFeedback("预览模式：已模拟重推全部宿主配置")
+                    }
+
+                    override fun onResetUnitCircuitBreaker(unitId: String) {
+                        store.resetUnitCircuitBreaker(unitId)
+                        showFeedback("已重置单元「$unitId」熔断状态，重启宿主后恢复")
+                    }
+
+                    override fun onClearDexKitCache(targetPackage: String) {
+                        store.appendMockLog("INFO", "DebugAction", "模拟清理 DexKit 分桶缓存 target=$targetPackage")
+                        showFeedback("预览模式：已清理 DexKit 分桶缓存")
+                    }
+
+                    override suspend fun onRunAlarmDryRun(dateIso: String?): AlarmDryRunResultView? {
+                        store.appendMockLog("INFO", "DebugAction", "模拟执行课表闹钟 Dry-Run 预演")
+                        return store.diagnostics.value.alarmDryRunPreview ?: AlarmDryRunResultView(
+                            targetDateIso = dateIso ?: "2026-03-02",
+                            morningSummary = "07:20 早课闹钟 · 提前 40 分钟（高等数学 08:00）",
+                            noonSummary = "13:35 午休闹钟 · 提前 25 分钟（数据结构 14:00）",
+                            countdownSummary = "上课前 30 分钟展示实时倒计时（只读预演）"
+                        )
+                    }
                 }
             }
 
@@ -176,11 +257,12 @@ class PreviewMainActivity : ComponentActivity() {
                     buildInfo = previewBuildInfo,
                     actions = shellActions,
                     appIconProvider = null,
-                    feedbackBanner = feedbackBanner
+                    feedbackBanner = feedbackBanner,
+                    diagnostics = diagnostics
                 )
 
                 HyperAppTheme(config = designConfig) {
-                    if (!showDebugDrawer && activeBridgeSheet == null) {
+                    if (previewFloatingVisible && !showDebugDrawer && activeBridgeSheet == null) {
                         DebugFloatingTrigger(
                             label = "调试",
                             onClick = { showDebugDrawer = true },
@@ -204,6 +286,15 @@ class PreviewMainActivity : ComponentActivity() {
                                 mockImportReport = null
                                 mockSheetStatus = null
                                 activeBridgeSheet = target
+                            },
+                            floatingTriggerVisible = previewFloatingVisible,
+                            onToggleFloatingTrigger = { visible ->
+                                previewFloatingVisible = visible
+                                store.save(prefs.copy(showDebugFloatingButton = visible), prefs)
+                            },
+                            onResetUnitCircuitBreaker = { unitId ->
+                                store.resetUnitCircuitBreaker(unitId)
+                                showFeedback("已重置单元「$unitId」熔断状态")
                             }
                         )
                     }

@@ -49,20 +49,16 @@ import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val LOG_LEVEL_LABELS = listOf("Info", "Warn", "Error", "Debug")
 private val SuperLyricSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
 fun LazyListScope.superLyricSystemDetailItems(
@@ -71,7 +67,8 @@ fun LazyListScope.superLyricSystemDetailItems(
     systemEnabled: Boolean,
     onProbeSuperLyric: suspend () -> SuperLyricProbeSnapshot,
     onUpdatePrefs: (ModulePreferences) -> Unit,
-    onShowFeedback: (String, Boolean) -> Unit
+    onShowFeedback: (String, Boolean) -> Unit,
+    onOpenDeveloperLogs: (String) -> Unit = {}
 ) {
     val installedVersions = env?.installedSuperLyricMusicVersions.orEmpty()
     val uninstalledSpecs = HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS.filter { it.packageName !in installedVersions }
@@ -117,13 +114,13 @@ fun LazyListScope.superLyricSystemDetailItems(
     }
 
     item(key = "superlyric_maint_title") {
-        SmallTitle(text = "超级歌词维护与调试", insideMargin = SuperLyricSmallTitleMargin)
+        SmallTitle(text = "维护与诊断", insideMargin = SuperLyricSmallTitleMargin)
     }
 
     item(key = "superlyric_maint_card") {
-        SuperLyricMaintenanceCard(
-            prefs = prefs,
-            onUpdatePrefs = onUpdatePrefs
+        SuperLyricDeveloperLinkCard(
+            dexKitCacheVersion = prefs.superLyricDexKitCacheVersion,
+            onOpenDeveloperLogs = onOpenDeveloperLogs
         )
     }
 
@@ -490,66 +487,23 @@ private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppItem>) {
 }
 
 @Composable
-private fun SuperLyricMaintenanceCard(
-    prefs: ModulePreferences,
-    onUpdatePrefs: (ModulePreferences) -> Unit
+private fun SuperLyricDeveloperLinkCard(
+    dexKitCacheVersion: Int,
+    onOpenDeveloperLogs: (String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
-    var showLogLevelDialog by remember { mutableStateOf(false) }
-    val currentLevelLabel = LOG_LEVEL_LABELS.getOrElse(prefs.superLyricLogLevel) { "Info" }
-
     HyperCeilerCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
     ) {
         ArrowPreference(
-            title = "日志等级",
-            summary = "当前：$currentLevelLabel（Debug 构建默认输出全部日志）",
+            title = "前往开发者选项管理日志与缓存",
+            summary = "日志级别、宿主详细日志与 DexKit 分桶缓存（代际 $dexKitCacheVersion）已统一收口至开发者选项",
             onClick = {
                 haptics.tap()
-                showLogLevelDialog = true
+                onOpenDeveloperLogs("SuperLyric")
             }
         )
-        ArrowPreference(
-            title = "清理 DexKit 缓存",
-            summary = "当前版本 ${prefs.superLyricDexKitCacheVersion} · 下次启动音乐应用时自动重建",
-            onClick = {
-                haptics.confirm()
-                val nextVer = prefs.superLyricDexKitCacheVersion + 1
-                onUpdatePrefs(prefs.copy(superLyricDexKitCacheVersion = nextVer))
-            }
-        )
-    }
-
-    OverlayDialog(
-        show = showLogLevelDialog,
-        title = "选择日志等级",
-        summary = "仅作用于 Release / 稳定版构建的宿主 Hook 日志过滤",
-        onDismissRequest = { showLogLevelDialog = false }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LOG_LEVEL_LABELS.forEachIndexed { index, label ->
-                val selected = index == prefs.superLyricLogLevel
-                TextButton(
-                    text = if (selected) "$label · 当前" else label,
-                    colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                    onClick = {
-                        haptics.tick()
-                        showLogLevelDialog = false
-                        if (!selected) {
-                            onUpdatePrefs(prefs.copy(superLyricLogLevel = index))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            TextButton(
-                text = "取消",
-                onClick = { showLogLevelDialog = false },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     }
 }

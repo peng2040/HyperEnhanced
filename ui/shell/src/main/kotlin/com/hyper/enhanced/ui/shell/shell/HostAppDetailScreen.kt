@@ -47,10 +47,14 @@ import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.buildRelatedSettings
+import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
+import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
+import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
 import com.hyper.enhanced.ui.shell.sections.superLyricMusicAppDetailItems
 import com.hyper.enhanced.ui.shell.sections.superLyricSystemDetailItems
+import com.hyper.enhanced.ui.shell.sections.systemUiIconsDetailItems
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -83,6 +87,8 @@ internal fun HostAppDetailScreen(
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit = { _, _ -> },
     onRebootDevice: () -> Unit = {},
+    onRestartSystemUi: () -> Unit = {},
+    onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
     onNavigateToHostApp: (String) -> Unit = {},
     onConfirmRestartApp: (String, String) -> Unit
@@ -90,13 +96,16 @@ internal fun HostAppDetailScreen(
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val isSystemPackage = packageName == HostCatalogRegistry.PKG_SYSTEM
+    val isSystemUiPackage = packageName == HostCatalogRegistry.PKG_SYSTEMUI
     val musicSpec = remember(packageName) {
         HostCatalogRegistry.findMusicApp(packageName)
     }
     var restartTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmRebootForSystem by remember { mutableStateOf(false) }
+    var confirmRestartSystemUi by remember { mutableStateOf(false) }
 
     val isKnownPackage = packageName == HostCatalogRegistry.PKG_SYSTEM ||
+        packageName == HostCatalogRegistry.PKG_SYSTEMUI ||
         packageName == HostCatalogRegistry.PKG_SETTINGS ||
         packageName == HostCatalogRegistry.PKG_MIUI_HOME ||
         packageName == HostCatalogRegistry.PKG_CALENDAR ||
@@ -106,11 +115,20 @@ internal fun HostAppDetailScreen(
         packageName == HostCatalogRegistry.PKG_XIAOMI_SCANNER ||
         packageName == HostCatalogRegistry.PKG_CONTACTS ||
         packageName == HostCatalogRegistry.PKG_FANQIE ||
+        packageName == HostCatalogRegistry.PKG_COOLAPK ||
+        packageName == HostCatalogRegistry.PKG_BILIBILI ||
         packageName in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET
 
     val (title, verifiedVersion, installedVersion) = when (packageName) {
         HostCatalogRegistry.PKG_SYSTEM -> Triple(
             "系统框架",
+            "HyperOS 4 / Android 17",
+            env?.let {
+                "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
+            } ?: "检测中"
+        )
+        HostCatalogRegistry.PKG_SYSTEMUI -> Triple(
+            "系统界面",
             "HyperOS 4 / Android 17",
             env?.let {
                 "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
@@ -161,6 +179,16 @@ internal fun HostAppDetailScreen(
             "7.4.3.32",
             env?.fanqieVersion.orEmpty().ifBlank { "未知" }
         )
+        HostCatalogRegistry.PKG_COOLAPK -> Triple(
+            "酷安",
+            "16.6.1 ~ 16.7.5",
+            env?.coolapkVersion.orEmpty().ifBlank { "未知" }
+        )
+        HostCatalogRegistry.PKG_BILIBILI -> Triple(
+            "哔哩哔哩",
+            "7.x ~ 8.x",
+            env?.bilibiliVersion.orEmpty().ifBlank { "未知" }
+        )
         in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> Triple(
             musicSpec?.displayName ?: packageName,
             "SuperLyric 4.2 · API v4",
@@ -171,6 +199,7 @@ internal fun HostAppDetailScreen(
 
     val appMasterEnabled = when (packageName) {
         HostCatalogRegistry.PKG_SYSTEM -> prefs.systemMasterEnabled
+        HostCatalogRegistry.PKG_SYSTEMUI -> prefs.systemUiIcons.systemUiMasterEnabled
         HostCatalogRegistry.PKG_SETTINGS -> prefs.settingsMasterEnabled
         HostCatalogRegistry.PKG_MIUI_HOME -> prefs.miuiHomeMasterEnabled
         HostCatalogRegistry.PKG_CALENDAR -> prefs.calendarMasterEnabled
@@ -180,6 +209,8 @@ internal fun HostAppDetailScreen(
         HostCatalogRegistry.PKG_XIAOMI_SCANNER -> prefs.scannerMasterEnabled
         HostCatalogRegistry.PKG_CONTACTS -> prefs.contactsMasterEnabled
         HostCatalogRegistry.PKG_FANQIE -> prefs.fanqieMasterEnabled
+        HostCatalogRegistry.PKG_COOLAPK -> prefs.coolapk.coolapkMasterEnabled
+        HostCatalogRegistry.PKG_BILIBILI -> prefs.bilibili.bilibiliMasterEnabled
         in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> packageName !in prefs.superLyricDisabledApps
         else -> false
     }
@@ -188,6 +219,9 @@ internal fun HostAppDetailScreen(
             haptics.tick()
             val updated = when (packageName) {
                 HostCatalogRegistry.PKG_SYSTEM -> prefs.copy(systemMasterEnabled = enabled)
+                HostCatalogRegistry.PKG_SYSTEMUI -> prefs.withSystemUiIcons(
+                    prefs.systemUiIcons.copy(systemUiMasterEnabled = enabled)
+                )
                 HostCatalogRegistry.PKG_SETTINGS -> prefs.copy(settingsMasterEnabled = enabled)
                 HostCatalogRegistry.PKG_MIUI_HOME -> prefs.copy(miuiHomeMasterEnabled = enabled)
                 HostCatalogRegistry.PKG_CALENDAR -> prefs.copy(calendarMasterEnabled = enabled)
@@ -197,6 +231,12 @@ internal fun HostAppDetailScreen(
                 HostCatalogRegistry.PKG_XIAOMI_SCANNER -> prefs.copy(scannerMasterEnabled = enabled)
                 HostCatalogRegistry.PKG_CONTACTS -> prefs.copy(contactsMasterEnabled = enabled)
                 HostCatalogRegistry.PKG_FANQIE -> prefs.copy(fanqieMasterEnabled = enabled)
+                HostCatalogRegistry.PKG_COOLAPK -> prefs.withCoolApk(
+                    prefs.coolapk.copy(coolapkMasterEnabled = enabled)
+                )
+                HostCatalogRegistry.PKG_BILIBILI -> prefs.withBilibili(
+                    prefs.bilibili.copy(bilibiliMasterEnabled = enabled)
+                )
                 in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> {
                     val next = prefs.superLyricDisabledApps.toMutableSet().apply {
                         if (enabled) remove(packageName) else add(packageName)
@@ -216,6 +256,9 @@ internal fun HostAppDetailScreen(
                 prefs.superLyricSystemServiceEnabled,
                 prefs.systemMediaVolumeStepsEnabled
             ).count { it }
+        } else 0
+        HostCatalogRegistry.PKG_SYSTEMUI -> if (prefs.globalEnabled && prefs.systemUiIcons.systemUiMasterEnabled) {
+            prefs.systemUiIcons.activeGroupCount()
         } else 0
         HostCatalogRegistry.PKG_SETTINGS -> if (prefs.globalEnabled && prefs.settingsMasterEnabled) {
             listOf(prefs.passkeySettings, prefs.settingsShowGoogleEntry).count { it }
@@ -259,6 +302,12 @@ internal fun HostAppDetailScreen(
                 prefs.fanqieAntiDetect
             ).count { it }
         } else 0
+        HostCatalogRegistry.PKG_COOLAPK -> if (prefs.globalEnabled && prefs.coolapk.coolapkMasterEnabled) {
+            countCoolApkActiveFeatures(prefs.coolapk)
+        } else 0
+        HostCatalogRegistry.PKG_BILIBILI -> if (prefs.globalEnabled && prefs.bilibili.bilibiliMasterEnabled) {
+            countBilibiliActiveFeatures(prefs.bilibili)
+        } else 0
         in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET ->
             if (prefs.globalEnabled && packageName !in prefs.superLyricDisabledApps) 1 else 0
         else -> 0
@@ -282,6 +331,10 @@ internal fun HostAppDetailScreen(
                         }
                     }
                 }
+            HostCatalogRegistry.PKG_SYSTEMUI ->
+                if (prefs.globalEnabled && prefs.systemUiIcons.systemUiMasterEnabled && prefs.systemUiIcons.activeGroupCount() > 0) {
+                    listOf(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH))
+                } else emptyList()
             HostCatalogRegistry.PKG_SETTINGS ->
                 if (!prefs.globalEnabled || !prefs.settingsMasterEnabled) emptyList()
                 else buildList {
@@ -328,6 +381,10 @@ internal fun HostAppDetailScreen(
                 }
             HostCatalogRegistry.PKG_FANQIE ->
                 if (prefs.globalEnabled && prefs.fanqieMasterEnabled) listOf(HealthCheckTarget(HostCatalogRegistry.PKG_FANQIE)) else emptyList()
+            HostCatalogRegistry.PKG_COOLAPK ->
+                if (prefs.globalEnabled && prefs.coolapk.coolapkMasterEnabled) listOf(HealthCheckTarget(HostCatalogRegistry.PKG_COOLAPK)) else emptyList()
+            HostCatalogRegistry.PKG_BILIBILI ->
+                if (prefs.globalEnabled && prefs.bilibili.bilibiliMasterEnabled) listOf(HealthCheckTarget(HostCatalogRegistry.PKG_BILIBILI)) else emptyList()
             in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET ->
                 if (prefs.globalEnabled && packageName !in prefs.superLyricDisabledApps) listOf(HealthCheckTarget(packageName)) else emptyList()
             else -> emptyList()
@@ -352,6 +409,8 @@ internal fun HostAppDetailScreen(
                 if (e.scannerVersion.isNotBlank()) add(HostCatalogRegistry.PKG_XIAOMI_SCANNER)
                 if (e.contactsVersion.isNotBlank()) add(HostCatalogRegistry.PKG_CONTACTS)
                 if (e.fanqieInstalled) add(HostCatalogRegistry.PKG_FANQIE)
+                if (e.coolapkInstalled) add(HostCatalogRegistry.PKG_COOLAPK)
+                if (e.bilibiliInstalled) add(HostCatalogRegistry.PKG_BILIBILI)
                 addAll(installedMusic)
             }
         }
@@ -384,6 +443,15 @@ internal fun HostAppDetailScreen(
                                 Symbol(
                                     symbol = MiuixIcons.Symbol.Refresh,
                                     contentDescription = "冷重启手机",
+                                    tint = MiuixTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        } else if (isSystemUiPackage) {
+                            IconButton(onClick = { confirmRestartSystemUi = true }) {
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Refresh,
+                                    contentDescription = "重启 SystemUI",
                                     tint = MiuixTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(21.dp)
                                 )
@@ -473,6 +541,24 @@ internal fun HostAppDetailScreen(
                         footerNote = footerNote,
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
+
+                    if (isPartial || isFailed) {
+                        val logTag = remember(packageName) { hostLogTagForPackage(packageName) }
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                        ) {
+                            ArrowPreference(
+                                title = "查看相关日志 →",
+                                summary = "直达开发者日志中心并自动筛选 $logTag 模块日志",
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenDeveloperLogs(logTag)
+                                }
+                            )
+                        }
+                    }
                 }
 
                 when (packageName) {
@@ -510,7 +596,8 @@ internal fun HostAppDetailScreen(
                             systemEnabled = systemEnabled,
                             onProbeSuperLyric = onProbeSuperLyric,
                             onUpdatePrefs = onUpdatePrefs,
-                            onShowFeedback = onShowFeedback
+                            onShowFeedback = onShowFeedback,
+                            onOpenDeveloperLogs = onOpenDeveloperLogs
                         )
                         item { HyperSmallTitle(text = "媒体音量阶数") }
                         item {
@@ -567,6 +654,16 @@ internal fun HostAppDetailScreen(
                                 )
                             }
                         }
+                    }
+
+                    HostCatalogRegistry.PKG_SYSTEMUI -> {
+                        val systemUiEnabled = prefs.globalEnabled && prefs.systemUiIcons.systemUiMasterEnabled
+                        systemUiIconsDetailItems(
+                            env = env,
+                            prefs = prefs,
+                            systemUiEnabled = systemUiEnabled,
+                            onUpdatePrefs = onUpdatePrefs
+                        )
                     }
 
                     HostCatalogRegistry.PKG_MIUI_HOME -> {
@@ -1209,6 +1306,280 @@ internal fun HostAppDetailScreen(
                         }
                     }
 
+                    HostCatalogRegistry.PKG_COOLAPK -> {
+                        val coolapk = prefs.coolapk
+                        val coolapkEnabled = prefs.globalEnabled && coolapk.coolapkMasterEnabled
+                        if (env?.standaloneCoolApkPurifierInstalled == true) {
+                            item(key = "coolapk_standalone_conflict_card") {
+                                ConflictWarningCard(
+                                    title = "检测到独立版 Coolapk Purifier",
+                                    body = "当前设备已安装 ${HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE}（${env.standaloneCoolApkPurifierVersion}）。请先在 LSPosed 管理器中停用原版模块并重启酷安，避免重复 Hook 冲突。"
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "核心广告净化") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "拦截开屏与全屏广告",
+                                    summary = "屏蔽冷启动与切回前台时的开屏、全屏商业推广广告",
+                                    checked = coolapk.coolapkRemoveSplashAds,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveSplashAds = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "净化首页信息流与赞助卡片",
+                                    summary = "过滤首页及信息流中的赞助商卡片与推广条目",
+                                    checked = coolapk.coolapkRemoveFeedSponsor,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveFeedSponsor = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "净化帖子评论区赞助",
+                                    summary = "去除帖子评论流中的商业赞助与插入式推广卡片",
+                                    checked = coolapk.coolapkRemoveReplySponsor,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveReplySponsor = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "帖子与推荐净化") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "去除帖子详情内推广",
+                                    summary = "隐藏帖子正文底部与详情页插入的商业推广块",
+                                    checked = coolapk.coolapkRemoveDetailSponsor,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveDetailSponsor = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏帖子相关推荐",
+                                    summary = "移除帖子详情页中的相关内容推荐卡片",
+                                    checked = coolapk.coolapkRemoveRelatedData,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveRelatedData = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏同话题动态",
+                                    summary = "过滤帖子流中混入的同话题推荐动态",
+                                    checked = coolapk.coolapkRemoveSameTopicFeed,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveSameTopicFeed = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏话题与机型推荐",
+                                    summary = "移除话题页及数码板块内的机型推广推荐卡片",
+                                    checked = coolapk.coolapkRemoveTopicDeviceRecommend,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveTopicDeviceRecommend = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏自动评论提示",
+                                    summary = "屏蔽帖子底部自动引导评论的浮条或占位提示",
+                                    checked = coolapk.coolapkRemoveAutoComment,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveAutoComment = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "搜索与更新") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "隐藏热门搜索与热榜热词",
+                                    summary = "净化搜索框默认热词与搜索页热门关键词推荐",
+                                    checked = coolapk.coolapkRemoveSearchHotWords,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveSearchHotWords = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏搜索页热榜",
+                                    summary = "隐藏搜索页下方的热门榜单卡片",
+                                    checked = coolapk.coolapkRemoveSearchHotRankings,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkRemoveSearchHotRankings = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "屏蔽酷安自身更新弹窗",
+                                    summary = "拦截酷安应用内版本更新检测提示，保持已审计版本稳定运行",
+                                    checked = coolapk.coolapkBlockSelfUpdate,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkBlockSelfUpdate = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "精简底部导航") }
+                        item {
+                            val currentMask = coolapk.coolapkHiddenBottomNavMask
+                            fun toggleNavBit(bit: Int, hide: Boolean) {
+                                val nextMask = if (hide) currentMask or bit else currentMask and bit.inv()
+                                if ((nextMask and 27) == 27) {
+                                    haptics.reject()
+                                    onShowFeedback("至少保留一个底部页面入口（首页/数码/发现/我的）", true)
+                                    return
+                                }
+                                onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkHiddenBottomNavMask = nextMask)))
+                            }
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "隐藏「首页」标签",
+                                    checked = (currentMask and 1) != 0,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = { toggleNavBit(1, it) }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏「数码」标签",
+                                    checked = (currentMask and 2) != 0,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = { toggleNavBit(2, it) }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏「发布」按钮",
+                                    checked = (currentMask and 4) != 0,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = { toggleNavBit(4, it) }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏「发现」标签",
+                                    checked = (currentMask and 8) != 0,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = { toggleNavBit(8, it) }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏「我的」标签",
+                                    checked = (currentMask and 16) != 0,
+                                    enabled = coolapkEnabled,
+                                    onCheckedChange = { toggleNavBit(16, it) }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "说明") }
+                        item {
+                            NoteCard(
+                                text = "移植自 yylsping/coolapk-purifier v2.11.0（MIT），采用版本分桶缓存与后台有界 DexKit 扫描，就绪后自动释放临时 Hook；保留酷安原生液态玻璃底栏与手势体验。已审计版本 16.6.1 ~ 16.7.5，修改开关后重启酷安生效。"
+                            )
+                        }
+                    }
+
+                    HostCatalogRegistry.PKG_BILIBILI -> {
+                        val bili = prefs.bilibili
+                        val biliEnabled = prefs.globalEnabled && bili.bilibiliMasterEnabled
+                        if (env?.standaloneBilibiliInnocentLabInstalled == true) {
+                            item(key = "bili_innocent_conflict_card") {
+                                ConflictWarningCard(
+                                    title = "检测到独立版 Bilibili Innocent Lab",
+                                    body = "当前设备已安装 ${HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE}（${env.standaloneBilibiliInnocentLabVersion}）。请先在 LSPosed 管理器中停用其一并重启哔哩哔哩，避免重复 Hook 冲突。"
+                                )
+                            }
+                        }
+                        if (env?.standaloneFuckBiliAdsInstalled == true) {
+                            item(key = "bili_fuckads_conflict_card") {
+                                ConflictWarningCard(
+                                    title = "检测到独立版 B 站去广告模块",
+                                    body = "当前设备已安装 ${HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE}（${env.standaloneFuckBiliAdsVersion}）。请先在 LSPosed 管理器中停用其一并重启哔哩哔哩。"
+                                )
+                            }
+                        }
+                        if (env?.standaloneBiliRoamingInstalled == true) {
+                            item(key = "bili_roaming_conflict_card") {
+                                ConflictWarningCard(
+                                    title = "检测到 BiliRoaming 模块",
+                                    body = "当前设备已安装 ${HostCatalogRegistry.PKG_BILIROAMING_STANDALONE}（${env.standaloneBiliRoamingVersion}）。如同时开启广告净化可能产生重复拦截，请按需保留其一。"
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "核心广告位净化") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "拦截开屏商业广告",
+                                    summary = "净化冷启动与切回前台时的开屏商业广告响应",
+                                    checked = bili.bilibiliRemoveSplashAds,
+                                    enabled = biliEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withBilibili(bili.copy(bilibiliRemoveSplashAds = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "净化首页信息流推广卡",
+                                    summary = "过滤首页推荐流中的商业推广与广告创意卡片，放行正常视频",
+                                    checked = bili.bilibiliRemoveFeedAds,
+                                    enabled = biliEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withBilibili(bili.copy(bilibiliRemoveFeedAds = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "净化动态与搜索页广告卡片",
+                                    summary = "过滤动态流与搜索结果页中的商业推广卡片",
+                                    checked = bili.bilibiliRemoveDynamicSearchAds,
+                                    enabled = biliEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withBilibili(bili.copy(bilibiliRemoveDynamicSearchAds = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "净化视频播放页与详情页推广",
+                                    summary = "移除播放页详情、评论区商业推广及完播广告卡片",
+                                    checked = bili.bilibiliRemovePlayerDetailAds,
+                                    enabled = biliEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withBilibili(bili.copy(bilibiliRemovePlayerDetailAds = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "说明") }
+                        item {
+                            NoteCard(
+                                text = "HyperEnhanced 基于 libxposed 102 原创轻量净化模块（GPL-3.0-or-later），仅按结构化协议字段判定（禁用宽泛文本正则），版本漂移时自动保留原生内容，不做地区解锁或 AI 过滤。修改开关后重启哔哩哔哩生效。"
+                            )
+                        }
+                    }
+
                     in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> {
                         val spec = musicSpec
                         if (spec != null) {
@@ -1361,6 +1732,33 @@ internal fun HostAppDetailScreen(
                         onClick = {
                             confirmRebootForSystem = false
                             onRebootDevice()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            OverlayDialog(
+                show = confirmRestartSystemUi,
+                title = "确认重启系统界面？",
+                summary = "将重启 SystemUI 进程以使状态栏图标调整与美化生效，屏幕会短暂黑屏并在数秒内自动恢复，无需冷重启。",
+                onDismissRequest = { confirmRestartSystemUi = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { confirmRestartSystemUi = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "确认重启",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            confirmRestartSystemUi = false
+                            onRestartSystemUi()
                         },
                         modifier = Modifier.weight(1f)
                     )

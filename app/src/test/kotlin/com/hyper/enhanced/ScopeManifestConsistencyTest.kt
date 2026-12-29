@@ -86,10 +86,16 @@ class ScopeManifestConsistencyTest {
             add(HostCatalogRegistry.PKG_XIAOMI_SCANNER)
             add(HostCatalogRegistry.PKG_CONTACTS)
             add(HostCatalogRegistry.PKG_FANQIE)
+            add(HostCatalogRegistry.PKG_COOLAPK)
+            add(HostCatalogRegistry.PKG_BILIBILI)
             add(HostCatalogRegistry.PKG_PASSKEY_STANDALONE)
             add(HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE)
             add(HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE)
             add(HostCatalogRegistry.PKG_FANQIE_STANDALONE)
+            add(HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE)
+            add(HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE)
+            add(HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE)
+            add(HostCatalogRegistry.PKG_BILIROAMING_STANDALONE)
             addAll(HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES)
         }
 

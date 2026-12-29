@@ -20,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.AppThemeMode
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -41,13 +43,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun SettingsTab(
     prefs: ModulePreferences,
     env: HostEnvironmentSnapshot?,
+    buildInfo: AppBuildInfo,
     bottomNavPadding: Dp,
     listState: LazyListState = rememberLazyListState(),
     onOpenThemeSettings: () -> Unit,
+    onOpenDeveloperOptions: () -> Unit = {},
+    onOpenDebugDrawer: () -> Unit = {},
     onGrantPermissionsRoot: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     var showGrantConfirm by remember { mutableStateOf(false) }
+    val showDeveloperSection = remember(buildInfo, prefs.developerOptionsUnlocked) {
+        isDeveloperOptionsVisible(buildInfo, prefs)
+    }
     val themeModeLabel = when (prefs.themeMode) {
         AppThemeMode.SYSTEM -> "跟随系统"
         AppThemeMode.LIGHT -> "浅色"
@@ -108,6 +116,33 @@ internal fun SettingsTab(
                             summary = themeSummary,
                             onClick = onOpenThemeSettings
                         )
+                    }
+                }
+
+                if (showDeveloperSection) {
+                    item { HyperSmallTitle(text = "开发者") }
+                    item {
+                        val devSummary = buildList {
+                            add("统一日志与诊断矩阵")
+                            if (prefs.showDebugFloatingButton) add("悬浮按钮已开")
+                            if (prefs.hostVerboseLogEnabled) add("宿主详细日志")
+                        }.joinToString(" · ")
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            ArrowPreference(
+                                title = "开发者选项",
+                                summary = devSummary,
+                                onClick = onOpenDeveloperOptions
+                            )
+                            ArrowPreference(
+                                title = "打开诊断抽屉",
+                                summary = "随时拉起完整健康诊断与调试抽屉",
+                                onClick = onOpenDebugDrawer
+                            )
+                        }
                     }
                 }
             }

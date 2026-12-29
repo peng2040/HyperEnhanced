@@ -21,7 +21,10 @@ dependencies {
     implementation(project(":features:reminder:hook"))
     implementation(project(":features:passkey"))
     implementation(project(":features:fanqie"))
+    implementation(project(":features:coolapk"))
+    implementation(project(":features:bilibili"))
     implementation(project(":features:system-tweaks"))
+    implementation(project(":features:systemui-icons"))
     implementation(project(":features:superlyric"))
 
     compileOnly(libs.libxposed.api)

@@ -3,6 +3,8 @@ package com.hyper.enhanced.data.local
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.hyper.enhanced.data.api.AppThemeMode
+import com.hyper.enhanced.data.api.BilibiliPrefs
+import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.DEFAULT_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostConfigJsonCodec
@@ -138,7 +140,14 @@ class SharedPrefsDataSourceMigrationTest {
             leadMinutes = 500,
             dedupMode = ImportDedupMode.APPEND,
             themeMode = AppThemeMode.DARK,
-            uiScalePercent = 200
+            uiScalePercent = 200,
+            developerOptionsUnlocked = true,
+            showDebugFloatingButton = true,
+            mainLogLevel = 9,
+            hostVerboseLogEnabled = true,
+            hostVerboseLogExpiresAtMs = -50L,
+            coolapk = CoolApkPrefs(coolapkBlockSelfUpdate = true, coolapkHiddenBottomNavMask = 27),
+            bilibili = BilibiliPrefs(bilibiliRemoveDynamicSearchAds = false)
         )
         source.save(updated, old)
         assertEquals(1, callbackCount)
@@ -151,9 +160,17 @@ class SharedPrefsDataSourceMigrationTest {
         assertEquals(ImportDedupMode.APPEND, loaded.dedupMode)
         assertEquals(AppThemeMode.DARK, loaded.themeMode)
         assertEquals(110, loaded.uiScalePercent)
+        assertTrue(loaded.developerOptionsUnlocked)
+        assertTrue(loaded.showDebugFloatingButton)
+        assertEquals(3, loaded.mainLogLevel)
+        assertTrue(loaded.hostVerboseLogEnabled)
+        assertEquals(0L, loaded.hostVerboseLogExpiresAtMs)
+        assertTrue(loaded.coolapk.coolapkBlockSelfUpdate)
+        assertEquals(0, loaded.coolapk.coolapkHiddenBottomNavMask)
+        assertFalse(loaded.bilibili.bilibiliRemoveDynamicSearchAds)
 
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(loaded))
-        assertEquals(45, json.length())
+        assertEquals(181, json.length())
         assertEquals(DEFAULT_MEDIA_VOLUME_STEPS, json.getInt("systemMediaVolumeSteps"))
         assertEquals(MIN_PREDICTIVE_BACK_DISTANCE_DP, json.getInt("miuiHomePredictiveBackDistanceDp"))
         assertEquals(MAX_PREDICTIVE_BACK_CURVE_PERCENT, json.getInt("miuiHomePredictiveBackCurvePercent"))

@@ -18,6 +18,12 @@ sealed interface HyperRoute : NavKey {
 
     @Serializable
     data object XiaoAiMusicSources : HyperRoute
+
+    @Serializable
+    data class DeveloperOptions(
+        val initialTag: String = "",
+        val initialSection: Int = 0
+    ) : HyperRoute
 }
 
 fun NavBackStack.pushUnique(route: HyperRoute) {

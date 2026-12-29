@@ -1,6 +1,8 @@
 package com.hyper.enhanced.data.template
 
+import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.data.api.ActiveCountdownModel
+import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.AlarmSlotModel
 import com.hyper.enhanced.data.api.AuditEntryView
 import com.hyper.enhanced.data.api.CalendarAccountItem
@@ -8,6 +10,7 @@ import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.CalendarPalette
 import com.hyper.enhanced.data.api.CountdownPreviewModel
 import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.data.api.HostConfigSyncItemView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -18,6 +21,10 @@ import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
 import com.hyper.enhanced.data.api.SuperLyricApiAppItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.TemplateDebugScenario
+import com.hyper.enhanced.data.api.UnitHealthDetailView
+import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
+import com.hyper.enhanced.data.api.ZygiskStatusModel
+import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.EventOccurrence
 import com.hyper.enhanced.ics.IcsEvent
@@ -35,7 +42,13 @@ internal data class TemplatePresetBundle(
     val collections: List<CalendarCollectionItem>,
     val calendarAccounts: List<CalendarAccountItem>,
     val auditEntries: List<AuditEntryView>,
-    val logEntries: List<LogEntryView>
+    val logEntries: List<LogEntryView>,
+    val unitDetailsByPackage: Map<String, List<UnitHealthDetailView>> = emptyMap(),
+    val conflictModules: Map<String, String> = emptyMap(),
+    val hostLogcatLines: List<LogEntryView> = emptyList(),
+    val syncResults: List<HostConfigSyncItemView> = emptyList(),
+    val xiaoAiRouteTraces: List<XiaoAiRouteTraceEntry> = emptyList(),
+    val alarmDryRunPreview: AlarmDryRunResultView? = null
 )
 
 internal object TemplatePresets {
@@ -51,7 +64,9 @@ internal object TemplatePresets {
         HostCatalogRegistry.PKG_SECURITY_CENTER,
         HostCatalogRegistry.PKG_XIAOMI_SCANNER,
         HostCatalogRegistry.PKG_CONTACTS,
-        HostCatalogRegistry.PKG_FANQIE
+        HostCatalogRegistry.PKG_FANQIE,
+        HostCatalogRegistry.PKG_COOLAPK,
+        HostCatalogRegistry.PKG_BILIBILI
     )
 
     private val DEFAULT_MUSIC_VERSIONS: Map<String, String> = mapOf(
@@ -110,7 +125,15 @@ internal object TemplatePresets {
         errors: Map<String, String> = emptyMap(),
         rustActive: Boolean = true,
         rustVersion: String = "1.4.2-hyos",
-        spawnerPresent: Boolean = true
+        spawnerPresent: Boolean = true,
+        zygiskStatus: ZygiskStatusView = ZygiskStatusView(
+            state = ZygiskStatusModel.ACTIVE,
+            moduleVersion = "1.1.0-RC1",
+            apiVersion = 4,
+            expectedApiVersion = 4,
+            active = true,
+            loadedTargets = listOf("health_beacon")
+        )
     ): HostEnvironmentSnapshot = HostEnvironmentSnapshot(
         androidVersion = "16",
         sdkInt = 36,
@@ -130,6 +153,10 @@ internal object TemplatePresets {
         contactsVersion = "16.0.8 (160008)",
         fanqieInstalled = true,
         fanqieVersion = "6.5.9.32 (74532)",
+        coolapkInstalled = true,
+        coolapkVersion = "16.7.5 (2612081)",
+        bilibiliInstalled = true,
+        bilibiliVersion = "8.32.0 (8320000)",
         installedSuperLyricMusicVersions = musicVersions,
         lsposedScopes = scopes,
         scopeHookHealth = health,
@@ -137,13 +164,15 @@ internal object TemplatePresets {
         scopeHookErrors = errors,
         hyperOsRustRuntimeActive = rustActive,
         hyperOsRustRuntimeVersion = rustVersion,
-        hyosSpawnerPresent = spawnerPresent
+        hyosSpawnerPresent = spawnerPresent,
+        zygiskStatus = zygiskStatus
     )
 
     private fun allHealthyMap(musicVersions: Map<String, String>): Map<String, Boolean> = buildMap {
         put(HostCatalogRegistry.PKG_SYSTEM, true)
         put(HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH, true)
         put(HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH, true)
+        put(HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH, true)
         put(HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH, true)
         put(HostCatalogRegistry.PKG_MIUI_HOME, true)
         put(HostCatalogRegistry.PKG_CALENDAR, true)
@@ -157,6 +186,8 @@ internal object TemplatePresets {
         put(HostCatalogRegistry.PKG_CONTACTS, true)
         put(HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH, true)
         put(HostCatalogRegistry.PKG_FANQIE, true)
+        put(HostCatalogRegistry.PKG_COOLAPK, true)
+        put(HostCatalogRegistry.PKG_BILIBILI, true)
         for (pkg in musicVersions.keys) {
             put(pkg, true)
         }
@@ -172,12 +203,23 @@ internal object TemplatePresets {
                 systemMediaVolumeSteps = 30,
                 settingsShowGoogleEntry = true,
                 legalAccepted = true,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                developerOptionsUnlocked = true,
+                showDebugFloatingButton = true
             ),
             environment = baseEnv(
                 scopes = scopes,
                 musicVersions = DEFAULT_MUSIC_VERSIONS,
-                health = allHealthyMap(DEFAULT_MUSIC_VERSIONS)
+                health = allHealthyMap(DEFAULT_MUSIC_VERSIONS),
+                zygiskStatus = ZygiskStatusView(
+                    state = ZygiskStatusModel.ACTIVE,
+                    moduleVersion = "1.1.0-RC1",
+                    apiVersion = 4,
+                    expectedApiVersion = 4,
+                    active = true,
+                    loadedTargets = listOf("health_beacon"),
+                    timestampMs = nowMs - 2_000L
+                )
             ),
             superLyricProbe = SuperLyricProbeSnapshot(
                 online = true,
@@ -195,7 +237,12 @@ internal object TemplatePresets {
             collections = sampleCollections(),
             calendarAccounts = sampleCalendarAccounts(),
             auditEntries = sampleAuditEntries(nowMs),
-            logEntries = sampleLogs(nowMs, TemplateDebugScenario.ALL_ACTIVE)
+            logEntries = sampleLogs(nowMs, TemplateDebugScenario.ALL_ACTIVE),
+            unitDetailsByPackage = sampleUnitDetails(nowMs, degraded = false),
+            hostLogcatLines = sampleHostLogcat(nowMs, degraded = false),
+            syncResults = sampleSyncResults(nowMs, partialFailure = false),
+            xiaoAiRouteTraces = sampleXiaoAiTraces(nowMs),
+            alarmDryRunPreview = sampleAlarmDryRun()
         )
     }
 
@@ -228,7 +275,9 @@ internal object TemplatePresets {
                 systemMediaVolumeStepsEnabled = true,
                 settingsShowGoogleEntry = true,
                 legalAccepted = true,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                developerOptionsUnlocked = true,
+                showDebugFloatingButton = true
             ),
             environment = baseEnv(
                 scopes = partialScopes,
@@ -238,7 +287,17 @@ internal object TemplatePresets {
                 errors = errors,
                 rustActive = false,
                 rustVersion = "",
-                spawnerPresent = true
+                spawnerPresent = true,
+                zygiskStatus = ZygiskStatusView(
+                    state = ZygiskStatusModel.VERSION_MISMATCH,
+                    moduleVersion = "1.0.0",
+                    apiVersion = 3,
+                    expectedApiVersion = 4,
+                    active = true,
+                    loadedTargets = listOf("health_beacon"),
+                    timestampMs = nowMs - 5_000L,
+                    error = "API 版本不匹配（实测=3，期望=4）"
+                )
             ),
             superLyricProbe = SuperLyricProbeSnapshot(
                 online = false,
@@ -256,9 +315,19 @@ internal object TemplatePresets {
                 AuditEntryView(nowMs - 15_000L, "APP_REPO", "WriteHostHookConfig", HostCatalogRegistry.PKG_SETTINGS, true, "CE+DE synced"),
                 AuditEntryView(nowMs - 12_000L, "APP_REPO", "ForceStopHostPackage", HostCatalogRegistry.PKG_SYSTEMUI, false, "blocked by hard safety rule"),
                 AuditEntryView(nowMs - 8_000L, "FEATURE_REMINDER", "QueryScopedContent", "com.android.deskclock/alarm", true, "2 rows"),
-                AuditEntryView(nowMs - 3_000L, "APP_ENV", "ScanHealthFiles", "21 probes", true, "3 failed, 2 partial")
+                AuditEntryView(nowMs - 3_000L, "APP_ENV", "ScanHealthFiles", "21 probes", true, "3 failed, 2 partial"),
+                AuditEntryView(nowMs - 1_500L, "diag_cli", "ReadScopedLogcat", "UnauthorizedTag", false, "code=-403 非白名单 Tag")
             ),
-            logEntries = sampleLogs(nowMs, TemplateDebugScenario.PARTIAL_FAILURE)
+            logEntries = sampleLogs(nowMs, TemplateDebugScenario.PARTIAL_FAILURE),
+            unitDetailsByPackage = sampleUnitDetails(nowMs, degraded = true),
+            conflictModules = mapOf(
+                HostCatalogRegistry.PKG_FANQIE_STANDALONE to "1.4.2 (142)",
+                HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE to "2.11.0 (211)"
+            ),
+            hostLogcatLines = sampleHostLogcat(nowMs, degraded = true),
+            syncResults = sampleSyncResults(nowMs, partialFailure = true),
+            xiaoAiRouteTraces = sampleXiaoAiTraces(nowMs),
+            alarmDryRunPreview = sampleAlarmDryRun()
         )
     }
 
@@ -268,7 +337,9 @@ internal object TemplatePresets {
             preferences = ModulePreferences(
                 globalEnabled = false,
                 legalAccepted = true,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                developerOptionsUnlocked = true,
+                showDebugFloatingButton = true
             ),
             environment = baseEnv(
                 scopes = CORE_SCOPES,
@@ -276,7 +347,8 @@ internal object TemplatePresets {
                 health = emptyMap(),
                 rustActive = false,
                 rustVersion = "",
-                spawnerPresent = true
+                spawnerPresent = true,
+                zygiskStatus = ZygiskStatusView(state = ZygiskStatusModel.NOT_INSTALLED)
             ),
             superLyricProbe = SuperLyricProbeSnapshot(
                 online = false,
@@ -308,12 +380,24 @@ internal object TemplatePresets {
                 superLyricLogLevel = 3,
                 superLyricDexKitCacheVersion = 2,
                 legalAccepted = true,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                developerOptionsUnlocked = true,
+                showDebugFloatingButton = true,
+                mainLogLevel = 3
             ),
             environment = baseEnv(
                 scopes = scopes,
                 musicVersions = FULL_MUSIC_VERSIONS,
-                health = allHealthyMap(FULL_MUSIC_VERSIONS)
+                health = allHealthyMap(FULL_MUSIC_VERSIONS),
+                zygiskStatus = ZygiskStatusView(
+                    state = ZygiskStatusModel.ACTIVE,
+                    moduleVersion = "1.1.0-RC1",
+                    apiVersion = 4,
+                    expectedApiVersion = 4,
+                    active = true,
+                    loadedTargets = listOf("health_beacon"),
+                    timestampMs = nowMs - 1_000L
+                )
             ),
             superLyricProbe = SuperLyricProbeSnapshot(
                 online = true,
@@ -343,7 +427,11 @@ internal object TemplatePresets {
             collections = sampleCollections(),
             calendarAccounts = sampleCalendarAccounts(),
             auditEntries = sampleAuditEntries(nowMs),
-            logEntries = sampleLogs(nowMs, TemplateDebugScenario.MUSIC_FULL_LOAD)
+            logEntries = sampleLogs(nowMs, TemplateDebugScenario.MUSIC_FULL_LOAD),
+            unitDetailsByPackage = sampleUnitDetails(nowMs, degraded = false),
+            hostLogcatLines = sampleHostLogcat(nowMs, degraded = false),
+            syncResults = sampleSyncResults(nowMs, partialFailure = false),
+            xiaoAiRouteTraces = sampleXiaoAiTraces(nowMs)
         )
     }
 
@@ -361,12 +449,23 @@ internal object TemplatePresets {
                 enableModuleReminder = true,
                 leadMinutes = 15,
                 legalAccepted = true,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                developerOptionsUnlocked = true,
+                showDebugFloatingButton = true
             ),
             environment = baseEnv(
                 scopes = scopes,
                 musicVersions = DEFAULT_MUSIC_VERSIONS,
-                health = allHealthyMap(DEFAULT_MUSIC_VERSIONS)
+                health = allHealthyMap(DEFAULT_MUSIC_VERSIONS),
+                zygiskStatus = ZygiskStatusView(
+                    state = ZygiskStatusModel.ACTIVE,
+                    moduleVersion = "1.1.0-RC1",
+                    apiVersion = 4,
+                    expectedApiVersion = 4,
+                    active = true,
+                    loadedTargets = listOf("health_beacon"),
+                    timestampMs = nowMs - 2_000L
+                )
             ),
             superLyricProbe = SuperLyricProbeSnapshot(
                 online = true,
@@ -381,7 +480,11 @@ internal object TemplatePresets {
             collections = sampleCollections(),
             calendarAccounts = sampleCalendarAccounts(),
             auditEntries = sampleAuditEntries(nowMs),
-            logEntries = sampleLogs(nowMs, TemplateDebugScenario.SCHEDULE_AND_ALARMS)
+            logEntries = sampleLogs(nowMs, TemplateDebugScenario.SCHEDULE_AND_ALARMS),
+            unitDetailsByPackage = sampleUnitDetails(nowMs, degraded = false),
+            syncResults = sampleSyncResults(nowMs, partialFailure = false),
+            xiaoAiRouteTraces = sampleXiaoAiTraces(nowMs),
+            alarmDryRunPreview = sampleAlarmDryRun()
         )
     }
 
@@ -582,5 +685,87 @@ internal object TemplatePresets {
                 "宿主健康聚合完成"
             }
         )
+    )
+
+    private fun sampleUnitDetails(nowMs: Long, degraded: Boolean): Map<String, List<UnitHealthDetailView>> = mapOf(
+        HostCatalogRegistry.PKG_SYSTEM to listOf(
+            UnitHealthDetailView("passkey_system", HostCatalogRegistry.PKG_SYSTEM, HookHealthState.OK, nowMs - 4_000L, initCostMs = 12L, slowCalls = 0, circuitBroken = false),
+            UnitHealthDetailView("superlyric_system", HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH, HookHealthState.OK, nowMs - 3_800L, initCostMs = 8L, slowCalls = 0, circuitBroken = false),
+            UnitHealthDetailView("media_volume_steps_system", HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH, HookHealthState.OK, nowMs - 3_500L, initCostMs = 4L, slowCalls = 0, circuitBroken = false)
+        ),
+        HostCatalogRegistry.PKG_XIAOAI to listOf(
+            UnitHealthDetailView(
+                unitId = "xiaoai_schedule_and_music",
+                healthKey = HostCatalogRegistry.PKG_XIAOAI,
+                state = if (degraded) HookHealthState.PARTIAL else HookHealthState.OK,
+                timestampMs = nowMs - 3_000L,
+                initCostMs = if (degraded) 186L else 28L,
+                slowCalls = if (degraded) 4 else 0,
+                circuitBroken = false,
+                error = if (degraded) "课程提醒广播监听器未就绪，已降级" else null
+            )
+        ),
+        HostCatalogRegistry.PKG_SECURITY_CENTER to listOf(
+            UnitHealthDetailView("passkey_security_center", HostCatalogRegistry.PKG_SECURITY_CENTER, HookHealthState.OK, nowMs - 2_800L, initCostMs = 14L, slowCalls = 0, circuitBroken = false),
+            UnitHealthDetailView(
+                unitId = "securitycenter_network_assistant",
+                healthKey = HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH,
+                state = if (degraded) HookHealthState.FAILED else HookHealthState.OK,
+                timestampMs = nowMs - 2_500L,
+                initCostMs = if (degraded) 412L else 22L,
+                slowCalls = if (degraded) 7 else 0,
+                circuitBroken = degraded,
+                error = if (degraded) "连续超时触发自动熔断，已 Fail-Open 旁路" else null
+            )
+        ),
+        HostCatalogRegistry.PKG_MIUI_HOME to listOf(
+            UnitHealthDetailView("miui_home", HostCatalogRegistry.PKG_MIUI_HOME, HookHealthState.OK, nowMs - 2_000L, initCostMs = 5L, slowCalls = 0, circuitBroken = false)
+        ),
+        HostCatalogRegistry.PKG_SYSTEMUI to listOf(
+            UnitHealthDetailView("media_volume_steps_systemui", HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH, HookHealthState.OK, nowMs - 3_200L, initCostMs = 6L, slowCalls = 0, circuitBroken = false),
+            UnitHealthDetailView("systemui_icons", HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH, HookHealthState.OK, nowMs - 3_100L, initCostMs = 19L, slowCalls = 0, circuitBroken = false)
+        ),
+        HostCatalogRegistry.PKG_COOLAPK to listOf(
+            UnitHealthDetailView("coolapk_purifier", HostCatalogRegistry.PKG_COOLAPK, HookHealthState.OK, nowMs - 2_200L, initCostMs = 24L, slowCalls = 0, circuitBroken = false)
+        ),
+        HostCatalogRegistry.PKG_BILIBILI to listOf(
+            UnitHealthDetailView("bilibili_purifier", HostCatalogRegistry.PKG_BILIBILI, HookHealthState.OK, nowMs - 2_100L, initCostMs = 16L, slowCalls = 0, circuitBroken = false)
+        )
+    )
+
+    private fun sampleHostLogcat(nowMs: Long, degraded: Boolean): List<LogEntryView> = listOf(
+        LogEntryView(nowMs - 4_500L, "I", "XiaoAi", "路由命中 channel=music_source pkg=com.netease.cloudmusic"),
+        LogEntryView(nowMs - 3_200L, "I", "Zygisk", "health_beacon Companion 写入 zygisk_status.json 成功"),
+        LogEntryView(
+            nowMs - 1_200L,
+            if (degraded) "W" else "D",
+            if (degraded) "RootGateway" else "Calendar",
+            if (degraded) "Denied ReadScopedLogcat: 非白名单 Tag (code=-403)" else "ICS 解析完成 count=12"
+        )
+    )
+
+    private fun sampleSyncResults(nowMs: Long, partialFailure: Boolean): List<HostConfigSyncItemView> = listOf(
+        HostConfigSyncItemView("system", "SYSTEM", true, nowMs - 6_000L, "/data/system/hyper_enhanced/hook_config.json"),
+        HostConfigSyncItemView(HostCatalogRegistry.PKG_MIUI_HOME, "CE+DE", true, nowMs - 5_900L, "2/2 写入成功"),
+        HostConfigSyncItemView(
+            HostCatalogRegistry.PKG_SETTINGS,
+            "CE+DE",
+            !partialFailure,
+            nowMs - 5_800L,
+            if (partialFailure) "DE 路径权限拒绝" else "2/2 写入成功"
+        )
+    )
+
+    private fun sampleXiaoAiTraces(nowMs: Long): List<XiaoAiRouteTraceEntry> = listOf(
+        XiaoAiRouteTraceEntry(nowMs - 12_000L, "music_route", "晴天 · 周**", "com.netease.cloudmusic", "用户首选音源"),
+        XiaoAiRouteTraceEntry(nowMs - 6_000L, "music_route", "青花瓷 · 周**", "com.tencent.qqmusic", "关键词命中")
+    )
+
+    private fun sampleAlarmDryRun(): AlarmDryRunResultView = AlarmDryRunResultView(
+        targetDateIso = "2026-12-30",
+        morningSummary = "07:20 · 高等数学（上）08:00（提前 40 分钟）",
+        noonSummary = "13:55 · 数据结构与算法 14:20（提前 25 分钟）",
+        countdownSummary = "上课前 30 分钟触发实况倒计时卡片",
+        warnings = emptyList()
     )
 }

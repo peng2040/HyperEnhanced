@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LocalAppIconProvider
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -41,6 +42,7 @@ import com.hyper.enhanced.ui.shell.model.popSafe
 import com.hyper.enhanced.ui.shell.model.pushUnique
 import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
+import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
 import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
 import com.hyper.enhanced.ui.shell.settings.XiaoAiMusicSourcesScreen
@@ -72,7 +74,8 @@ fun HyperEnhancedRoot(
     buildInfo: AppBuildInfo,
     actions: HostShellActions,
     appIconProvider: LocalAppIconProvider? = null,
-    feedbackBanner: FeedbackBannerMessage? = null
+    feedbackBanner: FeedbackBannerMessage? = null,
+    diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot()
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
@@ -240,10 +243,19 @@ fun HyperEnhancedRoot(
                                                 1 -> SettingsTab(
                                                     prefs = prefs,
                                                     env = env,
+                                                    buildInfo = buildInfo,
                                                     bottomNavPadding = bottomNavPadding,
                                                     onOpenThemeSettings = {
                                                         haptics.tap()
                                                         navBackStack.pushUnique(HyperRoute.ThemeSettings)
+                                                    },
+                                                    onOpenDeveloperOptions = {
+                                                        haptics.tap()
+                                                        navBackStack.pushUnique(HyperRoute.DeveloperOptions())
+                                                    },
+                                                    onOpenDebugDrawer = {
+                                                        haptics.tap()
+                                                        actions.onOpenDebugDrawer()
                                                     },
                                                     onGrantPermissionsRoot = {
                                                         haptics.confirm()
@@ -258,7 +270,14 @@ fun HyperEnhancedRoot(
                                                     isActiveTabProvider = isAboutActiveProvider,
                                                     bottomNavPadding = bottomNavPadding,
                                                     onOpenUrl = actions::onOpenUrl,
-                                                    onOpenOnboarding = { replayOnboarding = true }
+                                                    onOpenOnboarding = { replayOnboarding = true },
+                                                    developerOptionsUnlocked = prefs.developerOptionsUnlocked,
+                                                    onUnlockDeveloperOptions = {
+                                                        if (!prefs.developerOptionsUnlocked) {
+                                                            actions.onUpdatePrefs(prefs.copy(developerOptionsUnlocked = true))
+                                                        }
+                                                    },
+                                                    onShowFeedback = actions::onShowFeedback
                                                 )
                                             }
                                         }
@@ -298,6 +317,19 @@ fun HyperEnhancedRoot(
                                         haptics.confirm()
                                         actions.onRebootDevice()
                                     },
+                                    onRestartSystemUi = {
+                                        haptics.confirm()
+                                        actions.onRestartSystemUi()
+                                    },
+                                    onOpenDeveloperLogs = { tag ->
+                                        haptics.tap()
+                                        navBackStack.pushUnique(
+                                            HyperRoute.DeveloperOptions(
+                                                initialTag = tag,
+                                                initialSection = 0
+                                            )
+                                        )
+                                    },
                                     onOpenXiaoAiMusicSources = {
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
@@ -325,6 +357,17 @@ fun HyperEnhancedRoot(
                                     onScanApps = actions::onScanMusicApps,
                                     onBack = { navBackStack.popSafe() },
                                     onUpdatePrefs = actions::onUpdatePrefs
+                                )
+                            }
+                            entry<HyperRoute.DeveloperOptions>(swipeDismiss = swipeBackDirection) { route ->
+                                DeveloperOptionsScreen(
+                                    prefs = prefs,
+                                    diagnostics = diagnostics,
+                                    buildInfo = buildInfo,
+                                    actions = actions,
+                                    initialTag = route.initialTag,
+                                    initialSection = route.initialSection,
+                                    onBack = { navBackStack.popSafe() }
                                 )
                             }
                         }

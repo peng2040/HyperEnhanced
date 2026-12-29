@@ -39,7 +39,20 @@ data class HostEnvironmentSnapshot(
     val scopeHookErrors: Map<String, String> = emptyMap(),
     val hyperOsRustRuntimeActive: Boolean = false,
     val hyperOsRustRuntimeVersion: String = "",
-    val hyosSpawnerPresent: Boolean = false
+    val hyosSpawnerPresent: Boolean = false,
+    val zygiskStatus: ZygiskStatusView = ZygiskStatusView(),
+    val coolapkInstalled: Boolean = false,
+    val coolapkVersion: String = "",
+    val standaloneCoolApkPurifierInstalled: Boolean = false,
+    val standaloneCoolApkPurifierVersion: String = "",
+    val bilibiliInstalled: Boolean = false,
+    val bilibiliVersion: String = "",
+    val standaloneBilibiliInnocentLabInstalled: Boolean = false,
+    val standaloneBilibiliInnocentLabVersion: String = "",
+    val standaloneFuckBiliAdsInstalled: Boolean = false,
+    val standaloneFuckBiliAdsVersion: String = "",
+    val standaloneBiliRoamingInstalled: Boolean = false,
+    val standaloneBiliRoamingVersion: String = ""
 )
 
 // ==================== Calendar display models ====================
@@ -246,6 +259,64 @@ data class InstalledAppSummary(
 
 // ==================== Diagnostics & debug view models ====================
 
+enum class ZygiskStatusModel {
+    NOT_INSTALLED,
+    ACTIVE,
+    VERSION_MISMATCH,
+    ERROR
+}
+
+data class ZygiskStatusView(
+    val state: ZygiskStatusModel = ZygiskStatusModel.NOT_INSTALLED,
+    val moduleVersion: String = "",
+    val apiVersion: Int = 0,
+    val expectedApiVersion: Int? = null,
+    val active: Boolean = false,
+    val loadedTargets: List<String> = emptyList(),
+    val timestampMs: Long = 0L,
+    val error: String? = null
+)
+
+data class UnitHealthDetailView(
+    val unitId: String,
+    val healthKey: String,
+    val state: HookHealthState,
+    val timestampMs: Long = 0L,
+    val initCostMs: Long? = null,
+    val slowCalls: Int? = null,
+    val circuitBroken: Boolean? = null,
+    val error: String? = null
+)
+
+data class HostConfigSyncItemView(
+    val target: String,
+    val storageType: String,
+    val success: Boolean,
+    val timestampMs: Long = 0L,
+    val message: String = ""
+)
+
+data class XiaoAiRouteTraceEntry(
+    val timestampMs: Long,
+    val channel: String,
+    val trackSummary: String,
+    val targetPackage: String,
+    val reason: String = ""
+)
+
+data class AlarmDryRunResultView(
+    val targetDateIso: String,
+    val morningSummary: String,
+    val noonSummary: String,
+    val countdownSummary: String,
+    val warnings: List<String> = emptyList()
+)
+
+enum class DiagnosticsExportFormat {
+    JSON,
+    MARKDOWN
+}
+
 data class AuditEntryView(
     val timestampMs: Long,
     val callerId: String,
@@ -268,7 +339,11 @@ data class HostHealthRowView(
     val state: HookHealthState,
     val inScope: Boolean?,
     val versionLabel: String = "",
-    val errors: List<String> = emptyList()
+    val errors: List<String> = emptyList(),
+    val initCostMs: Long? = null,
+    val slowCalls: Int? = null,
+    val circuitBroken: Boolean = false,
+    val units: List<UnitHealthDetailView> = emptyList()
 )
 
 data class DiagnosticsViewSnapshot(
@@ -281,5 +356,14 @@ data class DiagnosticsViewSnapshot(
     val rustRuntimeVersion: String = "",
     val auditEntries: List<AuditEntryView> = emptyList(),
     val logEntries: List<LogEntryView> = emptyList(),
-    val redactedReportText: String = ""
+    val redactedReportText: String = "",
+    val zygiskStatus: ZygiskStatusView = ZygiskStatusView(),
+    val conflictModules: Map<String, String> = emptyMap(),
+    val redactedConfigJson: String = "",
+    val hostLogcatLines: List<LogEntryView> = emptyList(),
+    val syncResults: List<HostConfigSyncItemView> = emptyList(),
+    val xiaoAiRouteTraces: List<XiaoAiRouteTraceEntry> = emptyList(),
+    val alarmDryRunPreview: AlarmDryRunResultView? = null,
+    val redactedBundleJson: String = "",
+    val redactedBundleMarkdown: String = ""
 )

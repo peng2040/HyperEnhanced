@@ -44,12 +44,18 @@ object HostCatalogRegistry {
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
     const val PKG_CONTACTS = "com.android.contacts"
     const val PKG_FANQIE = "com.dragon.read"
+    const val PKG_COOLAPK = "com.coolapk.market"
+    const val PKG_BILIBILI = "tv.danmaku.bili"
 
     // Standalone counterpart module packages (for conflict detection)
     const val PKG_PASSKEY_STANDALONE = "io.github.howard20181.hyperpasskey"
     const val PKG_SUPERLYRIC_STANDALONE = "com.hchen.superlyric"
     const val PKG_HYPERHELPER_STANDALONE = "dev.lackluster.mihelper"
     const val PKG_FANQIE_STANDALONE = "dev.operit.fanqiehook"
+    const val PKG_COOLAPK_PURIFIER_STANDALONE = "io.github.yylsping.coolapkpurifier"
+    const val PKG_BILIBILI_INNOCENT_LAB_STANDALONE = "com.Bilibili_Innocent_Lab.xposedmodule"
+    const val PKG_FUCKBILIADS_STANDALONE = "io.github.fesht377.biliads"
+    const val PKG_BILIROAMING_STANDALONE = "me.iacn.biliroaming"
 
     // Group & health keys
     const val KEY_PASSKEY_GROUP = "feature_passkey_group"
@@ -57,6 +63,7 @@ object HostCatalogRegistry {
     const val KEY_SUPERLYRIC_SYSTEM_HEALTH = "superlyric:system"
     const val KEY_SYSTEM_MEDIA_VOLUME_HEALTH = "system:media_volume"
     const val KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH = "systemui:media_volume"
+    const val KEY_SYSTEMUI_ICONS_HEALTH = "systemui:icons"
     const val KEY_SETTINGS_HEALTH = "settings:google"
     const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
     const val KEY_CONTACTS_OFFLINE_HEALTH = "contacts:offline"
@@ -107,6 +114,18 @@ object HostCatalogRegistry {
         74532L
     )
 
+    // Audited CoolApk version codes (16.6.1 ~ 16.7.5)
+    val COOLAPK_AUDITED_VERSION_CODES: Set<Long> = setOf(
+        2608212L,
+        2609151L,
+        2609291L,
+        2610162L,
+        2610291L,
+        2611121L,
+        2611261L,
+        2612081L
+    )
+
     // 14 supported SuperLyric music apps
     val SUPERLYRIC_MUSIC_APPS: List<SuperLyricMusicAppSpec> = listOf(
         SuperLyricMusicAppSpec("com.apple.android.music", "Apple Music", SuperLyricAcquireMode.HOOK),
@@ -129,6 +148,7 @@ object HostCatalogRegistry {
     val SUPERLYRIC_MUSIC_PACKAGE_SET: Set<String> = SUPERLYRIC_MUSIC_PACKAGES.toSet()
 
     val DE_CONFIG_HOST_PACKAGES: Set<String> = setOf(
+        PKG_SYSTEMUI,
         PKG_SETTINGS,
         PKG_SECURITY_CENTER,
         PKG_MIUI_HOME
@@ -146,7 +166,8 @@ object HostCatalogRegistry {
         HostCatalogEntry(
             packageName = PKG_SYSTEMUI,
             displayName = "系统界面",
-            keywords = listOf("systemui", "控制中心", "音量"),
+            keywords = listOf("systemui", "控制中心", "音量", "图标", "状态栏", "电池", "双排信号", "wifi"),
+            deConfigSupported = true,
             forceStoppable = false,
             isSystemUi = true
         ),
@@ -205,6 +226,18 @@ object HostCatalogRegistry {
             displayName = "番茄免费小说",
             keywords = listOf("fanqie", "番茄", "广告", "净化", "会员"),
             relatedGroups = emptySet()
+        ),
+        HostCatalogEntry(
+            packageName = PKG_COOLAPK,
+            displayName = "酷安",
+            keywords = listOf("coolapk", "酷安", "广告", "净化", "热榜", "底栏"),
+            relatedGroups = emptySet()
+        ),
+        HostCatalogEntry(
+            packageName = PKG_BILIBILI,
+            displayName = "哔哩哔哩",
+            keywords = listOf("bilibili", "b站", "哔哩哔哩", "广告", "净化", "开屏"),
+            relatedGroups = emptySet()
         )
     )
 
@@ -231,7 +264,9 @@ object HostCatalogRegistry {
         PKG_SECURITY_CENTER,
         PKG_XIAOMI_SCANNER,
         PKG_CONTACTS,
-        PKG_FANQIE
+        PKG_FANQIE,
+        PKG_COOLAPK,
+        PKG_BILIBILI
     ) + SUPERLYRIC_MUSIC_PACKAGES
 
     val SYNC_TARGET_PACKAGES: List<String> = listOf(PKG_SYSTEMUI) + REGULAR_RESTART_PACKAGES
@@ -294,5 +329,149 @@ object HostCatalogRegistry {
         const val XIAOAI_MUSIC_EXCLUDE_PACKAGES = "xiaoAiMusicExcludePackages"
         const val DESKCLOCK_INJECT_ALARM_CONTROL = "deskClockInjectAlarmControl"
         const val DESKCLOCK_SHOW_MANAGED_ALARM_HINT = "deskClockShowManagedAlarmHint"
+
+        // Host verbose log auto-expiration (Developer Options)
+        const val HOST_VERBOSE_LOG_ENABLED = "hostVerboseLogEnabled"
+        const val HOST_VERBOSE_LOG_EXPIRES_AT_MS = "hostVerboseLogExpiresAtMs"
+
+        // SystemUI Icon Tuner & Customizer (`:features:systemui-icons`)
+        const val SYSTEMUI_MASTER_ENABLED = "systemUiMasterEnabled"
+        const val SYSUI_ICON_IGNORE_SYS_SETTINGS = "sysUiIconIgnoreSysSettings"
+        const val SYSUI_ICON_PRIVACY_PROMPT_MODE = "sysUiIconPrivacyPromptMode"
+        const val SYSUI_ICON_POSITION_MODE = "sysUiIconPositionMode"
+        const val SYSUI_ICON_POSITION_CUSTOM = "sysUiIconPositionCustom"
+        const val SYSUI_ICON_POSITION_REORDER = "sysUiIconPositionReorder"
+        const val SYSUI_ICON_SLOT_NO_SIM = "sysUiIconSlotNoSim"
+        const val SYSUI_ICON_SLOT_AIRPLANE = "sysUiIconSlotAirplane"
+        const val SYSUI_ICON_SLOT_WIFI = "sysUiIconSlotWifi"
+        const val SYSUI_ICON_SLOT_HOTSPOT = "sysUiIconSlotHotspot"
+        const val SYSUI_ICON_SLOT_VPN = "sysUiIconSlotVpn"
+        const val SYSUI_ICON_SLOT_NET_SPEED = "sysUiIconSlotNetSpeed"
+        const val SYSUI_ICON_SLOT_BLUETOOTH = "sysUiIconSlotBluetooth"
+        const val SYSUI_ICON_SLOT_BLUETOOTH_BATTERY = "sysUiIconSlotBluetoothBattery"
+        const val SYSUI_ICON_SLOT_HANDLE_BATTERY = "sysUiIconSlotHandleBattery"
+        const val SYSUI_ICON_SLOT_NFC = "sysUiIconSlotNfc"
+        const val SYSUI_ICON_SLOT_HEADSET = "sysUiIconSlotHeadset"
+        const val SYSUI_ICON_SLOT_LOCATION = "sysUiIconSlotLocation"
+        const val SYSUI_ICON_SLOT_WIRELESS_HEADSET = "sysUiIconSlotWirelessHeadset"
+        const val SYSUI_ICON_SLOT_PHONE = "sysUiIconSlotPhone"
+        const val SYSUI_ICON_SLOT_PAD = "sysUiIconSlotPad"
+        const val SYSUI_ICON_SLOT_PC = "sysUiIconSlotPc"
+        const val SYSUI_ICON_SLOT_SOUND_BOX_GROUP = "sysUiIconSlotSoundBoxGroup"
+        const val SYSUI_ICON_SLOT_STEREO = "sysUiIconSlotStereo"
+        const val SYSUI_ICON_SLOT_SOUND_BOX_SCREEN = "sysUiIconSlotSoundBoxScreen"
+        const val SYSUI_ICON_SLOT_SOUND_BOX = "sysUiIconSlotSoundBox"
+        const val SYSUI_ICON_SLOT_TV = "sysUiIconSlotTv"
+        const val SYSUI_ICON_SLOT_GLASSES = "sysUiIconSlotGlasses"
+        const val SYSUI_ICON_SLOT_CAR = "sysUiIconSlotCar"
+        const val SYSUI_ICON_SLOT_CAMERA = "sysUiIconSlotCamera"
+        const val SYSUI_ICON_SLOT_DIST_COMPUTE = "sysUiIconSlotDistCompute"
+        const val SYSUI_ICON_SLOT_ALARM_CLOCK = "sysUiIconSlotAlarmClock"
+        const val SYSUI_ICON_SLOT_ZEN = "sysUiIconSlotZen"
+        const val SYSUI_ICON_SLOT_VOLUME = "sysUiIconSlotVolume"
+        const val SYSUI_ICON_SLOT_SECOND_SPACE = "sysUiIconSlotSecondSpace"
+        const val SYSUI_ICON_COMPOUND_MODE = "sysUiIconCompoundMode"
+        const val SYSUI_ICON_COMPOUND_ALARM = "sysUiIconCompoundAlarm"
+        const val SYSUI_ICON_COMPOUND_ZEN = "sysUiIconCompoundZen"
+        const val SYSUI_ICON_COMPOUND_LOCATION = "sysUiIconCompoundLocation"
+        const val SYSUI_ICON_COMPOUND_VOLUME = "sysUiIconCompoundVolume"
+        const val SYSUI_ICON_COMPOUND_PRIORITY = "sysUiIconCompoundPriority"
+        const val SYSUI_ICON_LEFT_CONTAINER_MODE = "sysUiIconLeftContainerMode"
+        const val SYSUI_ICON_LEFT_EXT_BLOCK_LIST = "sysUiIconLeftExtBlockList"
+        const val SYSUI_ICON_LEFT_COMPOUND_ICON = "sysUiIconLeftCompoundIcon"
+        const val SYSUI_ICON_LEFT_LOCATION = "sysUiIconLeftLocation"
+        const val SYSUI_ICON_LEFT_ALARM_CLOCK = "sysUiIconLeftAlarmClock"
+        const val SYSUI_ICON_LEFT_ZEN = "sysUiIconLeftZen"
+        const val SYSUI_ICON_LEFT_VOLUME = "sysUiIconLeftVolume"
+        const val SYSUI_ICON_LEFT_HOTSPOT = "sysUiIconLeftHotspot"
+        const val SYSUI_ICON_LEFT_NET_SPEED = "sysUiIconLeftNetSpeed"
+        const val SYSUI_BATTERY_STYLE_BAR = "sysUiBatteryStyleBar"
+        const val SYSUI_BATTERY_STYLE_CC = "sysUiBatteryStyleCc"
+        const val SYSUI_BATTERY_HIDE_CHARGE_OUT = "sysUiBatteryHideChargeOut"
+        const val SYSUI_BATTERY_PERCENT_MARK_STYLE = "sysUiBatteryPercentMarkStyle"
+        const val SYSUI_BATTERY_CUSTOM_PADDING = "sysUiBatteryCustomPadding"
+        const val SYSUI_BATTERY_PADDING_START_DP = "sysUiBatteryPaddingStartDp"
+        const val SYSUI_BATTERY_PADDING_END_DP = "sysUiBatteryPaddingEndDp"
+        const val SYSUI_BATTERY_CUSTOM_PERCENT_IN_SIZE = "sysUiBatteryCustomPercentInSize"
+        const val SYSUI_BATTERY_PERCENT_IN_SIZE_DP = "sysUiBatteryPercentInSizeDp"
+        const val SYSUI_BATTERY_CUSTOM_PERCENT_OUT_SIZE = "sysUiBatteryCustomPercentOutSize"
+        const val SYSUI_BATTERY_PERCENT_OUT_SIZE_DP = "sysUiBatteryPercentOutSizeDp"
+        const val SYSUI_ICON_HIDE_SIM_AUTO = "sysUiIconHideSimAuto"
+        const val SYSUI_ICON_HIDE_SIM_ONE = "sysUiIconHideSimOne"
+        const val SYSUI_ICON_HIDE_SIM_TWO = "sysUiIconHideSimTwo"
+        const val SYSUI_ICON_HIDE_CELLULAR_ACTIVITY = "sysUiIconHideCellularActivity"
+        const val SYSUI_ICON_HIDE_CELLULAR_TYPE = "sysUiIconHideCellularType"
+        const val SYSUI_ICON_HIDE_CELLULAR_VO_WIFI = "sysUiIconHideCellularVoWifi"
+        const val SYSUI_ICON_HIDE_CELLULAR_VOLTE = "sysUiIconHideCellularVolte"
+        const val SYSUI_ICON_HIDE_CELLULAR_VOLTE_NO_SERVICE = "sysUiIconHideCellularVolteNoService"
+        const val SYSUI_ICON_HIDE_CELLULAR_SPEECH_HD = "sysUiIconHideCellularSpeechHd"
+        const val SYSUI_ICON_HIDE_CELLULAR_ROAM_GLOBAL = "sysUiIconHideCellularRoamGlobal"
+        const val SYSUI_ICON_HIDE_CELLULAR_LARGE_ROAM = "sysUiIconHideCellularLargeRoam"
+        const val SYSUI_ICON_HIDE_CELLULAR_SMALL_ROAM = "sysUiIconHideCellularSmallRoam"
+        const val SYSUI_ICON_HIDE_WIFI_ACTIVITY = "sysUiIconHideWifiActivity"
+        const val SYSUI_ICON_WIFI_ACTIVITY_RIGHT = "sysUiIconWifiActivityRight"
+        const val SYSUI_ICON_HIDE_WIFI_UNAVAILABLE = "sysUiIconHideWifiUnavailable"
+        const val SYSUI_ICON_WIFI_STANDARD_MODE = "sysUiIconWifiStandardMode"
+        const val SYSUI_ICON_WIFI_STANDARD_MAP = "sysUiIconWifiStandardMap"
+        const val SYSUI_ICON_WIFI_CUSTOM_PADDING = "sysUiIconWifiCustomPadding"
+        const val SYSUI_ICON_WIFI_PADDING_START_DP = "sysUiIconWifiPaddingStartDp"
+        const val SYSUI_ICON_WIFI_PADDING_END_DP = "sysUiIconWifiPaddingEndDp"
+        const val SYSUI_STACKED_MOBILE_ENABLED = "sysUiStackedMobileEnabled"
+        const val SYSUI_STACKED_MOBILE_ICON_SLOT = "sysUiStackedMobileIconSlot"
+        const val SYSUI_STACKED_MOBILE_TYPE_SLOT = "sysUiStackedMobileTypeSlot"
+        const val SYSUI_SINGLE_MOBILE_SIM1_SLOT = "sysUiSingleMobileSim1Slot"
+        const val SYSUI_SINGLE_MOBILE_SIM2_SLOT = "sysUiSingleMobileSim2Slot"
+        const val SYSUI_STACKED_SVG_SINGLE_STYLE = "sysUiStackedSvgSingleStyle"
+        const val SYSUI_STACKED_SVG_STACKED_STYLE = "sysUiStackedSvgStackedStyle"
+        const val SYSUI_STACKED_ALPHA_FG = "sysUiStackedAlphaFg"
+        const val SYSUI_STACKED_ALPHA_BG = "sysUiStackedAlphaBg"
+        const val SYSUI_STACKED_ALPHA_ERROR = "sysUiStackedAlphaError"
+        const val SYSUI_STACKED_SCALE = "sysUiStackedScale"
+        const val SYSUI_SINGLE_SIGNAL_WIDTH_DP = "sysUiSingleSignalWidthDp"
+        const val SYSUI_STACKED_SIGNAL_WIDTH_DP = "sysUiStackedSignalWidthDp"
+        const val SYSUI_STACKED_PADDING_START_DP = "sysUiStackedPaddingStartDp"
+        const val SYSUI_STACKED_PADDING_END_DP = "sysUiStackedPaddingEndDp"
+        const val SYSUI_STACKED_LARGE_TYPE_HIDE_DISCONNECT = "sysUiStackedLargeTypeHideDisconnect"
+        const val SYSUI_STACKED_LARGE_TYPE_HIDE_WIFI = "sysUiStackedLargeTypeHideWifi"
+        const val SYSUI_STACKED_LARGE_TYPE_SIZE_DP = "sysUiStackedLargeTypeSizeDp"
+        const val SYSUI_STACKED_LARGE_TYPE_WIDTH_DP = "sysUiStackedLargeTypeWidthDp"
+        const val SYSUI_STACKED_LARGE_TYPE_PADDING_START_DP = "sysUiStackedLargeTypePaddingStartDp"
+        const val SYSUI_STACKED_LARGE_TYPE_PADDING_END_DP = "sysUiStackedLargeTypePaddingEndDp"
+        const val SYSUI_STACKED_LARGE_TYPE_V_OFFSET_DP = "sysUiStackedLargeTypeVOffsetDp"
+        const val SYSUI_STACKED_SMALL_TYPE_SHOW_ON_STACKED = "sysUiStackedSmallTypeShowOnStacked"
+        const val SYSUI_STACKED_SMALL_TYPE_SHOW_ON_SINGLE = "sysUiStackedSmallTypeShowOnSingle"
+        const val SYSUI_STACKED_SMALL_TYPE_SHOW_ROAMING = "sysUiStackedSmallTypeShowRoaming"
+        const val SYSUI_STACKED_SMALL_TYPE_SIZE_DP = "sysUiStackedSmallTypeSizeDp"
+        const val SYSUI_CUSTOM_WIFI_ENABLED = "sysUiCustomWifiEnabled"
+        const val SYSUI_CUSTOM_WIFI_ICON_SLOT = "sysUiCustomWifiIconSlot"
+        const val SYSUI_CUSTOM_WIFI_SVG_STYLE = "sysUiCustomWifiSvgStyle"
+        const val SYSUI_CUSTOM_WIFI_ALPHA_FG = "sysUiCustomWifiAlphaFg"
+        const val SYSUI_CUSTOM_WIFI_ALPHA_BG = "sysUiCustomWifiAlphaBg"
+        const val SYSUI_CUSTOM_WIFI_SCALE = "sysUiCustomWifiScale"
+        const val SYSUI_CUSTOM_WIFI_WIDTH_DP = "sysUiCustomWifiWidthDp"
+        const val SYSUI_CUSTOM_WIFI_PADDING_START_DP = "sysUiCustomWifiPaddingStartDp"
+        const val SYSUI_CUSTOM_WIFI_PADDING_END_DP = "sysUiCustomWifiPaddingEndDp"
+
+        // CoolApk ad-purifier (`:features:coolapk`)
+        const val COOLAPK_MASTER_ENABLED = "coolapkMasterEnabled"
+        const val COOLAPK_REMOVE_SPLASH_ADS = "coolapkRemoveSplashAds"
+        const val COOLAPK_REMOVE_FEED_SPONSOR = "coolapkRemoveFeedSponsor"
+        const val COOLAPK_REMOVE_REPLY_SPONSOR = "coolapkRemoveReplySponsor"
+        const val COOLAPK_REMOVE_DETAIL_SPONSOR = "coolapkRemoveDetailSponsor"
+        const val COOLAPK_REMOVE_RELATED_DATA = "coolapkRemoveRelatedData"
+        const val COOLAPK_REMOVE_SAME_TOPIC_FEED = "coolapkRemoveSameTopicFeed"
+        const val COOLAPK_REMOVE_TOPIC_DEVICE_RECOMMEND = "coolapkRemoveTopicDeviceRecommend"
+        const val COOLAPK_REMOVE_AUTO_COMMENT = "coolapkRemoveAutoComment"
+        const val COOLAPK_REMOVE_SEARCH_HOT_WORDS = "coolapkRemoveSearchHotWords"
+        const val COOLAPK_REMOVE_SEARCH_HOT_RANKINGS = "coolapkRemoveSearchHotRankings"
+        const val COOLAPK_BLOCK_SELF_UPDATE = "coolapkBlockSelfUpdate"
+        const val COOLAPK_HIDDEN_BOTTOM_NAV_MASK = "coolapkHiddenBottomNavMask"
+
+        // Bilibili ad-purifier (`:features:bilibili`)
+        const val BILIBILI_MASTER_ENABLED = "bilibiliMasterEnabled"
+        const val BILIBILI_REMOVE_SPLASH_ADS = "bilibiliRemoveSplashAds"
+        const val BILIBILI_REMOVE_FEED_ADS = "bilibiliRemoveFeedAds"
+        const val BILIBILI_REMOVE_DYNAMIC_SEARCH_ADS = "bilibiliRemoveDynamicSearchAds"
+        const val BILIBILI_REMOVE_PLAYER_DETAIL_ADS = "bilibiliRemovePlayerDetailAds"
     }
 }

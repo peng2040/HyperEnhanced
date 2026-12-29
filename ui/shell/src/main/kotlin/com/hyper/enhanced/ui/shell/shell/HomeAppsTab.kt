@@ -54,6 +54,8 @@ import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HostAppEntry
 import com.hyper.enhanced.ui.shell.model.ScopeDiagnostic
+import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
+import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -100,7 +102,7 @@ private enum class PowerMenuAction(
         title = "重启常规作用域",
         summary = "不含 SystemUI 与系统框架",
         dialogTitle = "确认重启常规作用域？",
-        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫、通讯录与拨号、番茄小说及已安装的超级歌词音乐应用进程，使最新配置生效（不含 SystemUI 与系统框架）。",
+        dialogSummary = "将通过 KernelSU 强制停止日历、超级小爱、时钟、系统设置、手机管家、扫一扫、通讯录与拨号、番茄小说、酷安、哔哩哔哩及已安装的超级歌词音乐应用进程，使最新配置生效（不含 SystemUI 与系统框架）。",
         confirmLabel = "确认重启"
     ),
     RESTART_SYSTEM_UI(
@@ -242,6 +244,13 @@ internal fun HomeAppsTab(
             prefs.systemMediaVolumeStepsEnabled
         ).count { it }
     } else 0
+    val systemUiActive = if (globalEnabled && prefs.systemUiIcons.systemUiMasterEnabled) {
+        prefs.systemUiIcons.activeGroupCount()
+    } else 0
+    val systemUiTargets = remember(prefs.globalEnabled, prefs.systemUiIcons, systemUiActive) {
+        if (!prefs.globalEnabled || !prefs.systemUiIcons.systemUiMasterEnabled || systemUiActive == 0) emptyList()
+        else listOf(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH))
+    }
     val systemTargets = remember(prefs) {
         if (!prefs.globalEnabled || !prefs.systemMasterEnabled) emptyList()
         else buildList {
@@ -326,6 +335,12 @@ internal fun HomeAppsTab(
             prefs.fanqieAntiDetect
         ).count { it }
     } else 0
+    val coolapkActive = if (globalEnabled && prefs.coolapk.coolapkMasterEnabled) {
+        countCoolApkActiveFeatures(prefs.coolapk)
+    } else 0
+    val bilibiliActive = if (globalEnabled && prefs.bilibili.bilibiliMasterEnabled) {
+        countBilibiliActiveFeatures(prefs.bilibili)
+    } else 0
     val superLyricInstalledVersions = remember(env) {
         env?.installedSuperLyricMusicVersions.orEmpty()
     }
@@ -336,6 +351,8 @@ internal fun HomeAppsTab(
         prefs.superLyricDisabledApps,
         systemActive,
         systemTargets,
+        systemUiActive,
+        systemUiTargets,
         settingsActive,
         settingsTargets,
         homeActive,
@@ -348,9 +365,12 @@ internal fun HomeAppsTab(
         contactsActive,
         contactsTargets,
         fanqieActive,
+        coolapkActive,
+        bilibiliActive,
         superLyricInstalledVersions
     ) {
         val systemDiag = diagnoseAppScopes(env, systemActive, systemTargets)
+        val systemUiDiag = diagnoseAppScopes(env, systemUiActive, systemUiTargets)
         val settingsDiag = diagnoseAppScopes(env, settingsActive, settingsTargets)
         val homeDiag = diagnoseAppScopes(env, homeActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_MIUI_HOME)))
         val calDiag = diagnoseAppScopes(env, calActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_CALENDAR)))
@@ -360,6 +380,8 @@ internal fun HomeAppsTab(
         val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_XIAOMI_SCANNER)))
         val contactsDiag = diagnoseAppScopes(env, contactsActive, contactsTargets)
         val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_FANQIE)))
+        val coolapkDiag = diagnoseAppScopes(env, coolapkActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_COOLAPK)))
+        val bilibiliDiag = diagnoseAppScopes(env, bilibiliActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_BILIBILI)))
 
         fun ScopeDiagnostic.toRowBadgeState(): HookBadgeState =
             if (badgeState == HookBadgeState.FAILED && isPartial) HookBadgeState.PARTIAL else badgeState
@@ -400,6 +422,22 @@ internal fun HomeAppsTab(
                     badgeState = systemDiag.toRowBadgeState(),
                     failureSummary = systemDiag.shortSummary,
                     customSymbol = MiuixIcons.Symbol.Layers
+                )
+            )
+            add(
+                HostAppEntry(
+                    packageName = HostCatalogRegistry.PKG_SYSTEMUI,
+                    displayName = "系统界面",
+                    subtitle = HostCatalogRegistry.PKG_SYSTEMUI,
+                    verifiedVersion = "HyperOS 4 / Android 17",
+                    installedVersion = env?.let {
+                        "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
+                    } ?: "检测中",
+                    installed = true,
+                    keywords = "系统界面 systemui 状态栏 图标 图标调整 图标美化 双排信号 自定义wifi 电池 组合图标 左侧容器 hyper helper",
+                    badgeText = "$systemUiActive/3",
+                    badgeState = systemUiDiag.toRowBadgeState(),
+                    failureSummary = systemUiDiag.shortSummary
                 )
             )
             add(
@@ -527,6 +565,36 @@ internal fun HomeAppsTab(
                         badgeText = "$fanqieActive/4",
                         badgeState = fanqieDiag.toRowBadgeState(),
                         failureSummary = fanqieDiag.shortSummary
+                    )
+                )
+            }
+            if (env == null || env.coolapkInstalled) {
+                add(
+                    HostAppEntry(
+                        packageName = HostCatalogRegistry.PKG_COOLAPK,
+                        displayName = "酷安",
+                        verifiedVersion = "16.6.1 ~ 16.7.5",
+                        installedVersion = env?.coolapkVersion.orEmpty().ifBlank { "未知" },
+                        installed = env?.coolapkInstalled ?: true,
+                        keywords = "酷安 coolapk market 去广告 开屏 信息流 赞助 评论区 推广 热搜 热榜 屏蔽更新 底部导航 purifier",
+                        badgeText = "$coolapkActive/12",
+                        badgeState = coolapkDiag.toRowBadgeState(),
+                        failureSummary = coolapkDiag.shortSummary
+                    )
+                )
+            }
+            if (env == null || env.bilibiliInstalled) {
+                add(
+                    HostAppEntry(
+                        packageName = HostCatalogRegistry.PKG_BILIBILI,
+                        displayName = "哔哩哔哩",
+                        verifiedVersion = "7.x ~ 8.x",
+                        installedVersion = env?.bilibiliVersion.orEmpty().ifBlank { "未知" },
+                        installed = env?.bilibiliInstalled ?: true,
+                        keywords = "哔哩哔哩 b站 bilibili danmaku bili 去广告 开屏 信息流 动态 搜索 播放页 详情页 完播 推广",
+                        badgeText = "$bilibiliActive/4",
+                        badgeState = bilibiliDiag.toRowBadgeState(),
+                        failureSummary = bilibiliDiag.shortSummary
                     )
                 )
             }

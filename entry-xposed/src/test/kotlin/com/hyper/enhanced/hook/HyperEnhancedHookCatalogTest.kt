@@ -35,6 +35,8 @@ class HyperEnhancedHookCatalogTest {
             "com.xiaomi.scanner",
             "com.android.contacts",
             "com.dragon.read",
+            "com.coolapk.market",
+            "tv.danmaku.bili",
             "com.apple.android.music",
             "cn.wenyu.bodian",
             "com.kugou.android",
@@ -54,6 +56,10 @@ class HyperEnhancedHookCatalogTest {
 
         // Multi-plugin hosts must both receive dispatch
         assertEquals(
+            setOf("system-tweaks-media-volume", "systemui-icons"),
+            catalog.pluginsForPackage("com.android.systemui").map { it.pluginId }.toSet()
+        )
+        assertEquals(
             setOf("passkey", "system-tweaks-settings-google"),
             catalog.pluginsForPackage("com.android.settings").map { it.pluginId }.toSet()
         )
@@ -62,7 +68,7 @@ class HyperEnhancedHookCatalogTest {
             catalog.pluginsForPackage("com.miui.securitycenter").map { it.pluginId }.toSet()
         )
 
-        // All 10 plugins registered with unique IDs
-        assertTrue(catalog.allPlugins.size == 10)
+        // All 13 plugins registered with unique IDs
+        assertEquals(13, catalog.allPlugins.size)
     }
 }

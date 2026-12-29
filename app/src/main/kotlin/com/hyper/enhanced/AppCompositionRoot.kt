@@ -20,6 +20,7 @@ import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.contract.HostScopeSpec
 import com.hyper.enhanced.contract.RootPolicyDescriptor
 import com.hyper.enhanced.data.api.ActiveCountdownModel
+import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.AlarmSlotModel
 import com.hyper.enhanced.data.api.AuditEntryView
 import com.hyper.enhanced.data.api.CalendarAccountItem
@@ -31,13 +32,18 @@ import com.hyper.enhanced.data.api.CombinedImportSummary
 import com.hyper.enhanced.data.api.CountdownPreviewModel
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.data.api.HostConfigJsonCodec
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.HostHealthRowView
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
+import com.hyper.enhanced.data.api.UnitHealthDetailView
 import com.hyper.enhanced.data.api.XiaoAiImportSummary
+import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
+import com.hyper.enhanced.data.api.ZygiskStatusModel
+import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.data.local.AndroidAppIconCache
 import com.hyper.enhanced.data.local.AndroidMusicAppScanner
 import com.hyper.enhanced.data.local.AndroidSuperLyricProbeSource
@@ -45,13 +51,25 @@ import com.hyper.enhanced.data.local.SharedPrefsDataSource
 import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
+import com.hyper.enhanced.logging.DebugActionSource
 import com.hyper.enhanced.logging.HyperLog
+import com.hyper.enhanced.logging.LogRedactor
 import com.hyper.enhanced.logging.RingLogBuffer
+import com.hyper.enhanced.platform.diagnostics.DiagnosticsBundleFormat
 import com.hyper.enhanced.platform.diagnostics.DiagnosticsCollector
 import com.hyper.enhanced.platform.diagnostics.DiagnosticsEnvironmentSummary
 import com.hyper.enhanced.platform.diagnostics.HealthStatusAggregator
+import com.hyper.enhanced.platform.diagnostics.ZygiskBackendState
+import com.hyper.enhanced.platform.diagnostics.ZygiskBackendStatus
+import com.hyper.enhanced.platform.diagnostics.performanceMetrics
+import com.hyper.enhanced.platform.diagnostics.ZygiskStatusProbe
 import com.hyper.enhanced.platform.rootapi.GatewayBackedRootPorts
+import com.hyper.enhanced.platform.rootapi.ScopedDiagnosticsLogPort
+import com.hyper.enhanced.platform.rootapi.ScopedStoragePort
+import com.hyper.enhanced.debug.AppDebugCommandBackend
+import com.hyper.enhanced.debug.DebugCommandBackend
 import com.hyper.enhanced.reminder.AlarmSlot
+import com.hyper.enhanced.reminder.ClassReminderDryRunPlanner
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.CountdownEvaluation
 import com.hyper.enhanced.reminder.DeskClockAlarmSyncer
@@ -60,6 +78,7 @@ import com.hyper.enhanced.reminder.ReminderFeatureManifest
 import com.hyper.enhanced.reminder.ReminderStore
 import com.hyper.enhanced.reminder.SmartAlarmSyncResult
 import com.hyper.enhanced.reminder.SmartClassAlarmConfig
+import com.hyper.enhanced.root.DiagnosticsLogWhitelist
 import com.hyper.enhanced.root.EnvironmentProber
 import com.hyper.enhanced.root.RootGateway
 import com.hyper.enhanced.root.RootPolicySnapshot
@@ -67,6 +86,7 @@ import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
 import com.hyper.enhanced.xiaoai.XiaoAiExternalCourseSource
 import com.hyper.enhanced.xiaoai.XiaoAiFeatureManifest
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
+import com.hyper.enhanced.xiaoai.XiaoAiMusicRouteTraceReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,6 +148,13 @@ object AppCompositionRoot {
     lateinit var superLyricProbeSource: AndroidSuperLyricProbeSource
         private set
 
+    @Volatile
+    lateinit var scopedDiagnosticsLogPort: ScopedDiagnosticsLogPort
+        private set
+
+    @Volatile
+    private lateinit var xiaoAiStoragePort: ScopedStoragePort
+
     private lateinit var reminderStore: ReminderStore
 
     val allHostScopeSpecs: List<HostScopeSpec> = HostCatalogRegistry.ALL_HOSTS.map { entry ->
@@ -145,7 +172,11 @@ object AppCompositionRoot {
         HostCatalogRegistry.PKG_PASSKEY_STANDALONE,
         HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE,
         HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE,
-        HostCatalogRegistry.PKG_FANQIE_STANDALONE
+        HostCatalogRegistry.PKG_FANQIE_STANDALONE,
+        HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE,
+        HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE,
+        HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE,
+        HostCatalogRegistry.PKG_BILIROAMING_STANDALONE
     )
 
     /**
@@ -182,6 +213,14 @@ object AppCompositionRoot {
                 unitId = "media_volume_steps_systemui",
                 ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_media_volume_status.json",
                 deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_media_volume_status.json"
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH,
+                unitId = "systemui_icons",
+                ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_status_systemui_icons.json",
+                deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_status_systemui_icons.json"
             )
         )
 
@@ -281,12 +320,26 @@ object AppCompositionRoot {
             )
         )
 
-        // Fanqie
+        // Fanqie / CoolApk / Bilibili
         add(
             HealthProbeSpec(
                 healthKey = HostCatalogRegistry.PKG_FANQIE,
                 unitId = "fanqie_reader",
                 ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_FANQIE)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_COOLAPK,
+                unitId = "coolapk_purifier",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_COOLAPK, "coolapk_purifier")
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_BILIBILI,
+                unitId = "bilibili_purifier",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_BILIBILI, "bilibili_purifier")
             )
         )
 
@@ -313,6 +366,7 @@ object AppCompositionRoot {
         addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH)
         addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH)
         addProbe(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH)
         addProbe(HostCatalogRegistry.PKG_MIUI_HOME, HostCatalogRegistry.PKG_MIUI_HOME)
         addProbe(HostCatalogRegistry.PKG_CALENDAR, HostCatalogRegistry.PKG_CALENDAR)
         addProbe(HostCatalogRegistry.PKG_XIAOAI, HostCatalogRegistry.PKG_XIAOAI)
@@ -325,6 +379,8 @@ object AppCompositionRoot {
         addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.PKG_CONTACTS)
         addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH)
         addProbe(HostCatalogRegistry.PKG_FANQIE, HostCatalogRegistry.PKG_FANQIE)
+        addProbe(HostCatalogRegistry.PKG_COOLAPK, HostCatalogRegistry.PKG_COOLAPK)
+        addProbe(HostCatalogRegistry.PKG_BILIBILI, HostCatalogRegistry.PKG_BILIBILI)
         for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
             addProbe(musicPkg, musicPkg)
         }
@@ -346,8 +402,10 @@ object AppCompositionRoot {
 
         // 3. Construct per-caller typed ports and wire into domain singletons
         val appPorts = GatewayBackedRootPorts.forCaller(CALLER_APP_SHELL)
+        scopedDiagnosticsLogPort = appPorts
         val calendarPorts = GatewayBackedRootPorts.forCaller(CalendarFeatureManifest.CALLER_ID)
         val xiaoAiPorts = GatewayBackedRootPorts.forCaller(XiaoAiFeatureManifest.CALLER_ID)
+        xiaoAiStoragePort = xiaoAiPorts
         val reminderPorts = GatewayBackedRootPorts.forCaller(ReminderFeatureManifest.CALLER_ID)
 
         CalendarImporter.setSelfPermissionPort(calendarPorts)
@@ -381,7 +439,7 @@ object AppCompositionRoot {
         musicAppScanner = AndroidMusicAppScanner(app)
         superLyricProbeSource = AndroidSuperLyricProbeSource(app)
 
-        HyperLog.setSuperLyricLogLevel(prefsDataSource.load().superLyricLogLevel)
+        HyperLog.setLogLevelIndex(prefsDataSource.load().mainLogLevel)
         HyperLog.i(TAG, "AppCompositionRoot initialized (version=${buildInfo.versionName})")
     }
 
@@ -415,8 +473,99 @@ object AppCompositionRoot {
             grantSelfPermissionCallers = grantCallers,
             restartSystemUiCallers = setOf(CALLER_APP_SHELL),
             rebootCallers = setOf(CALLER_APP_SHELL),
-            healthScanCallers = setOf(CALLER_APP_SHELL)
+            healthScanCallers = setOf(CALLER_APP_SHELL),
+            diagnosticsLogCallers = setOf(CALLER_APP_SHELL),
+            allowedLogcatTags = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
         )
+    }
+
+    internal fun createDebugCommandBackend(): DebugCommandBackend = AppDebugCommandBackend(this)
+
+    fun readZygiskStatus(): ZygiskBackendStatus = ZygiskStatusProbe.readFromFile()
+
+    fun exportRedactedConfigSnapshot(): String =
+        LogRedactor.redact(HostConfigJsonCodec.buildHookConfigJson(prefsDataSource.load()))
+
+    fun clearMainLogsWithAudit(
+        source: DebugActionSource = DebugActionSource.UI_SETTINGS,
+        reason: String? = null
+    ) {
+        ringLogBuffer.clearAndRecordAudit(
+            source = source.label,
+            reason = reason,
+            tag = source.defaultTag
+        )
+    }
+
+    suspend fun readScopedHostLogcat(
+        tags: Set<String>,
+        maxLines: Int = ScopedDiagnosticsLogPort.DEFAULT_MAX_LINES,
+        minLevel: String = "I"
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val result = scopedDiagnosticsLogPort.readScopedLogcat(
+            tags = tags,
+            maxLines = maxLines,
+            minLevel = minLevel
+        )
+        if (result.isSuccess) {
+            Result.success(result.stdout.map { LogRedactor.redactPayload(it, maxChars = 1024) })
+        } else {
+            val detail = result.outputText.ifBlank { "code=${result.code}" }
+            Result.failure(
+                IllegalStateException(
+                    if (result.rejectedByPolicy) "-403 策略拒绝：$detail" else "抓取宿主 logcat 失败：$detail"
+                )
+            )
+        }
+    }
+
+    suspend fun buildDiagnosticsBundle(
+        format: DiagnosticsBundleFormat,
+        lsposedActive: Boolean,
+        lsposedScopes: Set<String>?,
+        hostLogcatLines: List<String> = emptyList()
+    ): String = withContext(Dispatchers.IO) {
+        val raw = EnvironmentProber.probe(
+            context = appContext,
+            callerId = CALLER_APP_SHELL,
+            hostScopes = allHostScopeSpecs,
+            extraPackageNames = standaloneConflictPackages,
+            lsposedActive = lsposedActive,
+            lsposedScopes = lsposedScopes
+        )
+        val versions = raw.installedPackageVersions
+        val conflicts = buildMap {
+            for (pkg in standaloneConflictPackages) {
+                val ver = versions[pkg].orEmpty()
+                if (ver.isNotEmpty()) put(pkg, ver)
+            }
+        }
+        val diagEnv = DiagnosticsEnvironmentSummary(
+            androidVersion = raw.androidVersion,
+            sdkInt = raw.sdkInt,
+            hyperOsVersion = raw.hyperOsVersion,
+            kernelSuRootGranted = raw.kernelSuRootGranted,
+            lsposedActive = raw.lsposedActive,
+            rustRuntimeActive = raw.rustRuntimeActive,
+            rustRuntimeVersion = raw.rustRuntimeVersion,
+            hyosSpawnerPresent = raw.hyosSpawnerPresent,
+            installedPackageVersions = versions,
+            lsposedScopes = raw.lsposedScopes,
+            appVersionName = buildInfo.versionName,
+            appVersionCode = buildInfo.versionCode,
+            buildChannel = buildInfo.buildChannel,
+            zygiskStatus = readZygiskStatus(),
+            conflictModules = conflicts
+        )
+        val snapshot = diagnosticsCollector.buildSnapshot(
+            environment = diagEnv,
+            rawHealthJsonByKey = raw.rawHealthJsonByKey,
+            hostScopes = allHostScopeSpecs,
+            probesByPackage = probesByPackage,
+            redactedConfigSnapshot = exportRedactedConfigSnapshot(),
+            hostLogcatLines = hostLogcatLines
+        )
+        diagnosticsCollector.exportDiagnosticsBundle(snapshot, format)
     }
 
     fun clearAppIconCache() {
@@ -472,6 +621,12 @@ object AppCompositionRoot {
         val standaloneHyperHelperVer = versions[HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE].orEmpty()
         val fanqieVer = versions[HostCatalogRegistry.PKG_FANQIE].orEmpty()
         val standaloneFanqieVer = versions[HostCatalogRegistry.PKG_FANQIE_STANDALONE].orEmpty()
+        val coolapkVer = versions[HostCatalogRegistry.PKG_COOLAPK].orEmpty()
+        val standaloneCoolApkVer = versions[HostCatalogRegistry.PKG_COOLAPK_PURIFIER_STANDALONE].orEmpty()
+        val bilibiliVer = versions[HostCatalogRegistry.PKG_BILIBILI].orEmpty()
+        val standaloneBiliInnocentVer = versions[HostCatalogRegistry.PKG_BILIBILI_INNOCENT_LAB_STANDALONE].orEmpty()
+        val standaloneFuckBiliVer = versions[HostCatalogRegistry.PKG_FUCKBILIADS_STANDALONE].orEmpty()
+        val standaloneBiliRoamingVer = versions[HostCatalogRegistry.PKG_BILIROAMING_STANDALONE].orEmpty()
         val musicVersions = buildMap {
             for (pkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
                 val ver = versions[pkg].orEmpty()
@@ -479,6 +634,8 @@ object AppCompositionRoot {
             }
         }
 
+        val zygiskStatus = readZygiskStatus()
+        val zygiskView = zygiskStatus.toViewModel()
         val envSnapshot = HostEnvironmentSnapshot(
             androidVersion = raw.androidVersion,
             sdkInt = raw.sdkInt,
@@ -506,6 +663,18 @@ object AppCompositionRoot {
             fanqieVersion = fanqieVer,
             standaloneFanqieHookInstalled = standaloneFanqieVer.isNotEmpty(),
             standaloneFanqieHookVersion = standaloneFanqieVer,
+            coolapkInstalled = coolapkVer.isNotEmpty(),
+            coolapkVersion = coolapkVer,
+            standaloneCoolApkPurifierInstalled = standaloneCoolApkVer.isNotEmpty(),
+            standaloneCoolApkPurifierVersion = standaloneCoolApkVer,
+            bilibiliInstalled = bilibiliVer.isNotEmpty(),
+            bilibiliVersion = bilibiliVer,
+            standaloneBilibiliInnocentLabInstalled = standaloneBiliInnocentVer.isNotEmpty(),
+            standaloneBilibiliInnocentLabVersion = standaloneBiliInnocentVer,
+            standaloneFuckBiliAdsInstalled = standaloneFuckBiliVer.isNotEmpty(),
+            standaloneFuckBiliAdsVersion = standaloneFuckBiliVer,
+            standaloneBiliRoamingInstalled = standaloneBiliRoamingVer.isNotEmpty(),
+            standaloneBiliRoamingVersion = standaloneBiliRoamingVer,
             installedSuperLyricMusicVersions = musicVersions,
             lsposedScopes = raw.lsposedScopes,
             scopeHookHealth = scopeHealth,
@@ -513,9 +682,17 @@ object AppCompositionRoot {
             scopeHookErrors = scopeErrors,
             hyperOsRustRuntimeActive = raw.rustRuntimeActive,
             hyperOsRustRuntimeVersion = raw.rustRuntimeVersion,
-            hyosSpawnerPresent = raw.hyosSpawnerPresent
+            hyosSpawnerPresent = raw.hyosSpawnerPresent,
+            zygiskStatus = zygiskView
         )
 
+        val conflicts = buildMap {
+            for (pkg in standaloneConflictPackages) {
+                val ver = versions[pkg].orEmpty()
+                if (ver.isNotEmpty()) put(pkg, ver)
+            }
+        }
+        val redactedConfig = exportRedactedConfigSnapshot()
         val diagEnv = DiagnosticsEnvironmentSummary(
             androidVersion = raw.androidVersion,
             sdkInt = raw.sdkInt,
@@ -526,23 +703,50 @@ object AppCompositionRoot {
             rustRuntimeVersion = raw.rustRuntimeVersion,
             hyosSpawnerPresent = raw.hyosSpawnerPresent,
             installedPackageVersions = versions,
-            lsposedScopes = raw.lsposedScopes
+            lsposedScopes = raw.lsposedScopes,
+            appVersionName = buildInfo.versionName,
+            appVersionCode = buildInfo.versionCode,
+            buildChannel = buildInfo.buildChannel,
+            zygiskStatus = zygiskStatus,
+            conflictModules = conflicts
         )
         val diagSnapshot = diagnosticsCollector.buildSnapshot(
             environment = diagEnv,
             rawHealthJsonByKey = raw.rawHealthJsonByKey,
             hostScopes = allHostScopeSpecs,
-            probesByPackage = probesByPackage
+            probesByPackage = probesByPackage,
+            redactedConfigSnapshot = redactedConfig
         )
         val redactedReport = diagnosticsCollector.exportRedactedReport(diagSnapshot)
+        val bundleJson = diagnosticsCollector.exportDiagnosticsBundleJson(diagSnapshot)
+        val bundleMd = diagnosticsCollector.exportDiagnosticsBundleMarkdown(diagSnapshot)
         val hostRows = diagSnapshot.hostHealth.map { host ->
+            val unitViews = host.unitReports.map { unit ->
+                val metrics = unit.performanceMetrics()
+                UnitHealthDetailView(
+                    unitId = unit.unitId,
+                    healthKey = unit.healthKey,
+                    state = unit.state,
+                    timestampMs = unit.timestampMs,
+                    initCostMs = metrics.initCostMs,
+                    slowCalls = metrics.slowCalls,
+                    circuitBroken = metrics.circuitBroken,
+                    error = unit.error
+                )
+            }
+            val maxInitCostMs = unitViews.mapNotNull { it.initCostMs }.maxOrNull()
+            val totalSlow = unitViews.sumOf { it.slowCalls ?: 0 }.takeIf { sum -> sum > 0 || unitViews.any { it.slowCalls != null } }
             HostHealthRowView(
                 packageName = host.packageName,
                 displayName = HostCatalogRegistry.findHost(host.packageName)?.displayName ?: host.packageName,
                 state = host.state,
                 inScope = host.scopeRegistered,
                 versionLabel = versions[host.packageName].orEmpty(),
-                errors = host.errorMessages
+                errors = host.errorMessages,
+                initCostMs = maxInitCostMs,
+                slowCalls = totalSlow,
+                circuitBroken = host.hasCircuitBrokenUnit(),
+                units = unitViews
             )
         }
         val missingScopes = diagSnapshot.hostHealth
@@ -578,7 +782,13 @@ object AppCompositionRoot {
                     message = entry.message
                 )
             },
-            redactedReportText = redactedReport
+            redactedReportText = redactedReport,
+            zygiskStatus = zygiskView,
+            conflictModules = conflicts,
+            redactedConfigJson = redactedConfig,
+            xiaoAiRouteTraces = readXiaoAiRouteTraces(limit = 20),
+            redactedBundleJson = bundleJson,
+            redactedBundleMarkdown = bundleMd
         )
 
         envSnapshot to diagView
@@ -748,6 +958,43 @@ object AppCompositionRoot {
         reminderStore.saveSmartAlarmConfig(model.toDomainModel())
     }
 
+    suspend fun readXiaoAiRouteTraces(limit: Int = 20): List<XiaoAiRouteTraceEntry> = withContext(Dispatchers.IO) {
+        if (!::xiaoAiStoragePort.isInitialized) return@withContext emptyList()
+        runCatching {
+            XiaoAiMusicRouteTraceReader.readRecentTraces(xiaoAiStoragePort, limit).map {
+                XiaoAiRouteTraceEntry(
+                    timestampMs = it.timestampMs,
+                    channel = it.channel,
+                    trackSummary = it.trackSummary,
+                    targetPackage = it.targetPackage,
+                    reason = it.reason
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun dryRunSmartAlarmsForDate(dateIso: String?): Result<AlarmDryRunResultView> = withContext(Dispatchers.IO) {
+        val parsedDate = ClassReminderDryRunPlanner.parseTargetDate(dateIso)
+        if (parsedDate.isFailure) {
+            return@withContext Result.failure(
+                IllegalArgumentException(parsedDate.exceptionOrNull()?.message ?: "非法日期格式：$dateIso")
+            )
+        }
+        runCatching {
+            val report = DeskClockAlarmSyncer.dryRunForDate(
+                context = appContext,
+                targetDate = parsedDate.getOrThrow()
+            )
+            AlarmDryRunResultView(
+                targetDateIso = report.targetDateIso,
+                morningSummary = report.morningSummary,
+                noonSummary = report.noonSummary,
+                countdownSummary = report.countdownSummary,
+                warnings = report.warnings
+            )
+        }
+    }
+
     suspend fun previewSmartAlarms(configOverride: SmartAlarmConfigModel? = null): SmartAlarmSyncSummary {
         return DeskClockAlarmSyncer.previewPlan(
             context = appContext,
@@ -886,6 +1133,22 @@ object AppCompositionRoot {
         },
         nextTriggerEpochMillis = nextTriggerEpochMillis,
         statusText = statusText
+    )
+
+    private fun ZygiskBackendStatus.toViewModel() = ZygiskStatusView(
+        state = when (state) {
+            ZygiskBackendState.NOT_INSTALLED -> ZygiskStatusModel.NOT_INSTALLED
+            ZygiskBackendState.ACTIVE -> ZygiskStatusModel.ACTIVE
+            ZygiskBackendState.VERSION_MISMATCH -> ZygiskStatusModel.VERSION_MISMATCH
+            ZygiskBackendState.ERROR -> ZygiskStatusModel.ERROR
+        },
+        moduleVersion = moduleVersion,
+        apiVersion = apiVersion,
+        expectedApiVersion = expectedApiVersion,
+        active = active,
+        loadedTargets = loadedTargets,
+        timestampMs = timestampMs,
+        error = error
     )
 
     private fun SmartAlarmSyncResult.toDisplayModel() = SmartAlarmSyncSummary(

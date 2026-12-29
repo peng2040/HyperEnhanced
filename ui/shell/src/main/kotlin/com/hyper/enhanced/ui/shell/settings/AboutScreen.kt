@@ -10,6 +10,8 @@ package com.hyper.enhanced.ui.shell.settings
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +65,7 @@ import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperDynamicLogo
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.rememberHyperAuroraState
+import com.hyper.enhanced.ui.shell.model.isPublicStableChannel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -93,13 +98,18 @@ private val INTEGRATED_MODULES = listOf(
     ),
     AboutCreditItem(
         title = "Hyper Helper",
-        summary = "HowieHChen | Google 设置与桌面预测性返回原生引擎 · AGPL-3.0 / GPL-3.0",
+        summary = "HowieHChen | Google 设置、桌面预测性返回与系统界面图标调整/美化 · GPL-3.0-or-later",
         url = "https://github.com/HowieHChen/XiaomiHelper"
     ),
     AboutCreditItem(
         title = "FanqieHook",
         summary = "afwfv | 番茄小说去广告 · MIT",
         url = "https://github.com/afwfv/FanqieHook"
+    ),
+    AboutCreditItem(
+        title = "Coolapk Purifier",
+        summary = "yylsping | 酷安去广告与底栏精简 · MIT",
+        url = "https://github.com/yylsping/coolapk-purifier"
     )
 )
 
@@ -185,7 +195,10 @@ fun AboutScreen(
     isActiveTabProvider: () -> Boolean,
     bottomNavPadding: Dp,
     onOpenUrl: (String) -> Unit,
-    onOpenOnboarding: () -> Unit = {}
+    onOpenOnboarding: () -> Unit = {},
+    developerOptionsUnlocked: Boolean = false,
+    onUnlockDeveloperOptions: () -> Unit = {},
+    onShowFeedback: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val haptics = rememberHyperHaptics()
     val scrollState = rememberScrollState()
@@ -212,6 +225,9 @@ fun AboutScreen(
     val appVersion = buildInfo.versionName.ifBlank { "1.1.0-RC1" }
     var showLicenseDialog by remember { mutableStateOf(false) }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapMs by remember { mutableLongStateOf(0L) }
+    val versionInteractionSource = remember { MutableInteractionSource() }
 
     // HyperCeiler metallic neutral title gradient (no loud blue-purple-pink clash)
     val titleGradient = remember(isDark) {
@@ -319,14 +335,44 @@ fun AboutScreen(
                     text = versionBadgeText,
                     style = MiuixTheme.textStyles.body2,
                     color = heroSubtitleColor,
-                    modifier = Modifier.graphicsLayer {
-                        val sy = scrollState.value.toFloat()
-                        val min = (sy / actionBarPaddingPx).coerceIn(0f, 1f)
-                        val scale = 1f - 0.1f * min
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = (1f - (actionBarPaddingPx / logoPaddingPx) * min).coerceIn(0f, 1f)
-                    }
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val sy = scrollState.value.toFloat()
+                            val min = (sy / actionBarPaddingPx).coerceIn(0f, 1f)
+                            val scale = 1f - 0.1f * min
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = (1f - (actionBarPaddingPx / logoPaddingPx) * min).coerceIn(0f, 1f)
+                        }
+                        .clickable(
+                            interactionSource = versionInteractionSource,
+                            indication = null
+                        ) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastVersionTapMs > 2_500L) {
+                                versionTapCount = 1
+                            } else {
+                                versionTapCount += 1
+                            }
+                            lastVersionTapMs = now
+                            val needUnlock = isPublicStableChannel(buildInfo) && !developerOptionsUnlocked
+                            if (!needUnlock) {
+                                if (versionTapCount >= 3) {
+                                    haptics.tap()
+                                    onShowFeedback("开发者选项已处于开启状态，请前往「设置」查看", false)
+                                    versionTapCount = 0
+                                }
+                            } else if (versionTapCount >= 7) {
+                                haptics.confirm()
+                                versionTapCount = 0
+                                onUnlockDeveloperOptions()
+                                onShowFeedback("已解锁开发者选项，请前往「设置」查看", false)
+                            } else if (versionTapCount >= 3) {
+                                haptics.tick()
+                                onShowFeedback("再轻点 ${7 - versionTapCount} 次解锁开发者选项", false)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
         }
@@ -493,8 +539,10 @@ fun AboutScreen(
                         "• SuperLyric（:features:superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n" +
                         "• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n" +
                         "• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告与离线配置禁用）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
-                        "• Hyper Helper（设置首页显示 Google 设置）：移植自 HowieHChen/XiaomiHelper（HeaderList.kt），版权归原作者 HowieHChen 所有，基于 AGPL-3.0-or-later 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n" +
+                        "• Hyper Helper（设置首页显示 Google 设置、桌面预测性返回原生修复、系统界面状态栏图标调整、组合图标、左侧容器、电池样式与双排信号/自定义 Wi-Fi 图标美化及内置 SVG 预设）：移植自 HowieHChen/XiaomiHelper，版权归原作者 HowieHChen 所有，基于 GPL-3.0-or-later 协议修改并整合。\n" +
                         "• FanqieHook（:features:fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n" +
+                        "• Coolapk Purifier（:features:coolapk）：移植自 yylsping/coolapk-purifier（v2.11.0），版权归原作者 yylsping 所有，基于 MIT 协议修改并整合。\n" +
+                        "• Bilibili 广告净化（:features:bilibili）：HyperEnhanced 原创自研轻量模块（GPL-3.0-or-later，未引入任何第三方闭源或协议冲突代码）。\n" +
                         "• HookTool & DexkitCache（com.github.HChenX:HookTool / DexkitCache）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 与 DexKit 持久化缓存。\n" +
                         "• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n" +
                         "• Josefin Sans（Santiago Orozco）：关于页眉题展示字体，基于 SIL OFL-1.1 协议。\n" +

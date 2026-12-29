@@ -74,7 +74,12 @@ class PreferencesSlicesTest {
             uiScalePercent = 95,
             showNavBadge = false,
             legalAccepted = true,
-            onboardingCompleted = true
+            onboardingCompleted = true,
+            developerOptionsUnlocked = true,
+            showDebugFloatingButton = true,
+            mainLogLevel = 2,
+            hostVerboseLogEnabled = true,
+            hostVerboseLogExpiresAtMs = 1_900_000_000_000L
         )
 
         val rebuilt = ModulePreferences.fromSlices(
@@ -86,9 +91,26 @@ class PreferencesSlicesTest {
             home = original.home,
             fanqie = original.fanqie,
             theme = original.theme,
-            onboarding = original.onboarding
+            onboarding = original.onboarding,
+            developer = original.developer,
+            systemUiIcons = original.systemUiIcons,
+            coolapk = CoolApkPrefs(coolapkMasterEnabled = false, coolapkHiddenBottomNavMask = 8),
+            bilibili = BilibiliPrefs(bilibiliMasterEnabled = false, bilibiliRemoveFeedAds = false)
         )
-        assertEquals(original, rebuilt)
+        assertEquals(original.copy(
+            coolapk = CoolApkPrefs(coolapkMasterEnabled = false, coolapkHiddenBottomNavMask = 8),
+            bilibili = BilibiliPrefs(bilibiliMasterEnabled = false, bilibiliRemoveFeedAds = false)
+        ), rebuilt)
+
+        val sysUi = SystemUiIconsPrefs(
+            systemUiMasterEnabled = true,
+            stackedMobileEnabled = true,
+            customWifiEnabled = true,
+            batteryStyleBar = 2
+        )
+        val roundTripped = SystemUiIconsPrefs.fromStorageJson(SystemUiIconsPrefs.toStorageJson(sysUi))
+        assertEquals(sysUi, roundTripped)
+        assertEquals(3, roundTripped.activeGroupCount())
     }
 
     @Test
@@ -113,7 +135,15 @@ class PreferencesSlicesTest {
         assertEquals(14, HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET.size)
         assertFalse(HostCatalogRegistry.isForceStoppable(HostCatalogRegistry.PKG_SYSTEM))
         assertFalse(HostCatalogRegistry.isForceStoppable(HostCatalogRegistry.PKG_SYSTEMUI))
+        assertTrue(HostCatalogRegistry.PKG_SYSTEMUI in HostCatalogRegistry.DE_CONFIG_HOST_PACKAGES)
+        assertFalse(HostCatalogRegistry.PKG_SYSTEMUI in HostCatalogRegistry.REGULAR_RESTART_PACKAGES)
         assertTrue(HostCatalogRegistry.isForceStoppable(HostCatalogRegistry.PKG_MIUI_HOME))
+        assertTrue(HostCatalogRegistry.isForceStoppable(HostCatalogRegistry.PKG_COOLAPK))
+        assertTrue(HostCatalogRegistry.isForceStoppable(HostCatalogRegistry.PKG_BILIBILI))
+        assertTrue(HostCatalogRegistry.PKG_COOLAPK in HostCatalogRegistry.REGULAR_RESTART_PACKAGES)
+        assertTrue(HostCatalogRegistry.PKG_BILIBILI in HostCatalogRegistry.REGULAR_RESTART_PACKAGES)
+        assertFalse(HostCatalogRegistry.PKG_COOLAPK in HostCatalogRegistry.DE_CONFIG_HOST_PACKAGES)
+        assertFalse(HostCatalogRegistry.PKG_BILIBILI in HostCatalogRegistry.DE_CONFIG_HOST_PACKAGES)
         assertEquals(6, CalendarPalette.COLLECTION_PALETTE.size)
         assertEquals(3, CalendarPalette.BUILT_IN_PRESETS.size)
     }

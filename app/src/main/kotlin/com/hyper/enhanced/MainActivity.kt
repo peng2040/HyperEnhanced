@@ -30,22 +30,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hyper.enhanced.data.api.AlarmDryRunResultView
+import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
 import com.hyper.enhanced.design.disableSystemBarContrastEnforced
+import com.hyper.enhanced.logging.DebugActionAudit
+import com.hyper.enhanced.logging.DebugActionSource
 import com.hyper.enhanced.logging.HyperLog
+import com.hyper.enhanced.platform.diagnostics.DiagnosticsBundleFormat
 import com.hyper.enhanced.ui.debug.DebugFloatingTrigger
 import com.hyper.enhanced.ui.debug.HyperDebugDrawer
 import com.hyper.enhanced.ui.shell.model.HostShellActions
+import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.shell.HyperEnhancedRoot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
 
 class MainActivity : ComponentActivity() {
 
@@ -73,10 +83,55 @@ class MainActivity : ComponentActivity() {
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDiagnosticsDrawer by remember { mutableStateOf(false) }
+            var pendingExportPayload by remember { mutableStateOf<Pair<DiagnosticsExportFormat, String>?>(null) }
 
             fun showFeedback(message: String, isError: Boolean = false) {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
             }
+
+            fun writeExportPayloadToUri(uri: Uri?) {
+                val payload = pendingExportPayload
+                pendingExportPayload = null
+                if (uri == null || payload == null) return
+                val (fmt, content) = payload
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(content.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            } ?: error("无法写入目标文件")
+                        }
+                    }
+                    if (result.isSuccess) {
+                        DebugActionAudit.logAction(
+                            source = DebugActionSource.UI_SETTINGS,
+                            action = "export_diagnostics_bundle",
+                            target = fmt.name,
+                            paramsSummary = "bytes=${content.toByteArray(Charsets.UTF_8).size}"
+                        )
+                        showFeedback("已导出脱敏诊断包（${fmt.name}）")
+                    } else {
+                        DebugActionAudit.logAction(
+                            source = DebugActionSource.UI_SETTINGS,
+                            action = "export_diagnostics_bundle",
+                            target = fmt.name,
+                            result = "ERR:${result.exceptionOrNull()?.message}",
+                            exitCode = 1
+                        )
+                        showFeedback("导出诊断包失败：${result.exceptionOrNull()?.message.orEmpty()}", isError = true)
+                    }
+                }
+            }
+
+            val exportJsonLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+                onResult = ::writeExportPayloadToUri
+            )
+            val exportMarkdownLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/markdown"),
+                onResult = ::writeExportPayloadToUri
+            )
 
             DisposableEffect(orchestrator) {
                 orchestrator.setHostSyncListener { synced ->
@@ -178,7 +233,26 @@ class MainActivity : ComponentActivity() {
                         val hookChanged = prefsSource.hasHookConfigChanged(oldPrefs, updated)
                         val nonThemeChanged = prefsSource.hasNonThemeConfigChanged(oldPrefs, updated)
                         prefsSource.save(updated, oldPrefs)
-                        HyperLog.setSuperLyricLogLevel(updated.superLyricLogLevel)
+                        HyperLog.setLogLevelIndex(updated.mainLogLevel)
+                        if (oldPrefs.developerOptionsUnlocked != updated.developerOptionsUnlocked ||
+                            oldPrefs.showDebugFloatingButton != updated.showDebugFloatingButton ||
+                            oldPrefs.mainLogLevel != updated.mainLogLevel ||
+                            oldPrefs.hostVerboseLogEnabled != updated.hostVerboseLogEnabled
+                        ) {
+                            DebugActionAudit.logAction(
+                                source = DebugActionSource.UI_SETTINGS,
+                                action = "update_developer_prefs",
+                                target = "developer",
+                                paramsSummary = DebugActionAudit.formatParams(
+                                    mapOf(
+                                        "unlocked" to updated.developerOptionsUnlocked,
+                                        "floatingBtn" to updated.showDebugFloatingButton,
+                                        "logLevel" to updated.mainLogLevel,
+                                        "hostVerbose" to updated.hostVerboseLogEnabled
+                                    )
+                                )
+                            )
+                        }
                         if (hookChanged) {
                             orchestrator.scheduleHostConfigSync()
                         } else if (nonThemeChanged) {
@@ -260,10 +334,191 @@ class MainActivity : ComponentActivity() {
 
                     override suspend fun onScanMusicApps(): List<MusicAppCandidate> =
                         AppCompositionRoot.musicAppScanner.scanLaunchableApps()
+
+                    override fun onOpenDebugDrawer() {
+                        scope.launch {
+                            val refreshedScopes = HyperEnhancedApp.refreshLsposedScopes() ?: lsposedScopes
+                            val (probedEnv, probedDiag) = AppCompositionRoot.probeEnvironmentAndDiagnostics(
+                                lsposedActive = lsposedActive,
+                                lsposedScopes = refreshedScopes
+                            )
+                            env = probedEnv
+                            diagnostics = probedDiag
+                            showDiagnosticsDrawer = true
+                            DebugActionAudit.logAction(
+                                source = DebugActionSource.UI_SETTINGS,
+                                action = "open_debug_drawer",
+                                target = "HyperDebugDrawer"
+                            )
+                        }
+                    }
+
+                    override fun onRefreshDiagnostics() {
+                        scope.launch {
+                            val refreshedScopes = HyperEnhancedApp.refreshLsposedScopes() ?: lsposedScopes
+                            val (probedEnv, probedDiag) = AppCompositionRoot.probeEnvironmentAndDiagnostics(
+                                lsposedActive = lsposedActive,
+                                lsposedScopes = refreshedScopes
+                            )
+                            env = probedEnv
+                            diagnostics = probedDiag
+                            showFeedback("诊断信息已刷新")
+                        }
+                    }
+
+                    override fun onCopyText(label: String, text: String) {
+                        copyToClipboard(text, label)
+                        showFeedback("已复制$label")
+                    }
+
+                    override fun onClearLogBuffer(reason: String) {
+                        AppCompositionRoot.clearMainLogsWithAudit(
+                            source = DebugActionSource.UI_SETTINGS,
+                            reason = reason
+                        )
+                        scope.launch {
+                            val refreshedScopes = HyperEnhancedApp.refreshLsposedScopes() ?: lsposedScopes
+                            val (_, probedDiag) = AppCompositionRoot.probeEnvironmentAndDiagnostics(
+                                lsposedActive = lsposedActive,
+                                lsposedScopes = refreshedScopes
+                            )
+                            diagnostics = probedDiag
+                            showFeedback("日志缓冲已清空（已保留审计记录）")
+                        }
+                    }
+
+                    override fun onExportDiagnosticsBundle(format: DiagnosticsExportFormat) {
+                        scope.launch {
+                            val refreshedScopes = HyperEnhancedApp.refreshLsposedScopes() ?: lsposedScopes
+                            val bundleFmt = when (format) {
+                                DiagnosticsExportFormat.JSON -> DiagnosticsBundleFormat.JSON
+                                DiagnosticsExportFormat.MARKDOWN -> DiagnosticsBundleFormat.MARKDOWN
+                            }
+                            val content = AppCompositionRoot.buildDiagnosticsBundle(
+                                format = bundleFmt,
+                                lsposedActive = lsposedActive,
+                                lsposedScopes = refreshedScopes
+                            )
+                            pendingExportPayload = format to content
+                            val stamp = Instant.now().epochSecond
+                            if (format == DiagnosticsExportFormat.JSON) {
+                                exportJsonLauncher.launch("hyper-enhanced-diag-$stamp.json")
+                            } else {
+                                exportMarkdownLauncher.launch("hyper-enhanced-diag-$stamp.md")
+                            }
+                        }
+                    }
+
+                    override suspend fun onFetchHostLogcat(
+                        tags: List<String>,
+                        maxLines: Int,
+                        minLevel: String
+                    ): List<LogEntryView> {
+                        val started = System.currentTimeMillis()
+                        val result = AppCompositionRoot.readScopedHostLogcat(
+                            tags = tags.toSet(),
+                            maxLines = maxLines,
+                            minLevel = minLevel
+                        )
+                        val dur = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                        return result.fold(
+                            onSuccess = { lines ->
+                                DebugActionAudit.logAction(
+                                    source = DebugActionSource.UI_SETTINGS,
+                                    action = "fetch_host_logcat",
+                                    target = tags.joinToString(","),
+                                    paramsSummary = "lines=${lines.size} level=$minLevel",
+                                    durationMs = dur
+                                )
+                                val now = System.currentTimeMillis()
+                                lines.map { line ->
+                                    LogEntryView(
+                                        timestampMs = now,
+                                        level = minLevel,
+                                        tag = tags.firstOrNull().orEmpty().ifBlank { "logcat" },
+                                        message = line
+                                    )
+                                }
+                            },
+                            onFailure = { tr ->
+                                val msg = tr.message.orEmpty()
+                                DebugActionAudit.logDenied(
+                                    source = DebugActionSource.UI_SETTINGS,
+                                    action = "fetch_host_logcat",
+                                    target = tags.joinToString(","),
+                                    reason = msg,
+                                    durationMs = dur
+                                )
+                                showFeedback(msg.ifBlank { "抓取宿主 logcat 失败" }, isError = true)
+                                emptyList()
+                            }
+                        )
+                    }
+
+                    override fun onForceResyncAllHostConfigs() {
+                        scope.launch {
+                            val started = System.currentTimeMillis()
+                            val ok = orchestrator.syncHookConfigToHosts(latestPrefs)
+                            DebugActionAudit.logAction(
+                                source = DebugActionSource.UI_SETTINGS,
+                                action = "force_resync_configs",
+                                target = "all",
+                                result = if (ok) "OK" else "FAIL",
+                                exitCode = if (ok) 0 else 1,
+                                durationMs = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                            )
+                            showFeedback(
+                                if (ok) "已重推全部已安装宿主配置" else "重推配置失败：请检查 Root 授权",
+                                isError = !ok
+                            )
+                        }
+                    }
+
+                    override fun onResetUnitCircuitBreaker(unitId: String) {
+                        DebugActionAudit.logAction(
+                            source = DebugActionSource.UI_SETTINGS,
+                            action = "reset_circuit_breaker",
+                            target = unitId,
+                            result = "REQUESTED"
+                        )
+                        showFeedback("已记录重置熔断请求（$unitId），请重启对应宿主应用生效")
+                    }
+
+                    override fun onClearDexKitCache(targetPackage: String) {
+                        val oldPrefs = latestPrefs
+                        val updated = oldPrefs.copy(superLyricDexKitCacheVersion = oldPrefs.superLyricDexKitCacheVersion + 1)
+                        prefsSource.save(updated, oldPrefs)
+                        orchestrator.scheduleHostConfigSync()
+                        DebugActionAudit.logAction(
+                            source = DebugActionSource.UI_SETTINGS,
+                            action = "clear_dexkit_cache",
+                            target = targetPackage,
+                            paramsSummary = "cacheVersion=${updated.superLyricDexKitCacheVersion}"
+                        )
+                        showFeedback("已递增 DexKit 缓存版本，重启「$targetPackage」后自动重扫")
+                    }
+
+                    override suspend fun onRunAlarmDryRun(dateIso: String?): AlarmDryRunResultView? {
+                        val started = System.currentTimeMillis()
+                        val result = AppCompositionRoot.dryRunSmartAlarmsForDate(dateIso)
+                        DebugActionAudit.logAction(
+                            source = DebugActionSource.UI_SETTINGS,
+                            action = "reminder_dry_run",
+                            target = dateIso ?: "today",
+                            result = if (result.isSuccess) "OK" else "ERR:${result.exceptionOrNull()?.message}",
+                            exitCode = if (result.isSuccess) 0 else 1,
+                            durationMs = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                        )
+                        return result.getOrElse { tr ->
+                            showFeedback("课表闹钟预演失败：${tr.message.orEmpty()}", isError = true)
+                            null
+                        }
+                    }
                 }
             }
 
             val designConfig = remember(prefs) { prefs.toDesignThemeConfig() }
+            val devOptionsVisible = isDeveloperOptionsVisible(AppCompositionRoot.buildInfo, prefs)
 
             Box(modifier = Modifier.fillMaxSize()) {
                 HyperEnhancedRoot(
@@ -273,26 +528,16 @@ class MainActivity : ComponentActivity() {
                     buildInfo = AppCompositionRoot.buildInfo,
                     actions = actions,
                     appIconProvider = AppCompositionRoot.appIconCache,
-                    feedbackBanner = feedback
+                    feedbackBanner = feedback,
+                    diagnostics = diagnostics
                 )
 
-                if (BuildConfig.DEBUG) {
+                if (devOptionsVisible) {
                     HyperAppTheme(config = designConfig) {
-                        if (!showDiagnosticsDrawer) {
+                        if (prefs.showDebugFloatingButton && !showDiagnosticsDrawer) {
                             DebugFloatingTrigger(
                                 label = "诊断",
-                                onClick = {
-                                    scope.launch {
-                                        val refreshedScopes = HyperEnhancedApp.refreshLsposedScopes() ?: lsposedScopes
-                                        val (probedEnv, probedDiag) = AppCompositionRoot.probeEnvironmentAndDiagnostics(
-                                            lsposedActive = lsposedActive,
-                                            lsposedScopes = refreshedScopes
-                                        )
-                                        env = probedEnv
-                                        diagnostics = probedDiag
-                                        showDiagnosticsDrawer = true
-                                    }
-                                },
+                                onClick = { actions.onOpenDebugDrawer() },
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .navigationBarsPadding()
@@ -304,9 +549,16 @@ class MainActivity : ComponentActivity() {
                             HyperDebugDrawer(
                                 diagnostics = diagnostics,
                                 debugController = null,
+                                floatingTriggerVisible = prefs.showDebugFloatingButton,
+                                onToggleFloatingTrigger = { visible ->
+                                    actions.onUpdatePrefs(latestPrefs.copy(showDebugFloatingButton = visible))
+                                },
+                                onResetUnitCircuitBreaker = { unitId ->
+                                    actions.onResetUnitCircuitBreaker(unitId)
+                                },
                                 onDismiss = { showDiagnosticsDrawer = false },
                                 onCopyRedactedReport = { report ->
-                                    copyToClipboard(report)
+                                    copyToClipboard(report, "HyperEnhanced Diagnostics")
                                     showFeedback("已复制脱敏诊断报告")
                                 }
                             )
@@ -317,8 +569,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun copyToClipboard(text: String) {
+    private fun copyToClipboard(text: String, label: String = "HyperEnhanced") {
         val manager = getSystemService(ClipboardManager::class.java)
-        manager?.setPrimaryClip(ClipData.newPlainText("HyperEnhanced Diagnostics", text))
+        manager?.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 }

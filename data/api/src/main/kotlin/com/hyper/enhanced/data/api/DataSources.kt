@@ -53,5 +53,8 @@ interface TemplateDebugController {
         alarmSummary: SmartAlarmSyncSummary? = null,
         collections: List<CalendarCollectionItem>? = null
     )
+    fun clearLogsWithAudit(source: String = "debug_drawer", reason: String? = null) {}
+    fun resetUnitCircuitBreaker(unitId: String) {}
+    fun setZygiskStatus(status: ZygiskStatusView) {}
     fun resetAll()
 }

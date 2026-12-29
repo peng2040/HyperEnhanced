@@ -1,12 +1,15 @@
 package com.hyper.enhanced.data.template
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.AuditEntryView
 import com.hyper.enhanced.data.api.CalendarAccountItem
 import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.EnvironmentDataSource
 import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.data.api.HostConfigJsonCodec
+import com.hyper.enhanced.data.api.HostConfigSyncItemView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.HostHealthRowView
 import com.hyper.enhanced.data.api.LogEntryView
@@ -19,6 +22,9 @@ import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.SuperLyricProbeSource
 import com.hyper.enhanced.data.api.TemplateDebugController
 import com.hyper.enhanced.data.api.TemplateDebugScenario
+import com.hyper.enhanced.data.api.UnitHealthDetailView
+import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
+import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.logging.LogRedactor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +56,12 @@ class TemplateDataStore(
     private val _calendarAccounts = MutableStateFlow<List<CalendarAccountItem>>(emptyList())
     private val _auditEntries = MutableStateFlow<List<AuditEntryView>>(emptyList())
     private val _logEntries = MutableStateFlow<List<LogEntryView>>(emptyList())
+    private val _unitDetailsByPackage = MutableStateFlow<Map<String, List<UnitHealthDetailView>>>(emptyMap())
+    private val _conflictModules = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _hostLogcatLines = MutableStateFlow<List<LogEntryView>>(emptyList())
+    private val _syncResults = MutableStateFlow<List<HostConfigSyncItemView>>(emptyList())
+    private val _xiaoAiRouteTraces = MutableStateFlow<List<XiaoAiRouteTraceEntry>>(emptyList())
+    private val _alarmDryRunPreview = MutableStateFlow<AlarmDryRunResultView?>(null)
     private val _diagnostics = MutableStateFlow(DiagnosticsViewSnapshot())
 
     override val activeScenario: StateFlow<TemplateDebugScenario> = _activeScenario.asStateFlow()
@@ -103,6 +115,12 @@ class TemplateDataStore(
         _calendarAccounts.value = bundle.calendarAccounts
         _auditEntries.value = bundle.auditEntries
         _logEntries.value = bundle.logEntries
+        _unitDetailsByPackage.value = bundle.unitDetailsByPackage
+        _conflictModules.value = bundle.conflictModules
+        _hostLogcatLines.value = bundle.hostLogcatLines
+        _syncResults.value = bundle.syncResults
+        _xiaoAiRouteTraces.value = bundle.xiaoAiRouteTraces
+        _alarmDryRunPreview.value = bundle.alarmDryRunPreview
         rebuildDiagnostics()
     }
 
@@ -179,6 +197,45 @@ class TemplateDataStore(
         appendMockLog("INFO", "Schedule", "已更新模板课表与闹钟预览数据")
     }
 
+    override fun clearLogsWithAudit(source: String, reason: String?) {
+        val cleared = _logEntries.value.size
+        val reasonPart = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { " reason=${LogRedactor.redact(it)}" }.orEmpty()
+        val msg = LogRedactor.redact("日志缓冲已清空 src=$source cleared=$cleared$reasonPart")
+        _logEntries.value = listOf(
+            LogEntryView(
+                timestampMs = clockMs(),
+                level = "INFO",
+                tag = "DebugAction",
+                message = msg
+            )
+        )
+        rebuildDiagnostics()
+    }
+
+    override fun resetUnitCircuitBreaker(unitId: String) {
+        val updated = _unitDetailsByPackage.value.mapValues { (_, list) ->
+            list.map { unit ->
+                if (unit.unitId == unitId) {
+                    unit.copy(
+                        circuitBroken = false,
+                        slowCalls = 0,
+                        state = if (unit.state == HookHealthState.FAILED) HookHealthState.OK else unit.state,
+                        error = null
+                    )
+                } else {
+                    unit
+                }
+            }
+        }
+        _unitDetailsByPackage.value = updated
+        appendMockLog("INFO", "DebugAction", "src=debug_drawer action=circuit.reset target=$unitId result=OK code=0")
+    }
+
+    override fun setZygiskStatus(status: ZygiskStatusView) {
+        _status.value = _status.value.copy(zygiskStatus = status)
+        appendMockLog("INFO", "Zygisk", "状态更新 state=${status.state.name} version=${status.moduleVersion}")
+    }
+
     override fun resetAll() {
         applyScenario(TemplateDebugScenario.ALL_ACTIVE)
     }
@@ -209,17 +266,28 @@ class TemplateDataStore(
                 else -> HookHealthState.UNKNOWN
             }
             val errors = env.scopeHookErrors[pkg]?.lines()?.filter { it.isNotBlank() }.orEmpty()
+            val units = _unitDetailsByPackage.value[pkg].orEmpty()
+            val maxInitCost = units.mapNotNull { it.initCostMs }.maxOrNull()
+            val totalSlow = units.mapNotNull { it.slowCalls }.takeIf { it.isNotEmpty() }?.sum()
+            val anyBroken = units.any { it.circuitBroken == true }
             HostHealthRowView(
                 packageName = pkg,
                 displayName = host.displayName,
                 state = state,
                 inScope = inScope,
                 versionLabel = versionFor(env, pkg),
-                errors = errors
+                errors = errors,
+                initCostMs = maxInitCost,
+                slowCalls = totalSlow,
+                circuitBroken = anyBroken,
+                units = units
             )
         }
         val missingScopes = rows.filter { it.inScope == false }.map { it.packageName }
+        val configSnapshot = LogRedactor.redact(HostConfigJsonCodec.buildHookConfigJson(_preferences.value))
         val report = buildRedactedReport(env, rows, missingScopes, _logEntries.value)
+        val bundleJson = buildRedactedBundleJson(env, rows, configSnapshot)
+        val bundleMd = buildRedactedBundleMarkdown(env, rows, configSnapshot)
         _diagnostics.value = DiagnosticsViewSnapshot(
             capturedAtMs = clockMs(),
             hostRows = rows,
@@ -230,12 +298,67 @@ class TemplateDataStore(
             rustRuntimeVersion = env.hyperOsRustRuntimeVersion,
             auditEntries = _auditEntries.value,
             logEntries = _logEntries.value,
-            redactedReportText = report
+            redactedReportText = report,
+            zygiskStatus = env.zygiskStatus,
+            conflictModules = _conflictModules.value,
+            redactedConfigJson = configSnapshot,
+            hostLogcatLines = _hostLogcatLines.value,
+            syncResults = _syncResults.value,
+            xiaoAiRouteTraces = _xiaoAiRouteTraces.value,
+            alarmDryRunPreview = _alarmDryRunPreview.value,
+            redactedBundleJson = bundleJson,
+            redactedBundleMarkdown = bundleMd
         )
     }
 
+    private fun buildRedactedBundleJson(
+        env: HostEnvironmentSnapshot,
+        rows: List<HostHealthRowView>,
+        configJson: String
+    ): String {
+        val raw = buildString {
+            appendLine("{")
+            appendLine("""  "schemaVersion": 1,""")
+            appendLine("""  "collectedAtMs": ${clockMs()},""")
+            appendLine("""  "scenario": "${escapeJson(_activeScenario.value.name)}",""")
+            appendLine("""  "zygiskState": "${escapeJson(env.zygiskStatus.state.name)}",""")
+            appendLine("""  "rootGranted": ${env.kernelSuRootGranted},""")
+            appendLine("""  "lsposedActive": ${env.lsposedActive},""")
+            appendLine("""  "hostCount": ${rows.size},""")
+            appendLine("""  "auditCount": ${_auditEntries.value.size},""")
+            appendLine("""  "logCount": ${_logEntries.value.size},""")
+            appendLine("""  "configSnapshot": $configJson""")
+            append("}")
+        }
+        return LogRedactor.redact(raw)
+    }
+
+    private fun buildRedactedBundleMarkdown(
+        env: HostEnvironmentSnapshot,
+        rows: List<HostHealthRowView>,
+        configJson: String
+    ): String {
+        val raw = buildString {
+            appendLine("# HyperEnhanced 模板诊断报告")
+            appendLine("- 场景：`${_activeScenario.value.label}`")
+            appendLine("- Zygisk：`${env.zygiskStatus.state.name}` (`${env.zygiskStatus.moduleVersion.ifBlank { "-" }}`)")
+            appendLine("- 宿主数：`${rows.size}` · 审计：`${_auditEntries.value.size}` · 日志：`${_logEntries.value.size}`")
+            appendLine("```json")
+            appendLine(configJson)
+            appendLine("```")
+        }
+        return LogRedactor.redact(raw)
+    }
+
+    private fun escapeJson(value: String): String = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+
     private fun versionFor(env: HostEnvironmentSnapshot, pkg: String): String = when (pkg) {
         HostCatalogRegistry.PKG_SYSTEM -> "Android ${env.androidVersion} (SDK ${env.sdkInt})"
+        HostCatalogRegistry.PKG_SYSTEMUI -> "Android ${env.androidVersion} (SDK ${env.sdkInt})"
         HostCatalogRegistry.PKG_MIUI_HOME -> env.miuiHomeVersion
         HostCatalogRegistry.PKG_CALENDAR -> env.calendarVersion
         HostCatalogRegistry.PKG_XIAOAI -> env.xiaoAiVersion
@@ -245,6 +368,8 @@ class TemplateDataStore(
         HostCatalogRegistry.PKG_XIAOMI_SCANNER -> env.scannerVersion
         HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion
         HostCatalogRegistry.PKG_FANQIE -> env.fanqieVersion
+        HostCatalogRegistry.PKG_COOLAPK -> env.coolapkVersion
+        HostCatalogRegistry.PKG_BILIBILI -> env.bilibiliVersion
         else -> env.installedSuperLyricMusicVersions[pkg].orEmpty()
     }
 

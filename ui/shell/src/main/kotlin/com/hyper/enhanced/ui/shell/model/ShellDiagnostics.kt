@@ -1,5 +1,8 @@
 package com.hyper.enhanced.ui.shell.model
 
+import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.BilibiliPrefs
+import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -41,6 +44,53 @@ data class HostAppEntry(
 
 private val HYPEROS_4_REGEX = Regex("""(?:^|OS|HyperOS\s*)4(?:\.|$)""", RegexOption.IGNORE_CASE)
 
+private val DEFAULT_VISIBLE_DEV_CHANNELS = setOf("debug", "private", "privatestable", "preview")
+
+val DEVELOPER_LOG_TAGS: List<String> = listOf(
+    "HyperEnhanced",
+    "RootGateway",
+    "DebugAction",
+    "CLI",
+    "Calendar",
+    "XiaoAi",
+    "DeskClock",
+    "Passkey",
+    "Native",
+    "SystemUI",
+    "Zygisk",
+    "CoolApk",
+    "Bilibili",
+    "SuperLyric",
+    "Fanqie",
+    "SystemTweaks"
+)
+
+fun isPublicStableChannel(buildInfo: AppBuildInfo): Boolean =
+    !buildInfo.isPrivateBuild && buildInfo.buildChannel.lowercase() !in DEFAULT_VISIBLE_DEV_CHANNELS
+
+fun isDeveloperOptionsVisible(
+    buildInfo: AppBuildInfo,
+    prefs: ModulePreferences
+): Boolean = prefs.developerOptionsUnlocked || !isPublicStableChannel(buildInfo)
+
+fun hostLogTagForPackage(packageName: String): String = when (packageName) {
+    HostCatalogRegistry.PKG_SYSTEM -> "SystemTweaks"
+    HostCatalogRegistry.PKG_SYSTEMUI -> "SystemUI"
+    HostCatalogRegistry.PKG_MIUI_HOME -> "Native"
+    HostCatalogRegistry.PKG_CALENDAR -> "Calendar"
+    HostCatalogRegistry.PKG_XIAOAI -> "XiaoAi"
+    HostCatalogRegistry.PKG_DESKCLOCK -> "DeskClock"
+    HostCatalogRegistry.PKG_SETTINGS -> "Passkey"
+    HostCatalogRegistry.PKG_SECURITY_CENTER -> "SystemTweaks"
+    HostCatalogRegistry.PKG_XIAOMI_SCANNER -> "Passkey"
+    HostCatalogRegistry.PKG_CONTACTS -> "SystemTweaks"
+    HostCatalogRegistry.PKG_FANQIE -> "Fanqie"
+    HostCatalogRegistry.PKG_COOLAPK -> "CoolApk"
+    HostCatalogRegistry.PKG_BILIBILI -> "Bilibili"
+    in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> "SuperLyric"
+    else -> "HyperEnhanced"
+}
+
 fun scopeDisplayName(pkg: String): String = when (pkg) {
     HostCatalogRegistry.PKG_SYSTEM -> "系统框架"
     HostCatalogRegistry.PKG_SYSTEMUI -> "系统界面"
@@ -53,6 +103,8 @@ fun scopeDisplayName(pkg: String): String = when (pkg) {
     HostCatalogRegistry.PKG_XIAOMI_SCANNER -> "扫一扫"
     HostCatalogRegistry.PKG_CONTACTS -> "通讯录与拨号"
     HostCatalogRegistry.PKG_FANQIE -> "番茄小说"
+    HostCatalogRegistry.PKG_COOLAPK -> "酷安"
+    HostCatalogRegistry.PKG_BILIBILI -> "哔哩哔哩"
     else -> HostCatalogRegistry.findMusicApp(pkg)?.displayName ?: pkg
 }
 
@@ -68,6 +120,8 @@ fun isScopeInstalled(env: HostEnvironmentSnapshot, pkg: String): Boolean = when 
     HostCatalogRegistry.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
     HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion.isNotBlank()
     HostCatalogRegistry.PKG_FANQIE -> env.fanqieInstalled
+    HostCatalogRegistry.PKG_COOLAPK -> env.coolapkInstalled
+    HostCatalogRegistry.PKG_BILIBILI -> env.bilibiliInstalled
     in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> env.installedSuperLyricMusicVersions.containsKey(pkg)
     else -> true
 }
@@ -83,6 +137,7 @@ fun healthDisplayName(target: HealthCheckTarget): String = when (target.healthKe
     HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH -> "系统框架（超级歌词）"
     HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH -> "系统框架（媒体音量阶数）"
     HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH -> "系统界面（控制中心音量步长）"
+    HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH -> "系统界面（图标调整与美化）"
     HostCatalogRegistry.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
     HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH -> "手机管家（网络助手）"
     HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH -> "通讯录与拨号（营业厅离线恢复）"
@@ -183,6 +238,7 @@ fun isAppEnvExactMatch(
     val isHyperOs4 = env.sdkInt >= 37 || HYPEROS_4_REGEX.containsMatchIn(env.hyperOsVersion)
     return when (packageName) {
         HostCatalogRegistry.PKG_SYSTEM -> env.sdkInt >= 37 && isHyperOs4
+        HostCatalogRegistry.PKG_SYSTEMUI -> env.sdkInt >= 37 && isHyperOs4
         HostCatalogRegistry.PKG_CALENDAR ->
             env.calendarVersion.substringBefore(" (").trim() == verifiedVersion
         HostCatalogRegistry.PKG_DESKCLOCK ->
@@ -197,11 +253,40 @@ fun isAppEnvExactMatch(
             val code = Regex("""\((\d+)\)""").find(env.fanqieVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
             env.fanqieInstalled && code != null && code in HostCatalogRegistry.FANQIE_AUDITED_VERSION_CODES
         }
+        HostCatalogRegistry.PKG_COOLAPK -> {
+            val code = Regex("""\((\d+)\)""").find(env.coolapkVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            env.coolapkInstalled && code != null && code in HostCatalogRegistry.COOLAPK_AUDITED_VERSION_CODES
+        }
+        HostCatalogRegistry.PKG_BILIBILI -> env.bilibiliInstalled
         in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET ->
             env.installedSuperLyricMusicVersions.containsKey(packageName)
         else -> false
     }
 }
+
+fun countCoolApkActiveFeatures(prefs: CoolApkPrefs): Int =
+    listOf(
+        prefs.coolapkRemoveSplashAds,
+        prefs.coolapkRemoveFeedSponsor,
+        prefs.coolapkRemoveReplySponsor,
+        prefs.coolapkRemoveDetailSponsor,
+        prefs.coolapkRemoveRelatedData,
+        prefs.coolapkRemoveSameTopicFeed,
+        prefs.coolapkRemoveTopicDeviceRecommend,
+        prefs.coolapkRemoveAutoComment,
+        prefs.coolapkRemoveSearchHotWords,
+        prefs.coolapkRemoveSearchHotRankings,
+        prefs.coolapkBlockSelfUpdate,
+        prefs.coolapkHiddenBottomNavMask != 0
+    ).count { it }
+
+fun countBilibiliActiveFeatures(prefs: BilibiliPrefs): Int =
+    listOf(
+        prefs.bilibiliRemoveSplashAds,
+        prefs.bilibiliRemoveFeedAds,
+        prefs.bilibiliRemoveDynamicSearchAds,
+        prefs.bilibiliRemovePlayerDetailAds
+    ).count { it }
 
 fun computeEnabledFeatureCount(
     prefs: ModulePreferences,
@@ -214,6 +299,9 @@ fun computeEnabledFeatureCount(
             prefs.superLyricSystemServiceEnabled,
             prefs.systemMediaVolumeStepsEnabled
         ).count { it }
+    } else 0
+    val sysUi = if (prefs.systemUiIcons.systemUiMasterEnabled) {
+        prefs.systemUiIcons.activeGroupCount()
     } else 0
     val settings = if (prefs.settingsMasterEnabled && (env == null || env.settingsVersion.isNotBlank())) {
         listOf(
@@ -264,7 +352,13 @@ fun computeEnabledFeatureCount(
             prefs.fanqieAntiDetect
         ).count { it }
     } else 0
+    val coolapk = if (prefs.coolapk.coolapkMasterEnabled && env?.coolapkInstalled == true) {
+        countCoolApkActiveFeatures(prefs.coolapk)
+    } else 0
+    val bilibili = if (prefs.bilibili.bilibiliMasterEnabled && env?.bilibiliInstalled == true) {
+        countBilibiliActiveFeatures(prefs.bilibili)
+    } else 0
     val music = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
         .count { it !in prefs.superLyricDisabledApps }
-    return sys + settings + home + cal + xiaoAi + clock + sec + scanner + contacts + fanqie + music
+    return sys + sysUi + settings + home + cal + xiaoAi + clock + sec + scanner + contacts + fanqie + coolapk + bilibili + music
 }

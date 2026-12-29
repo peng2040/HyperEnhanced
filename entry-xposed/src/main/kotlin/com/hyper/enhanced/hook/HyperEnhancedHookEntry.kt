@@ -1,6 +1,8 @@
 package com.hyper.enhanced.hook
 
+import com.hyper.enhanced.bilibili.BilibiliHookPlugin
 import com.hyper.enhanced.calendar.hook.CalendarHookPlugin
+import com.hyper.enhanced.coolapk.CoolApkHookPlugin
 import com.hyper.enhanced.fanqie.FanqieHookPlugin
 import com.hyper.enhanced.hookkit.HookRuntimeContext
 import com.hyper.enhanced.hookkit.HostConfigStore
@@ -11,6 +13,7 @@ import com.hyper.enhanced.platform.hookcatalog.PackageHookRouter
 import com.hyper.enhanced.reminder.hook.DeskClockHookPlugin
 import com.hyper.enhanced.superlyric.SuperLyricHookPlugin
 import com.hyper.enhanced.systemtweaks.SystemTweaksHookPlugins
+import com.hyper.enhanced.systemuiicons.SystemUiIconsHookPlugin
 import com.hyper.enhanced.xiaoai.hook.XiaoAiHookPlugin
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -26,6 +29,9 @@ object HyperEnhancedHookCatalog {
             .registerPlugin(DeskClockHookPlugin())
             .registerPlugin(PasskeyHookPlugin())
             .registerPlugin(FanqieHookPlugin())
+            .registerPlugin(CoolApkHookPlugin())
+            .registerPlugin(BilibiliHookPlugin())
+            .registerPlugin(SystemUiIconsHookPlugin())
             .registerPlugin(SuperLyricHookPlugin())
         for (plugin in SystemTweaksHookPlugins.all()) {
             builder.registerPlugin(plugin)

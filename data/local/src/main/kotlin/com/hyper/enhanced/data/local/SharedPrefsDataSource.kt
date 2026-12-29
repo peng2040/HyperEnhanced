@@ -3,6 +3,8 @@ package com.hyper.enhanced.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.hyper.enhanced.data.api.AppThemeMode
+import com.hyper.enhanced.data.api.BilibiliPrefs
+import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.DEFAULT_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
 import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
@@ -14,6 +16,7 @@ import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_CURVE_PERCENT
 import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.PreferencesDataSource
+import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.ics.ImportDedupMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -197,6 +200,33 @@ class SharedPrefsDataSource(
             .putBoolean("show_nav_badge", updated.showNavBadge)
             .putBoolean("legal_accepted", updated.legalAccepted)
             .putBoolean("onboarding_completed", updated.onboardingCompleted)
+            .putBoolean("dev_options_unlocked", updated.developerOptionsUnlocked)
+            .putBoolean("dev_show_debug_floating_button", updated.showDebugFloatingButton)
+            .putInt("dev_main_log_level", updated.mainLogLevel.coerceIn(0, 3))
+            .putBoolean("dev_host_verbose_log_enabled", updated.hostVerboseLogEnabled)
+            .putLong("dev_host_verbose_log_expires_at_ms", updated.hostVerboseLogExpiresAtMs.coerceAtLeast(0L))
+            .putString("sysui_icons_prefs_json", SystemUiIconsPrefs.toStorageJson(updated.systemUiIcons))
+            .putBoolean("coolapk_master_enabled", updated.coolapk.coolapkMasterEnabled)
+            .putBoolean("coolapk_remove_splash_ads", updated.coolapk.coolapkRemoveSplashAds)
+            .putBoolean("coolapk_remove_feed_sponsor", updated.coolapk.coolapkRemoveFeedSponsor)
+            .putBoolean("coolapk_remove_reply_sponsor", updated.coolapk.coolapkRemoveReplySponsor)
+            .putBoolean("coolapk_remove_detail_sponsor", updated.coolapk.coolapkRemoveDetailSponsor)
+            .putBoolean("coolapk_remove_related_data", updated.coolapk.coolapkRemoveRelatedData)
+            .putBoolean("coolapk_remove_same_topic_feed", updated.coolapk.coolapkRemoveSameTopicFeed)
+            .putBoolean("coolapk_remove_topic_device_recommend", updated.coolapk.coolapkRemoveTopicDeviceRecommend)
+            .putBoolean("coolapk_remove_auto_comment", updated.coolapk.coolapkRemoveAutoComment)
+            .putBoolean("coolapk_remove_search_hot_words", updated.coolapk.coolapkRemoveSearchHotWords)
+            .putBoolean("coolapk_remove_search_hot_rankings", updated.coolapk.coolapkRemoveSearchHotRankings)
+            .putBoolean("coolapk_block_self_update", updated.coolapk.coolapkBlockSelfUpdate)
+            .putInt(
+                "coolapk_hidden_bottom_nav_mask",
+                HostConfigJsonCodec.sanitizeCoolApkBottomNavMask(updated.coolapk.coolapkHiddenBottomNavMask)
+            )
+            .putBoolean("bilibili_master_enabled", updated.bilibili.bilibiliMasterEnabled)
+            .putBoolean("bilibili_remove_splash_ads", updated.bilibili.bilibiliRemoveSplashAds)
+            .putBoolean("bilibili_remove_feed_ads", updated.bilibili.bilibiliRemoveFeedAds)
+            .putBoolean("bilibili_remove_dynamic_search_ads", updated.bilibili.bilibiliRemoveDynamicSearchAds)
+            .putBoolean("bilibili_remove_player_detail_ads", updated.bilibili.bilibiliRemovePlayerDetailAds)
             .apply()
 
         _preferences.value = updated.copy(
@@ -214,7 +244,14 @@ class SharedPrefsDataSource(
             monetPaletteStyle = updated.monetPaletteStyle.coerceAtLeast(0),
             monetColorSpec = updated.monetColorSpec.coerceIn(0, 1),
             dynamicLogoOpacityPercent = updated.dynamicLogoOpacityPercent.coerceIn(0, 100),
-            uiScalePercent = updated.uiScalePercent.coerceIn(85, 110)
+            uiScalePercent = updated.uiScalePercent.coerceIn(85, 110),
+            mainLogLevel = updated.mainLogLevel.coerceIn(0, 3),
+            hostVerboseLogExpiresAtMs = updated.hostVerboseLogExpiresAtMs.coerceAtLeast(0L),
+            coolapk = updated.coolapk.copy(
+                coolapkHiddenBottomNavMask = HostConfigJsonCodec.sanitizeCoolApkBottomNavMask(
+                    updated.coolapk.coolapkHiddenBottomNavMask
+                )
+            )
         )
 
         if (HostConfigJsonCodec.hasReminderConfigChanged(old, updated)) {
@@ -305,7 +342,37 @@ class SharedPrefsDataSource(
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
             showNavBadge = prefs.getBoolean("show_nav_badge", true),
             legalAccepted = prefs.getBoolean("legal_accepted", false),
-            onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
+            onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
+            developerOptionsUnlocked = prefs.getBoolean("dev_options_unlocked", false),
+            showDebugFloatingButton = prefs.getBoolean("dev_show_debug_floating_button", false),
+            mainLogLevel = prefs.getInt("dev_main_log_level", 0).coerceIn(0, 3),
+            hostVerboseLogEnabled = prefs.getBoolean("dev_host_verbose_log_enabled", false),
+            hostVerboseLogExpiresAtMs = prefs.getLong("dev_host_verbose_log_expires_at_ms", 0L).coerceAtLeast(0L),
+            systemUiIcons = SystemUiIconsPrefs.fromStorageJson(prefs.getString("sysui_icons_prefs_json", null)),
+            coolapk = CoolApkPrefs(
+                coolapkMasterEnabled = prefs.getBoolean("coolapk_master_enabled", true),
+                coolapkRemoveSplashAds = prefs.getBoolean("coolapk_remove_splash_ads", true),
+                coolapkRemoveFeedSponsor = prefs.getBoolean("coolapk_remove_feed_sponsor", true),
+                coolapkRemoveReplySponsor = prefs.getBoolean("coolapk_remove_reply_sponsor", true),
+                coolapkRemoveDetailSponsor = prefs.getBoolean("coolapk_remove_detail_sponsor", false),
+                coolapkRemoveRelatedData = prefs.getBoolean("coolapk_remove_related_data", false),
+                coolapkRemoveSameTopicFeed = prefs.getBoolean("coolapk_remove_same_topic_feed", false),
+                coolapkRemoveTopicDeviceRecommend = prefs.getBoolean("coolapk_remove_topic_device_recommend", false),
+                coolapkRemoveAutoComment = prefs.getBoolean("coolapk_remove_auto_comment", false),
+                coolapkRemoveSearchHotWords = prefs.getBoolean("coolapk_remove_search_hot_words", false),
+                coolapkRemoveSearchHotRankings = prefs.getBoolean("coolapk_remove_search_hot_rankings", false),
+                coolapkBlockSelfUpdate = prefs.getBoolean("coolapk_block_self_update", false),
+                coolapkHiddenBottomNavMask = HostConfigJsonCodec.sanitizeCoolApkBottomNavMask(
+                    prefs.getInt("coolapk_hidden_bottom_nav_mask", 0)
+                )
+            ),
+            bilibili = BilibiliPrefs(
+                bilibiliMasterEnabled = prefs.getBoolean("bilibili_master_enabled", true),
+                bilibiliRemoveSplashAds = prefs.getBoolean("bilibili_remove_splash_ads", true),
+                bilibiliRemoveFeedAds = prefs.getBoolean("bilibili_remove_feed_ads", true),
+                bilibiliRemoveDynamicSearchAds = prefs.getBoolean("bilibili_remove_dynamic_search_ads", true),
+                bilibiliRemovePlayerDetailAds = prefs.getBoolean("bilibili_remove_player_detail_ads", true)
+            )
         )
     }
 

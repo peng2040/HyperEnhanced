@@ -108,8 +108,40 @@ data class OnboardingPrefs(
     val onboardingCompleted: Boolean = false
 )
 
+data class CoolApkPrefs(
+    val coolapkMasterEnabled: Boolean = true,
+    val coolapkRemoveSplashAds: Boolean = true,
+    val coolapkRemoveFeedSponsor: Boolean = true,
+    val coolapkRemoveReplySponsor: Boolean = true,
+    val coolapkRemoveDetailSponsor: Boolean = false,
+    val coolapkRemoveRelatedData: Boolean = false,
+    val coolapkRemoveSameTopicFeed: Boolean = false,
+    val coolapkRemoveTopicDeviceRecommend: Boolean = false,
+    val coolapkRemoveAutoComment: Boolean = false,
+    val coolapkRemoveSearchHotWords: Boolean = false,
+    val coolapkRemoveSearchHotRankings: Boolean = false,
+    val coolapkBlockSelfUpdate: Boolean = false,
+    val coolapkHiddenBottomNavMask: Int = 0
+)
+
+data class BilibiliPrefs(
+    val bilibiliMasterEnabled: Boolean = true,
+    val bilibiliRemoveSplashAds: Boolean = true,
+    val bilibiliRemoveFeedAds: Boolean = true,
+    val bilibiliRemoveDynamicSearchAds: Boolean = true,
+    val bilibiliRemovePlayerDetailAds: Boolean = true
+)
+
+data class DeveloperPrefs(
+    val developerOptionsUnlocked: Boolean = false,
+    val showDebugFloatingButton: Boolean = false,
+    val mainLogLevel: Int = 0,
+    val hostVerboseLogEnabled: Boolean = false,
+    val hostVerboseLogExpiresAtMs: Long = 0L
+)
+
 /**
- * Aggregated snapshot of all 64 module preferences.
+ * Aggregated snapshot of all module preferences across domain slices.
  * Preserves 1:1 field semantics with the legacy HyperEnhancedRepository.ModulePreferences.
  */
 data class ModulePreferences(
@@ -176,7 +208,15 @@ data class ModulePreferences(
     val uiScalePercent: Int = 100,
     val showNavBadge: Boolean = true,
     val legalAccepted: Boolean = false,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val developerOptionsUnlocked: Boolean = false,
+    val showDebugFloatingButton: Boolean = false,
+    val mainLogLevel: Int = 0,
+    val hostVerboseLogEnabled: Boolean = false,
+    val hostVerboseLogExpiresAtMs: Long = 0L,
+    val systemUiIcons: SystemUiIconsPrefs = SystemUiIconsPrefs(),
+    val coolapk: CoolApkPrefs = CoolApkPrefs(),
+    val bilibili: BilibiliPrefs = BilibiliPrefs()
 ) {
     val global: GlobalPrefs
         get() = GlobalPrefs(globalEnabled = globalEnabled)
@@ -276,6 +316,15 @@ data class ModulePreferences(
             onboardingCompleted = onboardingCompleted
         )
 
+    val developer: DeveloperPrefs
+        get() = DeveloperPrefs(
+            developerOptionsUnlocked = developerOptionsUnlocked,
+            showDebugFloatingButton = showDebugFloatingButton,
+            mainLogLevel = mainLogLevel,
+            hostVerboseLogEnabled = hostVerboseLogEnabled,
+            hostVerboseLogExpiresAtMs = hostVerboseLogExpiresAtMs
+        )
+
     fun withGlobal(slice: GlobalPrefs): ModulePreferences = copy(
         globalEnabled = slice.globalEnabled
     )
@@ -367,6 +416,26 @@ data class ModulePreferences(
         onboardingCompleted = slice.onboardingCompleted
     )
 
+    fun withDeveloper(slice: DeveloperPrefs): ModulePreferences = copy(
+        developerOptionsUnlocked = slice.developerOptionsUnlocked,
+        showDebugFloatingButton = slice.showDebugFloatingButton,
+        mainLogLevel = slice.mainLogLevel,
+        hostVerboseLogEnabled = slice.hostVerboseLogEnabled,
+        hostVerboseLogExpiresAtMs = slice.hostVerboseLogExpiresAtMs
+    )
+
+    fun withSystemUiIcons(slice: SystemUiIconsPrefs): ModulePreferences = copy(
+        systemUiIcons = slice
+    )
+
+    fun withCoolApk(slice: CoolApkPrefs): ModulePreferences = copy(
+        coolapk = slice
+    )
+
+    fun withBilibili(slice: BilibiliPrefs): ModulePreferences = copy(
+        bilibili = slice
+    )
+
     companion object {
         fun fromSlices(
             global: GlobalPrefs = GlobalPrefs(),
@@ -377,7 +446,11 @@ data class ModulePreferences(
             home: HomePrefs = HomePrefs(),
             fanqie: FanqiePrefs = FanqiePrefs(),
             theme: ThemePrefs = ThemePrefs(),
-            onboarding: OnboardingPrefs = OnboardingPrefs()
+            onboarding: OnboardingPrefs = OnboardingPrefs(),
+            developer: DeveloperPrefs = DeveloperPrefs(),
+            systemUiIcons: SystemUiIconsPrefs = SystemUiIconsPrefs(),
+            coolapk: CoolApkPrefs = CoolApkPrefs(),
+            bilibili: BilibiliPrefs = BilibiliPrefs()
         ): ModulePreferences = ModulePreferences()
             .withGlobal(global)
             .withSystemTweaks(systemTweaks)
@@ -388,5 +461,9 @@ data class ModulePreferences(
             .withFanqie(fanqie)
             .withTheme(theme)
             .withOnboarding(onboarding)
+            .withDeveloper(developer)
+            .withSystemUiIcons(systemUiIcons)
+            .withCoolApk(coolapk)
+            .withBilibili(bilibili)
     }
 }

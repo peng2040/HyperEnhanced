@@ -1,17 +1,30 @@
 package com.hyper.enhanced.ui.shell
 
+import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.BilibiliPrefs
+import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.api.SystemUiIconsPrefs
+import com.hyper.enhanced.ui.shell.model.DEVELOPER_LOG_TAGS
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HyperRoute
 import com.hyper.enhanced.ui.shell.model.buildRelatedSettings
 import com.hyper.enhanced.ui.shell.model.computeEnabledFeatureCount
+import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
+import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
+import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
+import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
+import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
+import com.hyper.enhanced.ui.shell.model.isPublicStableChannel
+import com.hyper.enhanced.ui.shell.model.isScopeInstalled
 import com.hyper.enhanced.ui.shell.model.navigateToPackage
 import com.hyper.enhanced.ui.shell.model.popSafe
 import com.hyper.enhanced.ui.shell.model.pushUnique
+import com.hyper.enhanced.ui.shell.model.scopeDisplayName
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -38,11 +51,99 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.Main,
             HyperRoute.HostApp(HostCatalogRegistry.PKG_SETTINGS),
             HyperRoute.ThemeSettings,
-            HyperRoute.XiaoAiMusicSources
+            HyperRoute.XiaoAiMusicSources,
+            HyperRoute.DeveloperOptions(),
+            HyperRoute.DeveloperOptions(initialTag = "SuperLyric", initialSection = 1)
         )
         val encoded = Json.encodeToString(routes)
         val decoded = Json.decodeFromString<List<HyperRoute>>(encoded)
         assertEquals(routes, decoded)
+    }
+
+    @Test
+    fun developerOptionsVisibilityByBuildChannelAndUnlockState() {
+        val debugInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "debug")
+        val privateInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "private", isPrivateBuild = true)
+        val previewInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "preview")
+        val publicInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "release", isPrivateBuild = false)
+
+        val lockedPrefs = ModulePreferences(developerOptionsUnlocked = false)
+        val unlockedPrefs = ModulePreferences(developerOptionsUnlocked = true)
+
+        assertFalse(isPublicStableChannel(debugInfo))
+        assertFalse(isPublicStableChannel(privateInfo))
+        assertFalse(isPublicStableChannel(previewInfo))
+        assertTrue(isPublicStableChannel(publicInfo))
+
+        assertTrue(isDeveloperOptionsVisible(debugInfo, lockedPrefs))
+        assertTrue(isDeveloperOptionsVisible(privateInfo, lockedPrefs))
+        assertTrue(isDeveloperOptionsVisible(previewInfo, lockedPrefs))
+        assertFalse(isDeveloperOptionsVisible(publicInfo, lockedPrefs))
+        assertTrue(isDeveloperOptionsVisible(publicInfo, unlockedPrefs))
+
+        assertEquals(16, DEVELOPER_LOG_TAGS.size)
+        assertEquals("SystemUI", hostLogTagForPackage(HostCatalogRegistry.PKG_SYSTEMUI))
+        assertEquals("CoolApk", hostLogTagForPackage(HostCatalogRegistry.PKG_COOLAPK))
+        assertEquals("Bilibili", hostLogTagForPackage(HostCatalogRegistry.PKG_BILIBILI))
+        assertEquals("SuperLyric", hostLogTagForPackage("com.netease.cloudmusic"))
+    }
+
+    @Test
+    fun systemUiCoolApkAndBilibiliDiagnosticsAndCountsWork() {
+        val env = HostEnvironmentSnapshot(
+            sdkInt = 37,
+            hyperOsVersion = "HyperOS 4.0",
+            lsposedActive = true,
+            coolapkInstalled = true,
+            coolapkVersion = "16.7.5 (2612081)",
+            bilibiliInstalled = true,
+            bilibiliVersion = "8.18.0 (8180300)",
+            lsposedScopes = setOf(
+                HostCatalogRegistry.PKG_SYSTEMUI,
+                HostCatalogRegistry.PKG_COOLAPK,
+                HostCatalogRegistry.PKG_BILIBILI
+            ),
+            scopeHookHealth = mapOf(
+                HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH to true,
+                HostCatalogRegistry.PKG_COOLAPK to true,
+                HostCatalogRegistry.PKG_BILIBILI to true
+            )
+        )
+
+        assertEquals("酷安", scopeDisplayName(HostCatalogRegistry.PKG_COOLAPK))
+        assertEquals("哔哩哔哩", scopeDisplayName(HostCatalogRegistry.PKG_BILIBILI))
+        assertTrue(isScopeInstalled(env, HostCatalogRegistry.PKG_COOLAPK))
+        assertTrue(isScopeInstalled(env, HostCatalogRegistry.PKG_BILIBILI))
+        assertTrue(isAppEnvExactMatch(HostCatalogRegistry.PKG_SYSTEMUI, env, "HyperOS 4 / Android 17"))
+        assertTrue(isAppEnvExactMatch(HostCatalogRegistry.PKG_COOLAPK, env, "16.6.1 ~ 16.7.5"))
+        assertTrue(isAppEnvExactMatch(HostCatalogRegistry.PKG_BILIBILI, env, "7.x ~ 8.x"))
+
+        assertEquals(3, countCoolApkActiveFeatures(CoolApkPrefs()))
+        assertEquals(4, countCoolApkActiveFeatures(CoolApkPrefs(coolapkHiddenBottomNavMask = 4)))
+        assertEquals(4, countBilibiliActiveFeatures(BilibiliPrefs()))
+
+        val basePrefs = ModulePreferences(
+            globalEnabled = true,
+            systemMasterEnabled = false,
+            settingsMasterEnabled = false,
+            miuiHomeMasterEnabled = false,
+            calendarMasterEnabled = false,
+            xiaoAiMasterEnabled = false,
+            deskClockMasterEnabled = false,
+            securityCenterMasterEnabled = false,
+            scannerMasterEnabled = false,
+            contactsMasterEnabled = false,
+            fanqieMasterEnabled = false,
+            systemUiIcons = SystemUiIconsPrefs(
+                systemUiMasterEnabled = true,
+                stackedMobileEnabled = true,
+                customWifiEnabled = true
+            ),
+            coolapk = CoolApkPrefs(coolapkMasterEnabled = true),
+            bilibili = BilibiliPrefs(bilibiliMasterEnabled = true)
+        )
+        // 2 (SystemUI stacked + customWifi) + 3 (CoolApk default) + 4 (Bilibili default) = 9
+        assertEquals(9, computeEnabledFeatureCount(basePrefs, env))
     }
 
     @Test

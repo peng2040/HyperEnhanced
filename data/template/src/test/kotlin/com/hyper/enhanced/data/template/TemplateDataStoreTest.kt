@@ -80,4 +80,31 @@ class TemplateDataStoreTest {
         assertTrue(store.status.value.hyperOsRustRuntimeActive)
         assertTrue(store.diagnostics.value.missingScopes.isEmpty())
     }
+
+    @Test
+    fun developerDiagnosticsZygiskCircuitResetAndClearLogsWithAudit_workCleanly() {
+        val store = TemplateDataStore(TemplateDebugScenario.PARTIAL_FAILURE) { 1_700_000_000_000L }
+        assertEquals("VERSION_MISMATCH", store.diagnostics.value.zygiskStatus.state.name)
+        val secRow = store.diagnostics.value.hostRows.first { it.packageName == HostCatalogRegistry.PKG_SECURITY_CENTER }
+        assertTrue(secRow.circuitBroken)
+        assertTrue((secRow.slowCalls ?: 0) > 0)
+        assertTrue(store.diagnostics.value.redactedBundleJson.contains("\"schemaVersion\": 1"))
+        assertTrue(store.diagnostics.value.redactedBundleMarkdown.contains("# HyperEnhanced 模板诊断报告"))
+        assertTrue(store.diagnostics.value.hostRows.any { it.packageName == HostCatalogRegistry.PKG_COOLAPK })
+        assertTrue(store.diagnostics.value.hostRows.any { it.packageName == HostCatalogRegistry.PKG_BILIBILI })
+        val sysUiRow = store.diagnostics.value.hostRows.first { it.packageName == HostCatalogRegistry.PKG_SYSTEMUI }
+        assertTrue(sysUiRow.units.any { it.unitId == "systemui_icons" })
+
+        store.resetUnitCircuitBreaker("securitycenter_network_assistant")
+        val secAfter = store.diagnostics.value.hostRows.first { it.packageName == HostCatalogRegistry.PKG_SECURITY_CENTER }
+        assertFalse(secAfter.circuitBroken)
+
+        store.clearLogsWithAudit(source = "debug_drawer", reason = "token=secret123")
+        assertEquals(1, store.diagnostics.value.logEntries.size)
+        val first = store.diagnostics.value.logEntries.single()
+        assertEquals("DebugAction", first.tag)
+        assertTrue(first.message.contains("日志缓冲已清空"))
+        assertFalse(first.message.contains("secret123"))
+        assertTrue(first.message.contains("<REDACTED>"))
+    }
 }

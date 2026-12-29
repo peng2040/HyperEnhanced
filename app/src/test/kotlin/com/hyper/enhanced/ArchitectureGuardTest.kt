@@ -36,8 +36,13 @@ class ArchitectureGuardTest {
         "com.hyper.enhanced.reminder.",
         "com.hyper.enhanced.passkey.",
         "com.hyper.enhanced.fanqie.",
+        "com.hyper.enhanced.coolapk.",
+        "io.github.yylsping.coolapkpurifier.",
+        "com.hyper.enhanced.bilibili.",
         "com.hyper.enhanced.superlyric.",
         "com.hyper.enhanced.systemtweaks.",
+        "com.hyper.enhanced.systemuiicons.",
+        "dev.lackluster.mihelper.",
         "com.hchen.superlyricapi"
     )
 
@@ -51,6 +56,8 @@ class ArchitectureGuardTest {
         "com.miui.securitycenter",
         "com.xiaomi.scanner",
         "com.android.contacts",
+        "com.coolapk.market",
+        "tv.danmaku.bili",
         "CourseData.xml",
         "content://com.android.deskclock/alarm"
     )
@@ -61,8 +68,11 @@ class ArchitectureGuardTest {
         "reminder" to "com.hyper.enhanced.reminder",
         "passkey" to "com.hyper.enhanced.passkey",
         "fanqie" to "com.hyper.enhanced.fanqie",
+        "coolapk" to "com.hyper.enhanced.coolapk",
+        "bilibili" to "com.hyper.enhanced.bilibili",
         "superlyric" to "com.hyper.enhanced.superlyric",
-        "system-tweaks" to "com.hyper.enhanced.systemtweaks"
+        "system-tweaks" to "com.hyper.enhanced.systemtweaks",
+        "systemui-icons" to "com.hyper.enhanced.systemuiicons"
     )
 
     @Test

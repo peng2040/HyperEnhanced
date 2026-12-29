@@ -14,9 +14,14 @@
 -keep class com.hyper.enhanced.xiaoai.hook.** { *; }
 -keep class com.hyper.enhanced.reminder.hook.** { *; }
 -keep class com.hyper.enhanced.systemtweaks.** { *; }
+-keep class com.hyper.enhanced.systemuiicons.** { *; }
+-keep class dev.lackluster.mihelper.** { *; }
 -keep class com.hyper.enhanced.passkey.** { *; }
 -keep class com.hyper.enhanced.fanqie.** { *; }
 -keep class dev.operit.fanqiehook.** { *; }
+-keep class com.hyper.enhanced.coolapk.** { *; }
+-keep class io.github.yylsping.coolapkpurifier.** { *; }
+-keep class com.hyper.enhanced.bilibili.** { *; }
 
 # Keep DexKit and ignore Unsafe warnings
 -keep class org.luckypray.dexkit.** { *; }

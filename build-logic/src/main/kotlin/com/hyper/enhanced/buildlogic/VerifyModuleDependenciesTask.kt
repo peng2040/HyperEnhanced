@@ -398,7 +398,10 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         return (path.startsWith(":features:") && path.endsWith(":hook")) ||
             path == ":features:passkey" ||
             path == ":features:fanqie" ||
+            path == ":features:coolapk" ||
+            path == ":features:bilibili" ||
             path == ":features:system-tweaks" ||
+            path == ":features:systemui-icons" ||
             path == ":features:superlyric" ||
             path.startsWith(":features:superlyric:")
     }
