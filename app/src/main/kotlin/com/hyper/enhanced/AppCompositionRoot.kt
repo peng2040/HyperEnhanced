@@ -1,0 +1,903 @@
+package com.hyper.enhanced
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import com.hyper.enhanced.calendar.CalendarAccountInfo
+import com.hyper.enhanced.calendar.CalendarCollectionInfo
+import com.hyper.enhanced.calendar.CalendarFeatureManifest
+import com.hyper.enhanced.calendar.CalendarIcsExporter
+import com.hyper.enhanced.calendar.CalendarImportResult
+import com.hyper.enhanced.calendar.CalendarImporter
+import com.hyper.enhanced.calendar.CalendarPresetSpec
+import com.hyper.enhanced.calendar.CalendarPresetsCatalog
+import com.hyper.enhanced.calendar.OnlineIcsFetcher
+import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.contract.HealthProbeSpec
+import com.hyper.enhanced.contract.HookConfigKeys
+import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.contract.HostScopeSpec
+import com.hyper.enhanced.contract.RootPolicyDescriptor
+import com.hyper.enhanced.data.api.ActiveCountdownModel
+import com.hyper.enhanced.data.api.AlarmSlotModel
+import com.hyper.enhanced.data.api.AuditEntryView
+import com.hyper.enhanced.data.api.CalendarAccountItem
+import com.hyper.enhanced.data.api.CalendarCollectionItem
+import com.hyper.enhanced.data.api.CalendarImportSummary
+import com.hyper.enhanced.data.api.CalendarPalette
+import com.hyper.enhanced.data.api.CalendarPresetItem
+import com.hyper.enhanced.data.api.CombinedImportSummary
+import com.hyper.enhanced.data.api.CountdownPreviewModel
+import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.HostHealthRowView
+import com.hyper.enhanced.data.api.LogEntryView
+import com.hyper.enhanced.data.api.SmartAlarmConfigModel
+import com.hyper.enhanced.data.api.SmartAlarmPlanItem
+import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
+import com.hyper.enhanced.data.api.XiaoAiImportSummary
+import com.hyper.enhanced.data.local.AndroidAppIconCache
+import com.hyper.enhanced.data.local.AndroidMusicAppScanner
+import com.hyper.enhanced.data.local.AndroidSuperLyricProbeSource
+import com.hyper.enhanced.data.local.SharedPrefsDataSource
+import com.hyper.enhanced.ics.CourseScheduleMapper
+import com.hyper.enhanced.ics.CourseScheduleModel
+import com.hyper.enhanced.ics.ImportDedupMode
+import com.hyper.enhanced.logging.HyperLog
+import com.hyper.enhanced.logging.RingLogBuffer
+import com.hyper.enhanced.platform.diagnostics.DiagnosticsCollector
+import com.hyper.enhanced.platform.diagnostics.DiagnosticsEnvironmentSummary
+import com.hyper.enhanced.platform.diagnostics.HealthStatusAggregator
+import com.hyper.enhanced.platform.rootapi.GatewayBackedRootPorts
+import com.hyper.enhanced.reminder.AlarmSlot
+import com.hyper.enhanced.reminder.ClassReminderScheduler
+import com.hyper.enhanced.reminder.CountdownEvaluation
+import com.hyper.enhanced.reminder.DeskClockAlarmSyncer
+import com.hyper.enhanced.reminder.PlannedSlotAlarm
+import com.hyper.enhanced.reminder.ReminderFeatureManifest
+import com.hyper.enhanced.reminder.ReminderStore
+import com.hyper.enhanced.reminder.SmartAlarmSyncResult
+import com.hyper.enhanced.reminder.SmartClassAlarmConfig
+import com.hyper.enhanced.root.EnvironmentProber
+import com.hyper.enhanced.root.RootGateway
+import com.hyper.enhanced.root.RootPolicySnapshot
+import com.hyper.enhanced.xiaoai.XiaoAiCourseImporter
+import com.hyper.enhanced.xiaoai.XiaoAiExternalCourseSource
+import com.hyper.enhanced.xiaoai.XiaoAiFeatureManifest
+import com.hyper.enhanced.xiaoai.XiaoAiImportResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Single top-level composition root for `:app`.
+ *
+ * Responsibilities:
+ * 1. Aggregate all feature [RootPolicyDescriptor]s + shell policy and freeze [RootGateway] once.
+ * 2. Wire typed `:platform:root-api` ports into domain singletons (zero direct `libsu` in features).
+ * 3. Wire cross-feature [com.hyper.enhanced.contract.ExternalCourseSource] from XiaoAi into Reminder.
+ * 4. Expose local data sources, [HostConfigOrchestrator], [DiagnosticsCollector], and Bridge helpers.
+ */
+object AppCompositionRoot {
+
+    const val CALLER_APP_SHELL = "app_repository"
+
+    private const val TAG = "AppCompositionRoot"
+    private val HHMM_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val ringLogBuffer: RingLogBuffer = RingLogBuffer(capacity = 500, redactOnStore = true)
+    val diagnosticsCollector: DiagnosticsCollector = DiagnosticsCollector(ringLogBuffer)
+
+    val buildInfo: AppBuildInfo = AppBuildInfo(
+        versionName = BuildConfig.VERSION_NAME,
+        versionCode = BuildConfig.VERSION_CODE.toLong(),
+        buildChannel = BuildConfig.BUILD_CHANNEL,
+        isPrivateBuild = BuildConfig.IS_PRIVATE_BUILD
+    )
+
+    private val initialized = AtomicBoolean(false)
+
+    @Volatile
+    private lateinit var appContext: Context
+
+    @Volatile
+    lateinit var prefsDataSource: SharedPrefsDataSource
+        private set
+
+    @Volatile
+    lateinit var hostConfigOrchestrator: HostConfigOrchestrator
+        private set
+
+    @Volatile
+    lateinit var appIconCache: AndroidAppIconCache
+        private set
+
+    @Volatile
+    lateinit var musicAppScanner: AndroidMusicAppScanner
+        private set
+
+    @Volatile
+    lateinit var superLyricProbeSource: AndroidSuperLyricProbeSource
+        private set
+
+    private lateinit var reminderStore: ReminderStore
+
+    val allHostScopeSpecs: List<HostScopeSpec> = HostCatalogRegistry.ALL_HOSTS.map { entry ->
+        HostScopeSpec(
+            packageName = entry.packageName,
+            displayName = entry.displayName,
+            deConfigSupported = entry.deConfigSupported,
+            forceStoppable = entry.forceStoppable,
+            isSystemServer = entry.isSystemServer,
+            isSystemUi = entry.isSystemUi
+        )
+    }
+
+    val standaloneConflictPackages: Set<String> = setOf(
+        HostCatalogRegistry.PKG_PASSKEY_STANDALONE,
+        HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE,
+        HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE,
+        HostCatalogRegistry.PKG_FANQIE_STANDALONE
+    )
+
+    /**
+     * Complete set of host/unit health probes matching all Java + Native hooks and `:ui:shell` keys.
+     */
+    val allHealthProbes: List<HealthProbeSpec> = buildList {
+        // system_server (Passkey + SuperLyric + MediaVolumeSteps)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_SYSTEM,
+                unitId = "passkey_system",
+                ceStatusPath = "/data/system/hyper_enhanced/hook_status.json"
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH,
+                unitId = "superlyric_system",
+                ceStatusPath = "/data/system/hyper_enhanced/superlyric_status.json"
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH,
+                unitId = "media_volume_steps_system",
+                ceStatusPath = "/data/system/hyper_enhanced/media_volume_steps_status.json"
+            )
+        )
+
+        // SystemUI
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH,
+                unitId = "media_volume_steps_systemui",
+                ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_media_volume_status.json",
+                deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_SYSTEMUI}/files/hyper_enhanced_media_volume_status.json"
+            )
+        )
+
+        // MIUI Home (Native runtime)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_MIUI_HOME,
+                unitId = "miui_home",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_MIUI_HOME),
+                deStatusPath = HookConfigKeys.hostDeStatusPath(HostCatalogRegistry.PKG_MIUI_HOME)
+            )
+        )
+
+        // Calendar / XiaoAi / DeskClock
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_CALENDAR,
+                unitId = "calendar_settings",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_CALENDAR)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_XIAOAI,
+                unitId = "xiaoai_schedule_and_music",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_XIAOAI)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_DESKCLOCK,
+                unitId = "deskclock_alarm",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_DESKCLOCK)
+            )
+        )
+
+        // Settings (Passkey + Google entry)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_SETTINGS,
+                unitId = "passkey_settings",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_SETTINGS),
+                deStatusPath = HookConfigKeys.hostDeStatusPath(HostCatalogRegistry.PKG_SETTINGS)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SETTINGS_HEALTH,
+                unitId = "settings_google_entry",
+                ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_SETTINGS}/files/hyper_enhanced_settings_status.json",
+                deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_SETTINGS}/files/hyper_enhanced_settings_status.json"
+            )
+        )
+
+        // SecurityCenter (Passkey + Network Assistant)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_SECURITY_CENTER,
+                unitId = "passkey_security_center",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_SECURITY_CENTER),
+                deStatusPath = HookConfigKeys.hostDeStatusPath(HostCatalogRegistry.PKG_SECURITY_CENTER)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH,
+                unitId = "securitycenter_network_assistant",
+                ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_SECURITY_CENTER}/files/hyper_enhanced_sec_traffic_status.json",
+                deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_SECURITY_CENTER}/files/hyper_enhanced_sec_traffic_status.json"
+            )
+        )
+
+        // Scanner
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_XIAOMI_SCANNER,
+                unitId = "passkey_scanner",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_XIAOMI_SCANNER)
+            )
+        )
+
+        // Contacts (Business hall ad block + Offline config)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_CONTACTS,
+                unitId = "contacts_adblock",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_CONTACTS),
+                deStatusPath = HookConfigKeys.hostDeStatusPath(HostCatalogRegistry.PKG_CONTACTS)
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH,
+                unitId = "contacts_offline",
+                ceStatusPath = "/data/data/${HostCatalogRegistry.PKG_CONTACTS}/files/hyper_enhanced_contacts_offline_status.json",
+                deStatusPath = "/data/user_de/0/${HostCatalogRegistry.PKG_CONTACTS}/files/hyper_enhanced_contacts_offline_status.json"
+            )
+        )
+
+        // Fanqie
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.PKG_FANQIE,
+                unitId = "fanqie_reader",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_FANQIE)
+            )
+        )
+
+        // SuperLyric 14 music apps
+        for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+            add(
+                HealthProbeSpec(
+                    healthKey = musicPkg,
+                    unitId = "superlyric_music",
+                    ceStatusPath = HookConfigKeys.hostCeStatusPath(musicPkg)
+                )
+            )
+        }
+    }
+
+    private val probesByHealthKey: Map<String, HealthProbeSpec> = allHealthProbes.associateBy { it.healthKey }
+
+    private val probesByPackage: Map<String, List<HealthProbeSpec>> = buildMap<String, MutableList<HealthProbeSpec>> {
+        fun addProbe(pkg: String, key: String) {
+            val probe = probesByHealthKey[key] ?: return
+            getOrPut(pkg) { mutableListOf() }.add(probe)
+        }
+        addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.PKG_SYSTEM)
+        addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_MIUI_HOME, HostCatalogRegistry.PKG_MIUI_HOME)
+        addProbe(HostCatalogRegistry.PKG_CALENDAR, HostCatalogRegistry.PKG_CALENDAR)
+        addProbe(HostCatalogRegistry.PKG_XIAOAI, HostCatalogRegistry.PKG_XIAOAI)
+        addProbe(HostCatalogRegistry.PKG_DESKCLOCK, HostCatalogRegistry.PKG_DESKCLOCK)
+        addProbe(HostCatalogRegistry.PKG_SETTINGS, HostCatalogRegistry.PKG_SETTINGS)
+        addProbe(HostCatalogRegistry.PKG_SETTINGS, HostCatalogRegistry.KEY_SETTINGS_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_SECURITY_CENTER, HostCatalogRegistry.PKG_SECURITY_CENTER)
+        addProbe(HostCatalogRegistry.PKG_SECURITY_CENTER, HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_XIAOMI_SCANNER, HostCatalogRegistry.PKG_XIAOMI_SCANNER)
+        addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.PKG_CONTACTS)
+        addProbe(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_FANQIE, HostCatalogRegistry.PKG_FANQIE)
+        for (musicPkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+            addProbe(musicPkg, musicPkg)
+        }
+    }.mapValues { it.value.toList() }
+
+    fun init(context: Context) {
+        if (!initialized.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        appContext = app
+
+        // 1. Mount ring log buffer onto HyperLog
+        HyperLog.addSink(ringLogBuffer)
+
+        // 2. Initialize RootGateway and freeze the immutable least-privilege policy snapshot once
+        RootGateway.init()
+        if (!RootGateway.isPolicyFrozen()) {
+            RootGateway.freezePolicy(buildRootPolicySnapshot())
+        }
+
+        // 3. Construct per-caller typed ports and wire into domain singletons
+        val appPorts = GatewayBackedRootPorts.forCaller(CALLER_APP_SHELL)
+        val calendarPorts = GatewayBackedRootPorts.forCaller(CalendarFeatureManifest.CALLER_ID)
+        val xiaoAiPorts = GatewayBackedRootPorts.forCaller(XiaoAiFeatureManifest.CALLER_ID)
+        val reminderPorts = GatewayBackedRootPorts.forCaller(ReminderFeatureManifest.CALLER_ID)
+
+        CalendarImporter.setSelfPermissionPort(calendarPorts)
+        CalendarIcsExporter.setSelfPermissionPort(calendarPorts)
+        XiaoAiCourseImporter.setPorts(storagePort = xiaoAiPorts, broadcastPort = xiaoAiPorts)
+        val xiaoAiExternalCourseSource = XiaoAiExternalCourseSource(storagePort = xiaoAiPorts)
+        DeskClockAlarmSyncer.setPorts(contentPort = reminderPorts, broadcastPort = reminderPorts)
+        DeskClockAlarmSyncer.setExternalCourseSource(
+            source = xiaoAiExternalCourseSource,
+            displayLabel = "超级小爱课表"
+        )
+
+        // 4. Construct local Android data sources and orchestrators
+        reminderStore = ReminderStore(app)
+        prefsDataSource = SharedPrefsDataSource(
+            context = app,
+            onReminderSettingsChanged = { enabled, leadMinutes ->
+                appScope.launch {
+                    reminderStore.updateSettings(enabled, leadMinutes)
+                    ClassReminderScheduler.rescheduleNext(app)
+                }
+            }
+        )
+        hostConfigOrchestrator = HostConfigOrchestrator(
+            appContext = app,
+            appScope = appScope,
+            prefsDataSource = prefsDataSource,
+            rootPorts = appPorts
+        )
+        appIconCache = AndroidAppIconCache(app)
+        musicAppScanner = AndroidMusicAppScanner(app)
+        superLyricProbeSource = AndroidSuperLyricProbeSource(app)
+
+        HyperLog.setSuperLyricLogLevel(prefsDataSource.load().superLyricLogLevel)
+        HyperLog.i(TAG, "AppCompositionRoot initialized (version=${buildInfo.versionName})")
+    }
+
+    fun buildRootPolicySnapshot(): RootPolicySnapshot {
+        val shellDescriptor = RootPolicyDescriptor(
+            callerId = CALLER_APP_SHELL,
+            allowedHostPackages = HostCatalogRegistry.SYNC_TARGET_PACKAGES.toSet(),
+            deConfigHostPackages = HostCatalogRegistry.DE_CONFIG_HOST_PACKAGES,
+            forceStoppablePackages = HostCatalogRegistry.REGULAR_RESTART_PACKAGES.toSet(),
+            allowedSystemProps = setOf(
+                EnvironmentProber.DEFAULT_PROP_HYPEROS_VERSION,
+                EnvironmentProber.DEFAULT_PROP_RUST_ACTIVE,
+                EnvironmentProber.DEFAULT_PROP_RUST_VERSION
+            ),
+            healthProbes = allHealthProbes
+        )
+        val grantCallers = buildSet {
+            add(CALLER_APP_SHELL)
+            if (CalendarFeatureManifest.REQUIRES_GRANT_SELF_PERMISSIONS) {
+                add(CalendarFeatureManifest.CALLER_ID)
+            }
+        }
+        return RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                shellDescriptor,
+                CalendarFeatureManifest.rootPolicy,
+                XiaoAiFeatureManifest.rootPolicy,
+                ReminderFeatureManifest.rootPolicy
+            ),
+            systemConfigWriterCallers = setOf(CALLER_APP_SHELL),
+            grantSelfPermissionCallers = grantCallers,
+            restartSystemUiCallers = setOf(CALLER_APP_SHELL),
+            rebootCallers = setOf(CALLER_APP_SHELL),
+            healthScanCallers = setOf(CALLER_APP_SHELL)
+        )
+    }
+
+    fun clearAppIconCache() {
+        if (initialized.get()) {
+            appIconCache.clearCache()
+        }
+    }
+
+    suspend fun probeEnvironmentAndDiagnostics(
+        lsposedActive: Boolean,
+        lsposedScopes: Set<String>?
+    ): Pair<HostEnvironmentSnapshot, DiagnosticsViewSnapshot> = withContext(Dispatchers.IO) {
+        val raw = EnvironmentProber.probe(
+            context = appContext,
+            callerId = CALLER_APP_SHELL,
+            hostScopes = allHostScopeSpecs,
+            extraPackageNames = standaloneConflictPackages,
+            lsposedActive = lsposedActive,
+            lsposedScopes = lsposedScopes
+        )
+
+        val scopeHealth = LinkedHashMap<String, Boolean>()
+        val scopePartial = LinkedHashMap<String, Boolean>()
+        val scopeErrors = LinkedHashMap<String, String>()
+        for ((healthKey, rawJson) in raw.rawHealthJsonByKey) {
+            val probe = probesByHealthKey[healthKey] ?: HealthProbeSpec(
+                healthKey = healthKey,
+                unitId = healthKey,
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(healthKey)
+            )
+            val report = HealthStatusAggregator.parseUnitReport(probe, healthKey, rawJson)
+            when (report.state) {
+                HookHealthState.OK -> scopeHealth[healthKey] = true
+                HookHealthState.PARTIAL -> {
+                    scopeHealth[healthKey] = true
+                    scopePartial[healthKey] = true
+                    report.error?.let { scopeErrors[healthKey] = it }
+                }
+                HookHealthState.FAILED -> {
+                    scopeHealth[healthKey] = false
+                    report.error?.let { scopeErrors[healthKey] = it }
+                }
+                HookHealthState.UNKNOWN -> Unit
+            }
+        }
+
+        val versions = raw.installedPackageVersions
+        val xiaoAiVer = versions[HostCatalogRegistry.PKG_XIAOAI].orEmpty()
+        val calVer = versions[HostCatalogRegistry.PKG_CALENDAR].orEmpty()
+        val clockVer = versions[HostCatalogRegistry.PKG_DESKCLOCK].orEmpty()
+        val standalonePasskeyVer = versions[HostCatalogRegistry.PKG_PASSKEY_STANDALONE].orEmpty()
+        val standaloneSuperLyricVer = versions[HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE].orEmpty()
+        val standaloneHyperHelperVer = versions[HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE].orEmpty()
+        val fanqieVer = versions[HostCatalogRegistry.PKG_FANQIE].orEmpty()
+        val standaloneFanqieVer = versions[HostCatalogRegistry.PKG_FANQIE_STANDALONE].orEmpty()
+        val musicVersions = buildMap {
+            for (pkg in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES) {
+                val ver = versions[pkg].orEmpty()
+                if (ver.isNotEmpty()) put(pkg, ver)
+            }
+        }
+
+        val envSnapshot = HostEnvironmentSnapshot(
+            androidVersion = raw.androidVersion,
+            sdkInt = raw.sdkInt,
+            hyperOsVersion = raw.hyperOsVersion,
+            kernelSuRootGranted = raw.kernelSuRootGranted,
+            lsposedActive = raw.lsposedActive,
+            xiaoAiInstalled = xiaoAiVer.isNotEmpty(),
+            calendarInstalled = calVer.isNotEmpty(),
+            deskClockInstalled = clockVer.isNotEmpty(),
+            xiaoAiVersion = xiaoAiVer,
+            calendarVersion = calVer,
+            deskClockVersion = clockVer,
+            settingsVersion = versions[HostCatalogRegistry.PKG_SETTINGS].orEmpty(),
+            miuiHomeVersion = versions[HostCatalogRegistry.PKG_MIUI_HOME].orEmpty(),
+            securityCenterVersion = versions[HostCatalogRegistry.PKG_SECURITY_CENTER].orEmpty(),
+            scannerVersion = versions[HostCatalogRegistry.PKG_XIAOMI_SCANNER].orEmpty(),
+            contactsVersion = versions[HostCatalogRegistry.PKG_CONTACTS].orEmpty(),
+            standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
+            standaloneHyperPasskeyVersion = standalonePasskeyVer,
+            standaloneSuperLyricInstalled = standaloneSuperLyricVer.isNotEmpty(),
+            standaloneSuperLyricVersion = standaloneSuperLyricVer,
+            standaloneHyperHelperInstalled = standaloneHyperHelperVer.isNotEmpty(),
+            standaloneHyperHelperVersion = standaloneHyperHelperVer,
+            fanqieInstalled = fanqieVer.isNotEmpty(),
+            fanqieVersion = fanqieVer,
+            standaloneFanqieHookInstalled = standaloneFanqieVer.isNotEmpty(),
+            standaloneFanqieHookVersion = standaloneFanqieVer,
+            installedSuperLyricMusicVersions = musicVersions,
+            lsposedScopes = raw.lsposedScopes,
+            scopeHookHealth = scopeHealth,
+            scopeHookPartial = scopePartial,
+            scopeHookErrors = scopeErrors,
+            hyperOsRustRuntimeActive = raw.rustRuntimeActive,
+            hyperOsRustRuntimeVersion = raw.rustRuntimeVersion,
+            hyosSpawnerPresent = raw.hyosSpawnerPresent
+        )
+
+        val diagEnv = DiagnosticsEnvironmentSummary(
+            androidVersion = raw.androidVersion,
+            sdkInt = raw.sdkInt,
+            hyperOsVersion = raw.hyperOsVersion,
+            kernelSuRootGranted = raw.kernelSuRootGranted,
+            lsposedActive = raw.lsposedActive,
+            rustRuntimeActive = raw.rustRuntimeActive,
+            rustRuntimeVersion = raw.rustRuntimeVersion,
+            hyosSpawnerPresent = raw.hyosSpawnerPresent,
+            installedPackageVersions = versions,
+            lsposedScopes = raw.lsposedScopes
+        )
+        val diagSnapshot = diagnosticsCollector.buildSnapshot(
+            environment = diagEnv,
+            rawHealthJsonByKey = raw.rawHealthJsonByKey,
+            hostScopes = allHostScopeSpecs,
+            probesByPackage = probesByPackage
+        )
+        val redactedReport = diagnosticsCollector.exportRedactedReport(diagSnapshot)
+        val hostRows = diagSnapshot.hostHealth.map { host ->
+            HostHealthRowView(
+                packageName = host.packageName,
+                displayName = HostCatalogRegistry.findHost(host.packageName)?.displayName ?: host.packageName,
+                state = host.state,
+                inScope = host.scopeRegistered,
+                versionLabel = versions[host.packageName].orEmpty(),
+                errors = host.errorMessages
+            )
+        }
+        val missingScopes = diagSnapshot.hostHealth
+            .filter { it.scopeMissing && (it.packageName == HostCatalogRegistry.PKG_SYSTEM || it.packageName == HostCatalogRegistry.PKG_SYSTEMUI || versions[it.packageName].orEmpty().isNotEmpty()) }
+            .map { it.packageName }
+
+        val diagView = DiagnosticsViewSnapshot(
+            capturedAtMs = diagSnapshot.collectedAtMs,
+            hostRows = hostRows,
+            missingScopes = missingScopes,
+            rootGranted = raw.kernelSuRootGranted,
+            lsposedActive = raw.lsposedActive,
+            rustRuntimeActive = raw.rustRuntimeActive,
+            rustRuntimeVersion = raw.rustRuntimeVersion,
+            auditEntries = diagSnapshot.recentRootAudits.map { audit ->
+                AuditEntryView(
+                    timestampMs = audit.timestampMs,
+                    callerId = audit.callerId,
+                    action = audit.actionName,
+                    target = audit.level,
+                    allowed = audit.allowed,
+                    detail = buildString {
+                        append("ok=${audit.success} code=${audit.exitCode} ${audit.durationMs}ms")
+                        audit.rejectReason?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                    }
+                )
+            },
+            logEntries = diagSnapshot.recentLogs.map { entry ->
+                LogEntryView(
+                    timestampMs = entry.timestampMs,
+                    level = entry.level.name,
+                    tag = entry.tag,
+                    message = entry.message
+                )
+            },
+            redactedReportText = redactedReport
+        )
+
+        envSnapshot to diagView
+    }
+
+    // ==================== Bridge & Domain Facade for IcsImportActivity ====================
+
+    suspend fun parseIcsUri(uri: Uri): Result<CourseScheduleModel> = withContext(Dispatchers.IO) {
+        runCatching {
+            val maxBytes = 5 * 1024 * 1024
+            val declaredSize = resolveFileSize(uri)
+            if (declaredSize != null && declaredSize > maxBytes) {
+                error(".ics 文件超过 5 MB 限制")
+            }
+            val fileName = resolveDisplayName(uri)
+                ?.removeSuffix(".ics")
+                ?.removeSuffix(".ICS")
+                ?.takeIf { it.isNotBlank() } ?: "导入课程表"
+            val bytes = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(8192)
+                val out = ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    total += read
+                    if (total > maxBytes) error(".ics 文件超过 5 MB 限制")
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            } ?: error("无法读取所选 .ics 文件内容")
+            val content = String(bytes, Charsets.UTF_8)
+            CourseScheduleMapper.parseToSchedule(content, fallbackName = fileName)
+        }
+    }
+
+    suspend fun executeImport(
+        schedule: CourseScheduleModel,
+        toCalendar: Boolean,
+        toXiaoAi: Boolean,
+        enableReminder: Boolean,
+        leadMinutes: Int,
+        dedupMode: ImportDedupMode,
+        collectionColor: Int = CalendarPalette.DEFAULT_COLOR,
+        targetExistingXiaoAiTable: Boolean = false
+    ): CombinedImportSummary = withContext(Dispatchers.IO) {
+        val calResult = if (toCalendar) {
+            CalendarImporter.importSchedule(
+                context = appContext,
+                schedule = schedule,
+                dedupMode = dedupMode,
+                reminderMinutes = leadMinutes,
+                collectionColor = collectionColor
+            )
+        } else null
+
+        val xiaoAiResult = if (toXiaoAi) {
+            XiaoAiCourseImporter.importSchedule(
+                schedule = schedule,
+                targetExistingTable = targetExistingXiaoAiTable
+            )
+        } else null
+
+        reminderStore.mergeFromSchedule(
+            schedule = schedule,
+            dedupMode = dedupMode,
+            enabled = enableReminder,
+            leadMinutes = leadMinutes
+        )
+        if (enableReminder) {
+            val smartCfg = reminderStore.loadSmartAlarmConfig()
+            if (smartCfg.morningEnabled || smartCfg.noonEnabled) {
+                try {
+                    DeskClockAlarmSyncer.syncToDeskClock(appContext, forceManual = false)
+                } catch (_: Throwable) {
+                    // Best-effort auto-sync after schedule import
+                }
+            }
+        }
+
+        CombinedImportSummary(
+            scheduleName = schedule.name,
+            courseCount = schedule.courses.size,
+            calendarResult = calResult?.toDisplayModel(),
+            xiaoAiResult = xiaoAiResult?.toDisplayModel(schedule.name)
+        )
+    }
+
+    suspend fun listManagedCollections(): List<CalendarCollectionItem> =
+        CalendarImporter.listManagedCollections(appContext).map { it.toDisplayModel() }
+
+    suspend fun listAllReadableCalendars(): List<CalendarAccountItem> =
+        CalendarImporter.listAllReadableCalendars(appContext).map { it.toDisplayModel() }
+
+    suspend fun deleteManagedCollection(calendarId: Long): Boolean =
+        CalendarImporter.deleteCollection(appContext, calendarId)
+
+    suspend fun importBuiltInPreset(preset: CalendarPresetItem): Pair<CalendarImportSummary, String> {
+        val spec = CalendarPresetsCatalog.BUILT_IN_PRESETS.firstOrNull { it.key == preset.key }
+            ?: CalendarPresetSpec(
+                key = preset.key,
+                title = preset.title,
+                subtitle = preset.subtitle,
+                badge = preset.badge,
+                defaultColor = preset.defaultColor,
+                onlineIcsUrl = preset.onlineIcsUrl
+            )
+        val (events, note) = CalendarPresetsCatalog.loadPresetEvents(spec, preferOnline = true)
+        val res = CalendarImporter.importEventsAsCollection(
+            context = appContext,
+            collectionKey = spec.key,
+            displayName = spec.title,
+            colorInt = spec.defaultColor,
+            events = events,
+            reminderMinutes = 0,
+            replaceExisting = true
+        )
+        return res.toDisplayModel() to note
+    }
+
+    suspend fun importOnlineSubscription(
+        url: String,
+        customName: String?,
+        colorInt: Int
+    ): Result<CalendarImportSummary> {
+        return OnlineIcsFetcher.fetchEvents(url).map { (parsedName, events) ->
+            val finalName = customName?.takeIf { it.isNotBlank() } ?: parsedName
+            CalendarImporter.importEventsAsCollection(
+                context = appContext,
+                collectionKey = "sub_${url.trim().hashCode().toUInt()}",
+                displayName = finalName,
+                colorInt = colorInt,
+                events = events,
+                reminderMinutes = 0,
+                replaceExisting = true
+            ).toDisplayModel()
+        }
+    }
+
+    suspend fun exportCalendarToUri(
+        calendarId: Long,
+        calendarName: String,
+        outputUri: Uri
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        val result = CalendarIcsExporter.exportCalendarToIcs(appContext, calendarId, calendarName)
+            .mapCatching { (ics, count) ->
+                appContext.contentResolver.openOutputStream(outputUri)?.use { out ->
+                    out.write(ics.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: error("无法写入目标导出文件")
+                count
+            }
+        if (result.isFailure) {
+            try {
+                DocumentsContract.deleteDocument(appContext.contentResolver, outputUri)
+            } catch (_: Throwable) {
+                // Best-effort cleanup of empty SAF document on export failure
+            }
+        }
+        result
+    }
+
+    fun loadSmartAlarmConfig(): SmartAlarmConfigModel = reminderStore.loadSmartAlarmConfig().toDisplayModel()
+
+    fun saveSmartAlarmConfig(model: SmartAlarmConfigModel) {
+        reminderStore.saveSmartAlarmConfig(model.toDomainModel())
+    }
+
+    suspend fun previewSmartAlarms(configOverride: SmartAlarmConfigModel? = null): SmartAlarmSyncSummary {
+        return DeskClockAlarmSyncer.previewPlan(
+            context = appContext,
+            configOverride = configOverride?.toDomainModel()
+        ).toDisplayModel()
+    }
+
+    suspend fun syncSmartAlarms(forceManual: Boolean = true): SmartAlarmSyncSummary {
+        return DeskClockAlarmSyncer.syncToDeskClock(
+            context = appContext,
+            forceManual = forceManual
+        ).toDisplayModel()
+    }
+
+    suspend fun disableAllSmartAlarms(): SmartAlarmSyncSummary {
+        return DeskClockAlarmSyncer.disableAllManagedAlarms(appContext).toDisplayModel()
+    }
+
+    // ==================== Private helpers & domain <-> display mappers ====================
+
+    private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment
+
+    private fun resolveFileSize(uri: Uri): Long? = runCatching {
+        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }.getOrNull()
+
+    private fun CalendarCollectionInfo.toDisplayModel() = CalendarCollectionItem(
+        calendarId = calendarId,
+        collectionKey = collectionKey,
+        displayName = displayName,
+        color = color,
+        eventCount = eventCount
+    )
+
+    private fun CalendarAccountInfo.toDisplayModel() = CalendarAccountItem(
+        id = id,
+        accountName = accountName,
+        accountType = accountType,
+        displayName = displayName,
+        isPrimary = isPrimary,
+        color = color,
+        eventCount = eventCount,
+        isManagedCollection = isManagedCollection
+    )
+
+    private fun CalendarImportResult.toDisplayModel() = CalendarImportSummary(
+        success = success,
+        calendarId = calendarId,
+        calendarDisplayName = calendarDisplayName,
+        insertedCount = insertedCount,
+        replacedCount = replacedCount,
+        reminderMinutes = reminderMinutes,
+        errorMessage = errorMessage
+    )
+
+    private fun XiaoAiImportResult.toDisplayModel(tableName: String) = XiaoAiImportSummary(
+        success = success,
+        importedCount = courseCount,
+        tableName = tableName,
+        message = writtenPath,
+        errorMessage = errorMessage
+    )
+
+    private fun SmartClassAlarmConfig.toDisplayModel() = SmartAlarmConfigModel(
+        morningEnabled = morningEnabled,
+        morningLeadMinutes = morningLeadMinutes,
+        noonEnabled = noonEnabled,
+        noonLeadMinutes = noonLeadMinutes,
+        countdownEnabled = countdownEnabled,
+        countdownLeadMinutes = countdownLeadMinutes,
+        dismissedCountdownCourseId = dismissedCountdownCourseId,
+        dismissedCountdownCourseIds = dismissedCountdownCourseIds,
+        lastSyncedMorningDate = lastSyncedMorningDate,
+        lastSyncedMorningTime = lastSyncedMorningTime,
+        morningSuppressedDate = morningSuppressedDate,
+        lastSyncedNoonDate = lastSyncedNoonDate,
+        lastSyncedNoonTime = lastSyncedNoonTime,
+        noonSuppressedDate = noonSuppressedDate,
+        lastSyncSummary = lastSyncSummary,
+        lastSyncEpochMillis = lastSyncEpochMillis
+    )
+
+    private fun SmartAlarmConfigModel.toDomainModel() = SmartClassAlarmConfig(
+        morningEnabled = morningEnabled,
+        morningLeadMinutes = morningLeadMinutes,
+        noonEnabled = noonEnabled,
+        noonLeadMinutes = noonLeadMinutes,
+        countdownEnabled = countdownEnabled,
+        countdownLeadMinutes = countdownLeadMinutes,
+        dismissedCountdownCourseId = dismissedCountdownCourseId,
+        dismissedCountdownCourseIds = dismissedCountdownCourseIds,
+        lastSyncedMorningDate = lastSyncedMorningDate,
+        lastSyncedMorningTime = lastSyncedMorningTime,
+        morningSuppressedDate = morningSuppressedDate,
+        lastSyncedNoonDate = lastSyncedNoonDate,
+        lastSyncedNoonTime = lastSyncedNoonTime,
+        noonSuppressedDate = noonSuppressedDate,
+        lastSyncSummary = lastSyncSummary,
+        lastSyncEpochMillis = lastSyncEpochMillis
+    )
+
+    private fun PlannedSlotAlarm.toDisplayModel() = SmartAlarmPlanItem(
+        slot = when (slot) {
+            AlarmSlot.MORNING -> AlarmSlotModel.MORNING
+            AlarmSlot.NOON -> AlarmSlotModel.NOON
+        },
+        targetDateIso = targetDate.toString(),
+        shouldEnable = shouldEnable,
+        suppressedByUser = suppressedByUser,
+        timeText = timeText,
+        triggerEpochMillis = triggerEpochMillis,
+        label = label,
+        courseTitle = courseTitle,
+        courseStartTimeText = courseStartTime?.format(HHMM_FMT),
+        reason = reason
+    )
+
+    private fun CountdownEvaluation.toDisplayModel() = CountdownPreviewModel(
+        shouldShow = shouldShow,
+        active = active?.let {
+            ActiveCountdownModel(
+                courseId = it.courseId,
+                title = it.title,
+                location = it.location,
+                teacher = it.teacher,
+                startEpochMillis = it.startEpochMillis,
+                startTimeText = it.startTimeText,
+                remainingMinutes = it.remainingMinutes
+            )
+        },
+        nextTriggerEpochMillis = nextTriggerEpochMillis,
+        statusText = statusText
+    )
+
+    private fun SmartAlarmSyncResult.toDisplayModel() = SmartAlarmSyncSummary(
+        success = success,
+        sourceLabel = sourceLabel,
+        tableName = tableName,
+        morningPlan = plan.morning.toDisplayModel(),
+        noonPlan = plan.noon.toDisplayModel(),
+        nextRolloverEpochMillis = plan.nextRolloverEpochMillis,
+        countdown = countdown.toDisplayModel(),
+        config = config.toDisplayModel(),
+        summaryMessage = summaryMessage,
+        errorMessage = errorMessage
+    )
+}

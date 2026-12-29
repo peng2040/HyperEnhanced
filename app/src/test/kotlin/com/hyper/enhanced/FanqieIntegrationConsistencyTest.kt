@@ -1,7 +1,7 @@
 package com.hyper.enhanced
 
-import com.hyper.enhanced.fanqie.FanqieConstants
-import com.hyper.enhanced.root.HyperOsEnvironment
+import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.hook.HyperEnhancedHookCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,9 +20,14 @@ class FanqieIntegrationConsistencyTest {
     }
 
     @Test
-    fun coreRootAndFanqieConstantsStayInSync() {
-        assertEquals(FanqieConstants.PKG_FANQIE, HyperOsEnvironment.PKG_FANQIE)
-        assertEquals(FanqieConstants.PKG_STANDALONE, HyperOsEnvironment.PKG_FANQIE_STANDALONE)
+    fun hostCatalogAndHookCatalogCoverFanqie() {
+        assertEquals("com.dragon.read", HostCatalogRegistry.PKG_FANQIE)
+        assertEquals("dev.operit.fanqiehook", HostCatalogRegistry.PKG_FANQIE_STANDALONE)
+        val catalog = HyperEnhancedHookCatalog.buildDefault()
+        assertTrue(
+            "HyperEnhancedHookCatalog must register FanqieHookPlugin for com.dragon.read",
+            catalog.pluginsForPackage(HostCatalogRegistry.PKG_FANQIE).isNotEmpty()
+        )
     }
 
     @Test

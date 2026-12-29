@@ -1,0 +1,150 @@
+package com.hyper.enhanced.root
+
+enum class RootCapabilityLevel {
+    READ_ONLY,
+    HOST_CONFIG_WRITE,
+    FEATURE_DATA_WRITE,
+    PRIVILEGED_CONTROL
+}
+
+enum class ContentColumnType(val cliFlag: String) {
+    INT("i"),
+    LONG("l"),
+    STRING("s")
+}
+
+data class ContentBindValue(
+    val column: String,
+    val type: ContentColumnType,
+    val value: String
+)
+
+/**
+ * 通用、业务无关的 Root 原语动作集合。
+ */
+sealed interface RootAction {
+    val level: RootCapabilityLevel
+
+    data object CheckRootGranted : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data class ReadWhitelistedProp(val propName: String) : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data object ScanHealthFiles : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data class CheckHostDataDirPresent(val targetPackage: String) : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data class WriteSystemHookConfig(val content: String) : RootAction {
+        override val level = RootCapabilityLevel.HOST_CONFIG_WRITE
+    }
+
+    data class WriteHostHookConfig(
+        val targetPackage: String,
+        val content: String,
+        val includeDeviceProtected: Boolean = false
+    ) : RootAction {
+        override val level = RootCapabilityLevel.HOST_CONFIG_WRITE
+    }
+
+    data class WriteScopedFile(
+        val slotId: String,
+        val content: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class DeleteScopedFile(
+        val slotId: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class ReadScopedFile(
+        val slotId: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data class SendScopedBroadcast(
+        val broadcastId: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class QueryScopedContent(
+        val ruleId: String,
+        val externalIdColumn: String = "external_id",
+        val externalIds: Set<Int> = emptySet()
+    ) : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+    }
+
+    data class UpsertScopedContent(
+        val ruleId: String,
+        val existingRowId: Long?,
+        val externalId: Int,
+        val externalIdColumn: String = "external_id",
+        val values: List<ContentBindValue>,
+        val uriColumnChecks: Map<String, List<String>> = emptyMap()
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class DeleteScopedContent(
+        val ruleId: String,
+        val rowId: Long,
+        val externalIdColumn: String = "external_id",
+        val externalIds: Set<Int> = emptySet()
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class GrantSelfPermissions(
+        val selfPackageName: String,
+        val permissions: List<String>,
+        val appOps: Map<String, String> = emptyMap()
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+    }
+
+    data class ForceStopHostPackage(val targetPackage: String) : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+    }
+
+    data object RestartSystemUi : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+    }
+
+    data object RebootDevice : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+    }
+}
+
+data class RootDispatchResult(
+    val isSuccess: Boolean,
+    val code: Int,
+    val stdout: List<String> = emptyList(),
+    val stderr: List<String> = emptyList(),
+    val rejectedByPolicy: Boolean = false
+) {
+    val outputText: String get() = (stdout + stderr).joinToString("\n").trim()
+}
+
+data class RootAuditRecord(
+    val timestampMs: Long,
+    val callerId: String,
+    val actionName: String,
+    val level: RootCapabilityLevel,
+    val allowed: Boolean,
+    val success: Boolean,
+    val exitCode: Int,
+    val durationMs: Long,
+    val rejectReason: String? = null
+)

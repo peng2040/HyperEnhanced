@@ -5,13 +5,10 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import com.hyper.enhanced.reminder.ClassReminderScheduler
 import com.hyper.enhanced.reminder.ReminderNotifier
-import com.hyper.enhanced.root.RootRouter
-import com.hyper.enhanced.ui.clearAppIconMemoryCache
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -21,13 +18,14 @@ class HyperEnhancedApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        RootRouter.init()
+        AppCompositionRoot.init(this)
+
         appScope.launch {
             ReminderNotifier.ensureChannel(this@HyperEnhancedApp)
             ClassReminderScheduler.rescheduleNext(this@HyperEnhancedApp)
         }
 
-        runCatching {
+        try {
             XposedServiceHelper.registerListener(object : XposedServiceHelper.OnServiceListener {
                 override fun onServiceBind(service: XposedService) {
                     boundService = service
@@ -43,23 +41,25 @@ class HyperEnhancedApp : Application() {
                     _lsposedScopes.value = null
                 }
             })
+        } catch (_: Throwable) {
+            // Ignored when running outside LSPosed environment
         }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            clearAppIconMemoryCache()
+            AppCompositionRoot.clearAppIconCache()
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        clearAppIconMemoryCache()
+        AppCompositionRoot.clearAppIconCache()
     }
 
     companion object {
-        val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val appScope: CoroutineScope get() = AppCompositionRoot.appScope
 
         @Volatile
         private var boundService: XposedService? = null

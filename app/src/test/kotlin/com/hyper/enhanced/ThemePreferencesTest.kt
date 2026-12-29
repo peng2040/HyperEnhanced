@@ -3,13 +3,13 @@ package com.hyper.enhanced
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
-import com.hyper.enhanced.data.AppThemeMode
-import com.hyper.enhanced.data.HyperEnhancedRepository
-import com.hyper.enhanced.data.ModulePreferences
-import com.hyper.enhanced.ui.HYPER_MONET_KEY_COLORS
-import com.hyper.enhanced.ui.resolveMonetColorSpec
-import com.hyper.enhanced.ui.resolveMonetKeyColor
-import com.hyper.enhanced.ui.resolveMonetPaletteStyle
+import com.hyper.enhanced.data.api.AppThemeMode
+import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.local.SharedPrefsDataSource
+import com.hyper.enhanced.design.HYPER_MONET_KEY_COLORS
+import com.hyper.enhanced.design.resolveMonetColorSpec
+import com.hyper.enhanced.design.resolveMonetKeyColor
+import com.hyper.enhanced.design.resolveMonetPaletteStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,7 +31,7 @@ class ThemePreferencesTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("hyper_enhanced_prefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(SharedPrefsDataSource.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()
             .commit()
@@ -39,8 +39,8 @@ class ThemePreferencesTest {
 
     @Test
     fun defaultsEnableMonetAndLiquidGlass() {
-        val repo = HyperEnhancedRepository(context)
-        val loaded = repo.loadPreferences()
+        val source = SharedPrefsDataSource(context)
+        val loaded = source.load()
         assertTrue(loaded.enableMonet)
         assertTrue(loaded.enableLiquidGlass)
         assertTrue(loaded.enableBlur)
@@ -53,8 +53,8 @@ class ThemePreferencesTest {
 
     @Test
     fun themePreferencesRoundTripAndDoNotTriggerHookSync() {
-        val repo = HyperEnhancedRepository(context)
-        val base = repo.loadPreferences()
+        val source = SharedPrefsDataSource(context)
+        val base = source.load()
         val updated = base.copy(
             themeMode = AppThemeMode.DARK,
             enableMonet = false,
@@ -66,9 +66,9 @@ class ThemePreferencesTest {
             dynamicLogoShowTrack = false,
             dynamicLogoOpacityPercent = 62
         )
-        repo.savePreferences(updated, base)
+        source.save(updated, base)
 
-        val reloaded = repo.loadPreferences()
+        val reloaded = source.load()
         assertEquals(AppThemeMode.DARK, reloaded.themeMode)
         assertFalse(reloaded.enableMonet)
         assertEquals(3, reloaded.monetKeyColorIndex)
@@ -77,8 +77,8 @@ class ThemePreferencesTest {
         assertFalse(reloaded.enableLiquidGlass)
         assertFalse(reloaded.dynamicLogoShowTrack)
         assertEquals(62, reloaded.dynamicLogoOpacityPercent)
-        assertFalse(repo.hasHookConfigChanged(base, updated))
-        assertFalse(repo.hasNonThemeConfigChanged(base, updated))
+        assertFalse(source.hasHookConfigChanged(base, updated))
+        assertFalse(source.hasNonThemeConfigChanged(base, updated))
     }
 
     @Test
@@ -100,7 +100,7 @@ class ThemePreferencesTest {
 
     @Test
     fun loadPreferencesClampsCorruptedMonetIndices() {
-        context.getSharedPreferences("hyper_enhanced_prefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(SharedPrefsDataSource.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt("monet_key_color_index", 99)
             .putInt("monet_palette_style", -5)
@@ -108,7 +108,7 @@ class ThemePreferencesTest {
             .putInt("dynamic_logo_opacity_percent", 180)
             .commit()
 
-        val loaded = HyperEnhancedRepository(context).loadPreferences()
+        val loaded = SharedPrefsDataSource(context).load()
         assertEquals(7, loaded.monetKeyColorIndex)
         assertEquals(0, loaded.monetPaletteStyle)
         assertEquals(1, loaded.monetColorSpec)

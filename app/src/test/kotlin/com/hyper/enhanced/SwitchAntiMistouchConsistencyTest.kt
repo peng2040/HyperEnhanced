@@ -2,7 +2,7 @@ package com.hyper.enhanced
 
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.hyper.enhanced.ui.HyperSwitchPreferenceInsideMargin
+import com.hyper.enhanced.design.HyperSwitchPreferenceInsideMargin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,13 +10,15 @@ import java.io.File
 
 class SwitchAntiMistouchConsistencyTest {
 
-    private fun resolveUiDir(): File {
-        val candidates = listOf(
-            File("src/main/kotlin/com/hyper/enhanced/ui"),
-            File("app/src/main/kotlin/com/hyper/enhanced/ui")
-        )
-        return candidates.firstOrNull { it.isDirectory }
-            ?: error("Cannot locate ui directory from CWD: ${File(".").absolutePath}")
+    private fun resolveRepoRoot(): File {
+        var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(4) {
+            if (File(dir, "settings.gradle.kts").isFile && File(dir, "core").isDirectory) {
+                return dir
+            }
+            dir = dir.parentFile ?: return dir
+        }
+        return File(System.getProperty("user.dir") ?: ".").absoluteFile
     }
 
     @Test
@@ -30,9 +32,18 @@ class SwitchAntiMistouchConsistencyTest {
 
     @Test
     fun allUiFilesUseHyperSwitchPreferenceInsteadOfRawSwitchPreference() {
-        val uiDir = resolveUiDir()
-        val ktFiles = uiDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue("Expected UI Kotlin files in ${uiDir.absolutePath}", ktFiles.isNotEmpty())
+        val repoRoot = resolveRepoRoot()
+        val uiSourceDirs = listOf(
+            File(repoRoot, "core/design/src/main/kotlin"),
+            File(repoRoot, "ui/shell/src/main/kotlin"),
+            File(repoRoot, "ui/debug/src/main/kotlin"),
+            File(repoRoot, "app/src/main/kotlin"),
+            File(repoRoot, "app-ui/src/main/kotlin")
+        )
+        val ktFiles = uiSourceDirs
+            .filter { it.isDirectory }
+            .flatMap { dir -> dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+        assertTrue("Expected UI Kotlin files across design/ui/app modules", ktFiles.isNotEmpty())
 
         val bareSwitchCallRegex = Regex("""(?<!Hyper)SwitchPreference\s*\(""")
         val rawImport = "top.yukonga.miuix.kmp.preference.SwitchPreference"
@@ -52,8 +63,11 @@ class SwitchAntiMistouchConsistencyTest {
 
     @Test
     fun hyperSwitchPreferenceDisablesRowClick() {
-        val cardFile = File(resolveUiDir(), "HyperCeilerCard.kt")
-        assertTrue("HyperCeilerCard.kt must exist", cardFile.isFile)
+        val cardFile = File(
+            resolveRepoRoot(),
+            "core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCeilerCard.kt"
+        )
+        assertTrue("HyperCeilerCard.kt must exist in :core:design", cardFile.isFile)
         val content = cardFile.readText()
         val fnIndex = content.indexOf("fun HyperSwitchPreference(")
         assertTrue("HyperSwitchPreference must be declared in HyperCeilerCard.kt", fnIndex >= 0)

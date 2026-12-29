@@ -1,18 +1,15 @@
 package com.hyper.enhanced
 
-import com.hyper.enhanced.data.DEFAULT_MEDIA_VOLUME_STEPS
-import com.hyper.enhanced.data.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-import com.hyper.enhanced.data.DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-import com.hyper.enhanced.data.HyperEnhancedRepository
-import com.hyper.enhanced.data.MAX_PREDICTIVE_BACK_CURVE_PERCENT
-import com.hyper.enhanced.data.MAX_PREDICTIVE_BACK_DISTANCE_DP
-import com.hyper.enhanced.data.MIN_PREDICTIVE_BACK_CURVE_PERCENT
-import com.hyper.enhanced.data.MIN_PREDICTIVE_BACK_DISTANCE_DP
-import com.hyper.enhanced.data.ModulePreferences
-import com.hyper.enhanced.fanqie.FanqieConstants
-import com.hyper.enhanced.passkey.PasskeyConstants
-import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.superlyric.SuperLyricConstants
+import com.hyper.enhanced.data.api.DEFAULT_MEDIA_VOLUME_STEPS
+import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.data.api.HostConfigJsonCodec
+import com.hyper.enhanced.data.api.MAX_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.api.MAX_PREDICTIVE_BACK_DISTANCE_DP
+import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_CURVE_PERCENT
+import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_DISTANCE_DP
+import com.hyper.enhanced.data.api.ModulePreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -25,15 +22,15 @@ import org.robolectric.annotation.Config
 
 /**
  * Locks down the exact JSON schema and gating semantics of `hyper_enhanced_hook_config.json`
- * written by [HyperEnhancedRepository.syncHookConfigToHosts] and consumed by Kotlin hooks
- * as well as native C++ `app/src/main/cpp/targets/miuihome/home_runtime.cpp`.
+ * written by [HostConfigOrchestrator] via [HostConfigJsonCodec] and consumed by Kotlin hooks
+ * as well as native C++ `native-runtime/src/main/cpp/targets/miuihome/home_runtime.cpp`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class HookConfigJsonCompatibilityTest {
 
     private val expectedKeys: Set<String> = setOf(
-        PasskeyConstants.KEY_GLOBAL_ENABLED,
+        HostCatalogRegistry.HookJsonKeys.GLOBAL_ENABLED,
         "systemMasterEnabled",
         "systemMediaVolumeStepsEnabled",
         "systemMediaVolumeSteps",
@@ -41,12 +38,12 @@ class HookConfigJsonCompatibilityTest {
         "calendarMasterEnabled",
         "xiaoAiMasterEnabled",
         "deskClockMasterEnabled",
-        PasskeyConstants.KEY_PASSKEY_MASTER,
-        SuperLyricConstants.KEY_MASTER_ENABLED,
-        SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED,
-        SuperLyricConstants.KEY_DISABLED_APPS,
-        SuperLyricConstants.KEY_LOG_LEVEL,
-        SuperLyricConstants.KEY_DEXKIT_CACHE_VERSION,
+        HostCatalogRegistry.HookJsonKeys.PASSKEY_MASTER_ENABLED,
+        HostCatalogRegistry.HookJsonKeys.SUPERLYRIC_MASTER_ENABLED,
+        HostCatalogRegistry.HookJsonKeys.SUPERLYRIC_SYSTEM_SERVICE_ENABLED,
+        HostCatalogRegistry.HookJsonKeys.SUPERLYRIC_DISABLED_APPS,
+        HostCatalogRegistry.HookJsonKeys.SUPERLYRIC_LOG_LEVEL,
+        HostCatalogRegistry.HookJsonKeys.SUPERLYRIC_DEXKIT_CACHE_VERSION,
         "settingsMasterEnabled",
         "settingsShowGoogleEntry",
         "miuiHomeMasterEnabled",
@@ -58,11 +55,11 @@ class HookConfigJsonCompatibilityTest {
         "contactsMasterEnabled",
         "contactsBlockBusinessHallAds",
         "contactsDisableOfflineConfig",
-        FanqieConstants.KEY_MASTER_ENABLED,
-        FanqieConstants.KEY_BLOCK_ADS,
-        FanqieConstants.KEY_PURIFY_UI,
-        FanqieConstants.KEY_UNLOCK_LOCAL_VIP,
-        FanqieConstants.KEY_ANTI_DETECT,
+        HostCatalogRegistry.HookJsonKeys.FANQIE_MASTER_ENABLED,
+        HostCatalogRegistry.HookJsonKeys.FANQIE_BLOCK_ADS,
+        HostCatalogRegistry.HookJsonKeys.FANQIE_PURIFY_UI,
+        HostCatalogRegistry.HookJsonKeys.FANQIE_UNLOCK_LOCAL_VIP,
+        HostCatalogRegistry.HookJsonKeys.FANQIE_ANTI_DETECT,
         "calendarInjectIcsImport",
         "calendarInjectPresets",
         "calendarInjectExport",
@@ -74,10 +71,10 @@ class HookConfigJsonCompatibilityTest {
         "xiaoAiMusicExcludePackages",
         "deskClockInjectAlarmControl",
         "deskClockShowManagedAlarmHint",
-        PasskeyConstants.KEY_SYSTEM_SERVER,
-        PasskeyConstants.KEY_SETTINGS,
-        PasskeyConstants.KEY_SECURITY_CENTER,
-        PasskeyConstants.KEY_SCANNER
+        HostCatalogRegistry.HookJsonKeys.PASSKEY_SYSTEM_SERVER,
+        HostCatalogRegistry.HookJsonKeys.PASSKEY_SETTINGS,
+        HostCatalogRegistry.HookJsonKeys.PASSKEY_SECURITY_CENTER,
+        HostCatalogRegistry.HookJsonKeys.PASSKEY_SCANNER
     )
 
     private fun JSONObject.keysSet(): Set<String> = keys().asSequence().toSet()
@@ -86,19 +83,17 @@ class HookConfigJsonCompatibilityTest {
 
     @Test
     fun defaultPreferences_emitExact45KeysWithExpectedTypesAndValues() {
-        val json = JSONObject(HyperEnhancedRepository.buildHookConfigJson(ModulePreferences()))
+        val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
 
         assertEquals(45, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
-        // Global & System
         assertTrue(json.get("globalEnabled") is Boolean && json.getBoolean("globalEnabled"))
         assertTrue(json.get("systemMasterEnabled") is Boolean && json.getBoolean("systemMasterEnabled"))
         assertTrue(json.get("systemMediaVolumeStepsEnabled") is Boolean && !json.getBoolean("systemMediaVolumeStepsEnabled"))
         assertEquals(DEFAULT_MEDIA_VOLUME_STEPS, json.getInt("systemMediaVolumeSteps"))
         assertTrue(json.get("systemMediaVolumeSyncControlCenter") is Boolean && !json.getBoolean("systemMediaVolumeSyncControlCenter"))
 
-        // Masters
         assertTrue(json.getBoolean("calendarMasterEnabled"))
         assertTrue(json.getBoolean("xiaoAiMasterEnabled"))
         assertTrue(json.getBoolean("deskClockMasterEnabled"))
@@ -110,32 +105,26 @@ class HookConfigJsonCompatibilityTest {
         assertTrue(json.getBoolean("contactsMasterEnabled"))
         assertTrue(json.getBoolean("fanqieMasterEnabled"))
 
-        // SuperLyric
         assertTrue(json.getBoolean("superLyricSystemServiceEnabled"))
         assertEquals(emptyList<String>(), json.getJSONArray("superLyricDisabledApps").toStringList())
         assertEquals(0, json.getInt("superLyricLogLevel"))
         assertEquals(0, json.getInt("superLyricDexKitCacheVersion"))
 
-        // Settings
         assertFalse(json.getBoolean("settingsShowGoogleEntry"))
 
-        // MIUI Home (keys also parsed by native home_runtime.cpp)
         assertTrue(json.getBoolean("miuiHomeFixPredictiveBack"))
         assertEquals(DEFAULT_PREDICTIVE_BACK_DISTANCE_DP, json.getInt("miuiHomePredictiveBackDistanceDp"))
         assertEquals(DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT, json.getInt("miuiHomePredictiveBackCurvePercent"))
 
-        // SecurityCenter & Contacts
         assertTrue(json.getBoolean("securityCenterRestoreNetworkAssistant"))
         assertTrue(json.getBoolean("contactsBlockBusinessHallAds"))
         assertTrue(json.getBoolean("contactsDisableOfflineConfig"))
 
-        // Fanqie
         assertTrue(json.getBoolean("fanqieBlockAds"))
         assertTrue(json.getBoolean("fanqiePurifyUi"))
         assertTrue(json.getBoolean("fanqieUnlockLocalVip"))
         assertTrue(json.getBoolean("fanqieAntiDetect"))
 
-        // Calendar / XiaoAi / DeskClock
         assertTrue(json.getBoolean("calendarInjectIcsImport"))
         assertTrue(json.getBoolean("calendarInjectPresets"))
         assertTrue(json.getBoolean("calendarInjectExport"))
@@ -148,7 +137,6 @@ class HookConfigJsonCompatibilityTest {
         assertTrue(json.getBoolean("deskClockInjectAlarmControl"))
         assertTrue(json.getBoolean("deskClockShowManagedAlarmHint"))
 
-        // Passkey targets
         assertTrue(json.getBoolean("passkeySystemServer"))
         assertTrue(json.getBoolean("passkeySettings"))
         assertTrue(json.getBoolean("passkeySecurityCenter"))
@@ -185,11 +173,10 @@ class HookConfigJsonCompatibilityTest {
             passkeyScanner = true,
             superLyricSystemServiceEnabled = true
         )
-        val json = JSONObject(HyperEnhancedRepository.buildHookConfigJson(prefs))
+        val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs))
         assertEquals(expectedKeys, json.keysSet())
 
         assertFalse(json.getBoolean("globalEnabled"))
-        // Raw master flags are preserved as stored
         assertTrue(json.getBoolean("systemMasterEnabled"))
         assertTrue(json.getBoolean("calendarMasterEnabled"))
         assertTrue(json.getBoolean("xiaoAiMasterEnabled"))
@@ -200,11 +187,9 @@ class HookConfigJsonCompatibilityTest {
         assertTrue(json.getBoolean("contactsMasterEnabled"))
         assertTrue(json.getBoolean("fanqieMasterEnabled"))
 
-        // Computed master aggregates turn false when globalEnabled is false
         assertFalse(json.getBoolean("passkeyMasterEnabled"))
         assertFalse(json.getBoolean("superLyricMasterEnabled"))
 
-        // Every gated sub-flag evaluates to false
         val gatedSubFlags = listOf(
             "systemMediaVolumeStepsEnabled",
             "systemMediaVolumeSyncControlCenter",
@@ -239,15 +224,14 @@ class HookConfigJsonCompatibilityTest {
 
     @Test
     fun masterSwitchesAndDerivedAggregates_followExactCrossScopeGating() {
-        // Disable systemMasterEnabled only; passkey still active via settings/sec/scanner
         val noSystem = ModulePreferences(
             systemMasterEnabled = false,
             systemMediaVolumeStepsEnabled = true,
             systemMediaVolumeSyncControlCenter = true,
             superLyricSystemServiceEnabled = true,
-            superLyricDisabledApps = HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.toSet()
+            superLyricDisabledApps = HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.toSet()
         )
-        val noSystemJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(noSystem))
+        val noSystemJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(noSystem))
         assertFalse(noSystemJson.getBoolean("systemMediaVolumeStepsEnabled"))
         assertFalse(noSystemJson.getBoolean("systemMediaVolumeSyncControlCenter"))
         assertFalse(noSystemJson.getBoolean("passkeySystemServer"))
@@ -255,29 +239,26 @@ class HookConfigJsonCompatibilityTest {
         assertFalse(noSystemJson.getBoolean("superLyricSystemServiceEnabled"))
         assertFalse(noSystemJson.getBoolean("superLyricMasterEnabled"))
 
-        // If at least one music package remains enabled, superLyricMasterEnabled stays true
         val oneMusicLeft = noSystem.copy(
-            superLyricDisabledApps = HyperOsEnvironment.SUPERLYRIC_MUSIC_PACKAGES.drop(1).toSet()
+            superLyricDisabledApps = HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.drop(1).toSet()
         )
-        val oneMusicJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(oneMusicLeft))
+        val oneMusicJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(oneMusicLeft))
         assertTrue(oneMusicJson.getBoolean("superLyricMasterEnabled"))
         assertFalse(oneMusicJson.getBoolean("superLyricSystemServiceEnabled"))
 
-        // All four passkey targets gated off -> passkeyMasterEnabled false
         val allPasskeyOff = ModulePreferences(
             systemMasterEnabled = false,
             settingsMasterEnabled = false,
             securityCenterMasterEnabled = false,
             scannerMasterEnabled = false
         )
-        val allPasskeyOffJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(allPasskeyOff))
+        val allPasskeyOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(allPasskeyOff))
         assertFalse(allPasskeyOffJson.getBoolean("passkeyMasterEnabled"))
         assertFalse(allPasskeyOffJson.getBoolean("passkeySystemServer"))
         assertFalse(allPasskeyOffJson.getBoolean("passkeySettings"))
         assertFalse(allPasskeyOffJson.getBoolean("passkeySecurityCenter"))
         assertFalse(allPasskeyOffJson.getBoolean("passkeyScanner"))
 
-        // Independent masters gate their own sub-flags
         val individualMastersOff = ModulePreferences(
             calendarMasterEnabled = false,
             xiaoAiMasterEnabled = false,
@@ -289,7 +270,7 @@ class HookConfigJsonCompatibilityTest {
             contactsMasterEnabled = false,
             fanqieMasterEnabled = false
         )
-        val offJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(individualMastersOff))
+        val offJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(individualMastersOff))
         assertFalse(offJson.getBoolean("calendarInjectIcsImport"))
         assertFalse(offJson.getBoolean("calendarInjectPresets"))
         assertFalse(offJson.getBoolean("calendarInjectExport"))
@@ -314,7 +295,7 @@ class HookConfigJsonCompatibilityTest {
     fun numericSanitizationSortingAndNativeHomeKeys_areLocked() {
         val prefs = ModulePreferences(
             systemMediaVolumeStepsEnabled = true,
-            systemMediaVolumeSteps = 42, // unsupported -> fallback to DEFAULT_MEDIA_VOLUME_STEPS (30)
+            systemMediaVolumeSteps = 42,
             systemMediaVolumeSyncControlCenter = true,
             superLyricLogLevel = 99,
             superLyricDexKitCacheVersion = -5,
@@ -324,7 +305,7 @@ class HookConfigJsonCompatibilityTest {
             xiaoAiMusicIncludePackages = setOf("pkg.c", "pkg.a"),
             xiaoAiMusicExcludePackages = setOf("pkg.z", "pkg.b")
         )
-        val highJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(prefs))
+        val highJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs))
         assertEquals(DEFAULT_MEDIA_VOLUME_STEPS, highJson.getInt("systemMediaVolumeSteps"))
         assertTrue(highJson.getBoolean("systemMediaVolumeStepsEnabled"))
         assertTrue(highJson.getBoolean("systemMediaVolumeSyncControlCenter"))
@@ -337,18 +318,17 @@ class HookConfigJsonCompatibilityTest {
         assertEquals(listOf("pkg.b", "pkg.z"), highJson.getJSONArray("xiaoAiMusicExcludePackages").toStringList())
 
         val lowPrefs = prefs.copy(
-            systemMediaVolumeSteps = 150, // supported
+            systemMediaVolumeSteps = 150,
             superLyricLogLevel = -3,
             miuiHomePredictiveBackDistanceDp = 1,
             miuiHomePredictiveBackCurvePercent = 9999
         )
-        val lowJson = JSONObject(HyperEnhancedRepository.buildHookConfigJson(lowPrefs))
+        val lowJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(lowPrefs))
         assertEquals(150, lowJson.getInt("systemMediaVolumeSteps"))
         assertEquals(0, lowJson.getInt("superLyricLogLevel"))
         assertEquals(MIN_PREDICTIVE_BACK_DISTANCE_DP, lowJson.getInt("miuiHomePredictiveBackDistanceDp"))
         assertEquals(MAX_PREDICTIVE_BACK_CURVE_PERCENT, lowJson.getInt("miuiHomePredictiveBackCurvePercent"))
 
-        // Verify the 5 exact keys consumed by app/src/main/cpp/targets/miuihome/home_runtime.cpp
         val nativeHomeKeys = setOf(
             "globalEnabled",
             "miuiHomeMasterEnabled",

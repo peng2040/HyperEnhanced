@@ -1,9 +1,9 @@
 package com.hyper.enhanced
 
-import com.hyper.enhanced.root.HyperOsEnvironment
-import com.hyper.enhanced.ui.HyperRoute
-import com.hyper.enhanced.ui.buildRelatedSettings
-import com.hyper.enhanced.ui.navigateToPackage
+import com.hyper.enhanced.data.api.HostCatalogRegistry
+import com.hyper.enhanced.ui.shell.model.HyperRoute
+import com.hyper.enhanced.ui.shell.model.buildRelatedSettings
+import com.hyper.enhanced.ui.shell.model.navigateToPackage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,17 +14,17 @@ class PackageSectionAndRelatedSettingsTest {
     @Test
     fun passkeyGroupRelatedSettingsListOtherThreePackages() {
         val passkeyPackages = listOf(
-            HyperOsEnvironment.PKG_SYSTEM,
-            HyperOsEnvironment.PKG_SETTINGS,
-            HyperOsEnvironment.PKG_SECURITY_CENTER,
-            HyperOsEnvironment.PKG_XIAOMI_SCANNER
+            HostCatalogRegistry.PKG_SYSTEM,
+            HostCatalogRegistry.PKG_SETTINGS,
+            HostCatalogRegistry.PKG_SECURITY_CENTER,
+            HostCatalogRegistry.PKG_XIAOMI_SCANNER
         )
         passkeyPackages.forEach { current ->
             val links = buildRelatedSettings(current, installedMusicPackages = emptySet())
             val expected = buildSet {
                 addAll(passkeyPackages.filter { it != current })
-                if (current == HyperOsEnvironment.PKG_SECURITY_CENTER) {
-                    add(HyperOsEnvironment.PKG_CONTACTS)
+                if (current == HostCatalogRegistry.PKG_SECURITY_CENTER) {
+                    add(HostCatalogRegistry.PKG_CONTACTS)
                 }
             }
             assertEquals(
@@ -38,16 +38,16 @@ class PackageSectionAndRelatedSettingsTest {
 
     @Test
     fun contactsLinksToSecurityCenter() {
-        val links = buildRelatedSettings(HyperOsEnvironment.PKG_CONTACTS, installedMusicPackages = emptySet())
-        assertEquals(listOf(HyperOsEnvironment.PKG_SECURITY_CENTER), links.map { it.packageName })
+        val links = buildRelatedSettings(HostCatalogRegistry.PKG_CONTACTS, installedMusicPackages = emptySet())
+        assertEquals(listOf(HostCatalogRegistry.PKG_SECURITY_CENTER), links.map { it.packageName })
     }
 
     @Test
     fun scheduleGroupRelatedSettingsListOtherTwoPackages() {
         val schedulePackages = listOf(
-            HyperOsEnvironment.PKG_CALENDAR,
-            HyperOsEnvironment.PKG_XIAOAI,
-            HyperOsEnvironment.PKG_DESKCLOCK
+            HostCatalogRegistry.PKG_CALENDAR,
+            HostCatalogRegistry.PKG_XIAOAI,
+            HostCatalogRegistry.PKG_DESKCLOCK
         )
         schedulePackages.forEach { current ->
             val links = buildRelatedSettings(current, installedMusicPackages = emptySet())
@@ -64,47 +64,44 @@ class PackageSectionAndRelatedSettingsTest {
     @Test
     fun superLyricLinksSystemAndInstalledMusicAppsBidirectionally() {
         val installed = setOf("com.miui.player", "com.netease.cloudmusic")
-        val systemLinks = buildRelatedSettings(HyperOsEnvironment.PKG_SYSTEM, installed)
+        val systemLinks = buildRelatedSettings(HostCatalogRegistry.PKG_SYSTEM, installed)
         val systemTargetPkgs = systemLinks.map { it.packageName }
         assertEquals(systemTargetPkgs.size, systemTargetPkgs.distinct().size)
-        assertTrue(HyperOsEnvironment.PKG_SETTINGS in systemTargetPkgs)
-        assertTrue(HyperOsEnvironment.PKG_SECURITY_CENTER in systemTargetPkgs)
-        assertTrue(HyperOsEnvironment.PKG_XIAOMI_SCANNER in systemTargetPkgs)
+        assertTrue(HostCatalogRegistry.PKG_SETTINGS in systemTargetPkgs)
+        assertTrue(HostCatalogRegistry.PKG_SECURITY_CENTER in systemTargetPkgs)
+        assertTrue(HostCatalogRegistry.PKG_XIAOMI_SCANNER in systemTargetPkgs)
         assertTrue("com.miui.player" in systemTargetPkgs)
         assertTrue("com.netease.cloudmusic" in systemTargetPkgs)
-        assertTrue(HyperOsEnvironment.PKG_SYSTEM !in systemTargetPkgs)
+        assertTrue(HostCatalogRegistry.PKG_SYSTEM !in systemTargetPkgs)
 
         val playerLinks = buildRelatedSettings("com.miui.player", installed)
-        assertEquals(listOf(HyperOsEnvironment.PKG_SYSTEM), playerLinks.map { it.packageName })
+        assertEquals(listOf(HostCatalogRegistry.PKG_SYSTEM), playerLinks.map { it.packageName })
     }
 
     @Test
     fun fanqieHasNoRelatedSettingsLinks() {
-        val links = buildRelatedSettings(HyperOsEnvironment.PKG_FANQIE, setOf("com.miui.player"))
+        val links = buildRelatedSettings(HostCatalogRegistry.PKG_FANQIE, setOf("com.miui.player"))
         assertTrue("Fanqie should have no cross-package related links", links.isEmpty())
     }
 
     @Test
     fun navigateToPackagePopsToExistingOrPushesNewAndNoOpsOnTop() {
         val main = HyperRoute.Main
-        val sys = HyperRoute.HostApp(HyperOsEnvironment.PKG_SYSTEM)
-        val settings = HyperRoute.HostApp(HyperOsEnvironment.PKG_SETTINGS)
-        val scanner = HyperRoute.HostApp(HyperOsEnvironment.PKG_XIAOMI_SCANNER)
+        val sys = HyperRoute.HostApp(HostCatalogRegistry.PKG_SYSTEM)
+        val settings = HyperRoute.HostApp(HostCatalogRegistry.PKG_SETTINGS)
+        val scanner = HyperRoute.HostApp(HostCatalogRegistry.PKG_XIAOMI_SCANNER)
 
         val stack = navBackStackOf(main)
         stack.navigateToPackage(sys)
         assertEquals(listOf(main, sys), stack.toList())
 
-        // No-op when already on top
         stack.navigateToPackage(sys)
         assertEquals(listOf(main, sys), stack.toList())
 
-        // Push new sibling packages
         stack.navigateToPackage(settings)
         stack.navigateToPackage(scanner)
         assertEquals(listOf(main, sys, settings, scanner), stack.toList())
 
-        // Jump back to existing package pops intermediate routes
         stack.navigateToPackage(sys)
         assertEquals(listOf(main, sys), stack.toList())
     }

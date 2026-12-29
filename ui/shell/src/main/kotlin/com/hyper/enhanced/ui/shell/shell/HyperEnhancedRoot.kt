@@ -1,0 +1,348 @@
+package com.hyper.enhanced.ui.shell.shell
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.LocalAppIconProvider
+import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.design.FeedbackBannerMessage
+import com.hyper.enhanced.design.HyperAppTheme
+import com.hyper.enhanced.design.HyperFeedbackPillOverlay
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.shell.model.HostShellActions
+import com.hyper.enhanced.ui.shell.model.HyperRoute
+import com.hyper.enhanced.ui.shell.model.computeEnabledFeatureCount
+import com.hyper.enhanced.ui.shell.model.navigateToPackage
+import com.hyper.enhanced.ui.shell.model.popSafe
+import com.hyper.enhanced.ui.shell.model.pushUnique
+import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
+import com.hyper.enhanced.ui.shell.settings.AboutScreen
+import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
+import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
+import com.hyper.enhanced.ui.shell.settings.XiaoAiMusicSourcesScreen
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
+
+@Composable
+fun HyperEnhancedRoot(
+    env: HostEnvironmentSnapshot?,
+    lsposedFramework: String,
+    prefs: ModulePreferences,
+    buildInfo: AppBuildInfo,
+    actions: HostShellActions,
+    appIconProvider: LocalAppIconProvider? = null,
+    feedbackBanner: FeedbackBannerMessage? = null
+) {
+    val haptics = rememberHyperHaptics()
+    val coroutineScope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val navBackStack = rememberNavBackStack<HyperRoute>(HyperRoute.Main)
+    val isOnRootRoute by remember(navBackStack) { derivedStateOf { navBackStack.size <= 1 } }
+    var replayOnboarding by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val navItems = remember {
+        listOf(
+            HyperNavTab("主页", MiuixIcons.Symbol.HomeScreen),
+            HyperNavTab("设置", MiuixIcons.Symbol.Settings),
+            HyperNavTab("关于", MiuixIcons.Symbol.Info)
+        )
+    }
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(pagerState.currentPage) }
+    var isTabNavigating by remember { mutableStateOf(false) }
+    var tabNavJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(pagerState.currentPage, isTabNavigating) {
+        if (!isTabNavigating && selectedTab != pagerState.currentPage) {
+            selectedTab = pagerState.currentPage
+        }
+    }
+    fun navigateToTab(targetIndex: Int) {
+        val clamped = targetIndex.coerceIn(0, navItems.lastIndex)
+        if (clamped == selectedTab && pagerState.currentPage == clamped) return
+        tabNavJob?.cancel()
+        selectedTab = clamped
+        isTabNavigating = true
+        tabNavJob = coroutineScope.launch {
+            val myJob = coroutineContext.job
+            try {
+                pagerState.springAnimateToPage(clamped)
+            } finally {
+                if (tabNavJob == myJob) {
+                    isTabNavigating = false
+                    if (pagerState.currentPage != clamped) {
+                        selectedTab = pagerState.currentPage
+                    }
+                }
+            }
+        }
+    }
+
+    val isOnHomeTab = selectedTab == 0
+    val enabledFeatureCount = remember(prefs, env) { computeEnabledFeatureCount(prefs, env) }
+    val designConfig = remember(prefs) { prefs.toDesignThemeConfig() }
+
+    CompositionLocalProvider(LocalShellAppIconProvider provides appIconProvider) {
+        HyperAppTheme(config = designConfig) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize()
+            ) { _ ->
+                val showOnboarding = !prefs.legalAccepted || !prefs.onboardingCompleted || replayOnboarding
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (showOnboarding) {
+                        OnboardingFlowScreen(
+                            requireLegalAgreement = !prefs.legalAccepted,
+                            onGrantPermissionsRoot = {
+                                haptics.confirm()
+                                actions.onGrantPermissionsRoot()
+                            },
+                            onExitApp = actions::onExitApp,
+                            onAcceptLegal = {
+                                actions.onUpdatePrefs(prefs.copy(legalAccepted = true))
+                            },
+                            onCompleteOnboarding = {
+                                replayOnboarding = false
+                                if (!prefs.legalAccepted || !prefs.onboardingCompleted) {
+                                    actions.onUpdatePrefs(prefs.copy(legalAccepted = true, onboardingCompleted = true))
+                                }
+                            }
+                        )
+                    } else {
+                        val navCornerRadius = rememberNavSystemCornerRadius()
+                        val navBackdropColor = MiuixTheme.colorScheme.background
+                        val navEffects = remember(navCornerRadius, navBackdropColor) {
+                            NavDisplayEffects(
+                                enableCornerClip = true,
+                                cornerClipRadius = navCornerRadius,
+                                cornerClipMode = NavCornerClipMode.Leading,
+                                dimAmount = 0.5f,
+                                blockInputDuringTransition = false,
+                                backdropColor = navBackdropColor
+                            )
+                        }
+                        val swipeBackDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                            NavSwipeDirection.RightToLeft
+                        } else {
+                            NavSwipeDirection.LeftToRight
+                        }
+                        NavDisplay(
+                            backStack = navBackStack,
+                            modifier = Modifier.fillMaxSize(),
+                            onBack = { navBackStack.popSafe() },
+                            transition = NavTransitions.MiuixDefault,
+                            effects = navEffects
+                        ) {
+                            entry<HyperRoute.Main>(swipeDismiss = NavSwipeDirection.None) {
+                                BackHandler(enabled = isOnHomeTab && searchQuery.isNotEmpty()) {
+                                    searchQuery = ""
+                                }
+                                BackHandler(enabled = !isOnHomeTab) {
+                                    navigateToTab(0)
+                                }
+                                val navBackdrop = rememberLayerBackdrop()
+                                val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                val bottomNavPadding = navBarInset + 86.dp
+                                val isAboutActiveProvider = remember(pagerState) {
+                                    { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MiuixTheme.colorScheme.background)
+                                ) {
+                                    val pagerContainerModifier = if (prefs.enableBlur) {
+                                        Modifier
+                                            .fillMaxSize()
+                                            .layerBackdrop(navBackdrop)
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    }
+                                    Box(modifier = pagerContainerModifier) {
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            userScrollEnabled = false,
+                                            modifier = Modifier.fillMaxSize(),
+                                            beyondViewportPageCount = 2
+                                        ) { tab ->
+                                            when (tab) {
+                                                0 -> HomeAppsTab(
+                                                    env = env,
+                                                    lsposedFramework = lsposedFramework,
+                                                    prefs = prefs,
+                                                    searchQuery = searchQuery,
+                                                    onSearchQueryChange = { searchQuery = it },
+                                                    bottomNavPadding = bottomNavPadding,
+                                                    onRefreshEnv = {
+                                                        haptics.tap()
+                                                        actions.onRefreshEnv()
+                                                    },
+                                                    onToggleGlobalEnabled = { enabled ->
+                                                        haptics.tick()
+                                                        actions.onUpdatePrefs(prefs.copy(globalEnabled = enabled))
+                                                    },
+                                                    onOpenHostApp = { pkg ->
+                                                        navBackStack.pushUnique(HyperRoute.HostApp(pkg))
+                                                    },
+                                                    onRestartRegularScopes = {
+                                                        haptics.confirm()
+                                                        actions.onRestartRegularScopes()
+                                                    },
+                                                    onRestartSystemUi = {
+                                                        haptics.confirm()
+                                                        actions.onRestartSystemUi()
+                                                    },
+                                                    onRebootDevice = {
+                                                        haptics.confirm()
+                                                        actions.onRebootDevice()
+                                                    }
+                                                )
+                                                1 -> SettingsTab(
+                                                    prefs = prefs,
+                                                    env = env,
+                                                    bottomNavPadding = bottomNavPadding,
+                                                    onOpenThemeSettings = {
+                                                        haptics.tap()
+                                                        navBackStack.pushUnique(HyperRoute.ThemeSettings)
+                                                    },
+                                                    onGrantPermissionsRoot = {
+                                                        haptics.confirm()
+                                                        actions.onGrantPermissionsRoot()
+                                                    }
+                                                )
+                                                else -> AboutScreen(
+                                                    buildInfo = buildInfo,
+                                                    enableMonet = prefs.enableMonet,
+                                                    dynamicLogoShowTrack = prefs.dynamicLogoShowTrack,
+                                                    dynamicLogoOpacityPercent = prefs.dynamicLogoOpacityPercent,
+                                                    isActiveTabProvider = isAboutActiveProvider,
+                                                    bottomNavPadding = bottomNavPadding,
+                                                    onOpenUrl = actions::onOpenUrl,
+                                                    onOpenOnboarding = { replayOnboarding = true }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    HyperBottomNavigationBar(
+                                        items = navItems,
+                                        selectedIndex = selectedTab,
+                                        homeBadgeCount = if (prefs.showNavBadge) enabledFeatureCount else 0,
+                                        backdrop = navBackdrop,
+                                        enableBlur = prefs.enableBlur,
+                                        enableLiquidGlass = prefs.enableLiquidGlass,
+                                        onSelect = { targetIndex ->
+                                            if (targetIndex != selectedTab) {
+                                                haptics.tick()
+                                                navigateToTab(targetIndex)
+                                            }
+                                        },
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    )
+                                }
+                            }
+                            entry<HyperRoute.HostApp>(swipeDismiss = swipeBackDirection) { route ->
+                                HostAppDetailScreen(
+                                    packageName = route.packageName,
+                                    env = env,
+                                    prefs = prefs,
+                                    onProbeSuperLyric = actions::onProbeSuperLyric,
+                                    onBack = { navBackStack.popSafe() },
+                                    onRefreshEnv = {
+                                        haptics.tap()
+                                        actions.onRefreshEnv()
+                                    },
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onRebootDevice = {
+                                        haptics.confirm()
+                                        actions.onRebootDevice()
+                                    },
+                                    onOpenXiaoAiMusicSources = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
+                                    },
+                                    onNavigateToHostApp = { targetPkg ->
+                                        haptics.tap()
+                                        navBackStack.navigateToPackage(HyperRoute.HostApp(targetPkg))
+                                    },
+                                    onConfirmRestartApp = { pkg, name ->
+                                        haptics.confirm()
+                                        actions.onRestartHostApp(pkg, name)
+                                    }
+                                )
+                            }
+                            entry<HyperRoute.ThemeSettings>(swipeDismiss = swipeBackDirection) {
+                                ThemeSettingsScreen(
+                                    prefs = prefs,
+                                    onBack = { navBackStack.popSafe() },
+                                    onUpdatePrefs = actions::onUpdatePrefs
+                                )
+                            }
+                            entry<HyperRoute.XiaoAiMusicSources>(swipeDismiss = swipeBackDirection) {
+                                XiaoAiMusicSourcesScreen(
+                                    prefs = prefs,
+                                    onScanApps = actions::onScanMusicApps,
+                                    onBack = { navBackStack.popSafe() },
+                                    onUpdatePrefs = actions::onUpdatePrefs
+                                )
+                            }
+                        }
+                    }
+
+                    val feedbackBottomOffset = when {
+                        showOnboarding -> 92.dp
+                        isOnRootRoute -> 72.dp
+                        else -> 24.dp
+                    }
+                    HyperFeedbackPillOverlay(
+                        feedbackBanner = feedbackBanner,
+                        onDismiss = actions::onDismissFeedback,
+                        bottomOffset = feedbackBottomOffset,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        }
+    }
+}

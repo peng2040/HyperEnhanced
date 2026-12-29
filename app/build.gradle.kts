@@ -33,20 +33,6 @@ android {
     namespace = "com.hyper.enhanced"
     compileSdk = 37
 
-    val localProps = Properties().apply {
-        val f = rootProject.file("local.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
-    }
-    val sdkDirPath = localProps.getProperty("sdk.dir") ?: System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
-    val hasSdkNdk = sdkDirPath != null && File(sdkDirPath, "ndk").exists() && (File(sdkDirPath, "ndk").listFiles()?.isNotEmpty() == true)
-    if (System.getenv("ANDROID_NDK_HOME").isNullOrBlank() && !hasSdkNdk) {
-        val fallbackNdk = File("D:/Libs/android-sdk/ndk/27.2.12479018")
-        if (fallbackNdk.exists()) {
-            ndkVersion = "27.2.12479018"
-            ndkPath = fallbackNdk.absolutePath
-        }
-    }
-
     defaultConfig {
         applicationId = "com.hyper.enhanced"
         minSdk = 35
@@ -55,18 +41,6 @@ android {
         versionName = "1.1.0-RC1"
         ndk {
             abiFilters += "arm64-v8a"
-        }
-        externalNativeBuild {
-            cmake {
-                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 
@@ -117,7 +91,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        prefab = true
     }
 
     compileOptions {
@@ -131,45 +104,59 @@ android {
 }
 
 dependencies {
-    implementation(project(":core-ics"))
-    implementation(project(":core-root"))
-    implementation(project(":core-hook"))
-    implementation(project(":feature-calendar"))
-    implementation(project(":feature-xiaoai"))
-    implementation(project(":feature-reminder"))
-    implementation(project(":feature-passkey"))
-    implementation(project(":feature-superlyric"))
-    implementation(project(":feature-fanqie"))
+    // L0
+    implementation(project(":core:contract"))
+    implementation(project(":core:logging"))
+    implementation(project(":core:ics"))
+    implementation(project(":core:design"))
+    implementation(project(":core:root"))
+    implementation(project(":native-runtime"))
 
+    // L1
+    implementation(project(":platform:root-api"))
+    implementation(project(":platform:hook-catalog"))
+    implementation(project(":platform:diagnostics"))
+
+    // L2-lower (Data: local only, never :data:template)
+    implementation(project(":data:api"))
+    implementation(project(":data:local"))
+
+    // L2-upper (UI track)
+    implementation(project(":ui:shell"))
+    implementation(project(":ui:debug"))
+
+    // L2-upper (Business Domain track)
+    implementation(project(":features:calendar:domain"))
+    implementation(project(":features:xiaoai:domain"))
+    implementation(project(":features:reminder:domain"))
+
+    // L3 (Xposed entry assembler)
+    implementation(project(":entry-xposed"))
+
+    // Xposed service binding (App process -> LSPosed service)
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
-    implementation(libs.shadowhook)
 
+    // Coroutines & JSON
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Minimal Compose & Activity wiring for thin shell Activities
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-
     implementation(libs.miuix.ui.android)
-    implementation(libs.miuix.preference.android)
-    implementation(libs.miuix.icons.symbol.android)
-    implementation(libs.miuix.blur.android)
-    implementation(libs.miuix.squircle.android)
-    implementation(libs.miuix.nav.android)
-    implementation(libs.miuix.glass.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.miuix.nav.android)
+    testImplementation(libs.libxposed.api)
 }
 
 val apksOutputDir = rootProject.layout.projectDirectory.dir("APKS")

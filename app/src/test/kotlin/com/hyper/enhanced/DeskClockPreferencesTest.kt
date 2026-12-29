@@ -2,8 +2,8 @@ package com.hyper.enhanced
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.hyper.enhanced.data.HyperEnhancedRepository
-import com.hyper.enhanced.data.ModulePreferences
+import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.local.SharedPrefsDataSource
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,21 +18,21 @@ class DeskClockPreferencesTest {
     @Test
     fun deskClockManagedAlarmHint_defaultsPersistAndTriggerHookConfigChange() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val repo = HyperEnhancedRepository(context)
+        val source = SharedPrefsDataSource(context)
 
-        val initial = repo.loadPreferences()
+        val initial = source.load()
         assertTrue(initial.deskClockMasterEnabled)
         assertTrue(initial.deskClockInjectAlarmControl)
         assertTrue(initial.deskClockShowManagedAlarmHint)
 
         val disabledHint = initial.copy(deskClockShowManagedAlarmHint = false)
-        assertTrue(repo.hasHookConfigChanged(initial, disabledHint))
-        repo.savePreferences(disabledHint, initial)
+        assertTrue(source.hasHookConfigChanged(initial, disabledHint))
+        source.save(disabledHint, initial)
 
-        val reloaded = repo.loadPreferences()
+        val reloaded = source.load()
         assertTrue(reloaded.deskClockInjectAlarmControl)
         assertFalse(reloaded.deskClockShowManagedAlarmHint)
 
-        assertFalse(repo.hasHookConfigChanged(ModulePreferences(), ModulePreferences()))
+        assertFalse(source.hasHookConfigChanged(ModulePreferences(), ModulePreferences()))
     }
 }

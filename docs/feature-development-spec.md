@@ -8,7 +8,7 @@
 
 ### 1.1 先查现有能力与成熟方案
 开发任何新功能前，必须先完成两项核查并明确边界：
-1. **宿主原生与本地已有能力**：确认 HyperOS 4 目标应用 / 系统原生是否已内置相关入口、广播、ContentProvider 或可复用的项目内部模块（如 `:core-ics`、`:core-root`、`:feature-reminder`），能直接复用或桥接绝不重写。
+1. **宿主原生与本地已有能力**：确认 HyperOS 4 目标应用 / 系统原生是否已内置相关入口、广播、ContentProvider 或可复用的项目内部模块（如 `:core:ics`、`:platform:root-api`、`:core:hook-java`、`:features:reminder:domain`），能直接复用或桥接绝不重写。
 2. **GitHub / 社区成熟开源实现**：遇到复杂协议解析、UI 组件、渲染效果或系统底层 Hook 时，优先调研已有成熟开源项目，避免重复造轮子。
 
 ### 1.2 自研判定与小步快跑
@@ -17,47 +17,45 @@
 
 ### 1.3 开源整合与移植规范
 - **严禁凭摘要脑补或看懂后重写**：应查阅上游真实源码，在协议兼容前提下尽量原样移植已验证的核心文件，只编写最薄的胶水与配置适配层。
-- **版权与协议留痕**：保留原作者版权头与许可证声明；在 [AboutScreen.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/AboutScreen.kt) 中完成两处登记：
+- **版权与协议留痕**：保留原作者版权头与许可证声明；在 [AboutScreen.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/settings/AboutScreen.kt) 中完成两处登记：
   - `INTEGRATED_MODULES`（完整模块/核心能力移植）或 `OPEN_SOURCE_REFERENCES`（依赖库与数据源引用）；
   - 「开源协议与版权声明」弹窗中的具体项目名、作者、协议类型（如 `GPL-3.0`、`AGPL-3.0`、`LGPL-3.0`、`Apache-2.0`）与说明。
 
 ---
 
-## 2. 模块划分与接入边界
+## 2. 五层单向依赖架构与模块边界
 
-当前工程模块结构如下：
+工程采用严格的 **L0 → L4 五层单向依赖 DAG**，由 `build-logic` 中的 `:verifyModuleDependencies` 任务在构建期强制执行（0 环、0 白名单、0 违规）：
 
-| 模块 | 职责定位 |
-| --- | --- |
-| `:app` | MIUIX Compose 控制台、底部浮层、导航、主题、全局状态与 `XposedService` 绑定 |
-| `:core-root` | KernelSU / `libsu` 封装、文件写入、宿主进程重启与环境/健康状态探测 |
-| `:core-hook` | LSPosed (`libxposed 102`) 统一入口与轻量化 Hook 分发器 |
-| `:core-ics` | 纯 JVM RFC 5545 `.ics` 解析与课程结构推断引擎（含单元测试） |
-| `:feature-calendar` | 小米日历独立子日历合订集、预设与 `.ics` 导出（含单元测试） |
-| `:feature-xiaoai` | 超级小爱课表云端/本地序列化与 15 节作息同步（含单元测试） |
-| `:feature-reminder` | 课表读取、早课/午休智能闹钟、小米时钟同步与实时上课倒计时（含单元测试） |
-| `:feature-passkey` | 移植自 HyperPasskey 的通行密钥与自动填充增强（含按需 DexKit 与独立协调器） |
+| 层级 | 模块 | 职责与依赖边界 |
+| --- | --- | --- |
+| **L0（底座）** | `:core:contract`、`:core:logging`、`:core:ics`、`:core:design`、`:core:root`、`:core:hook-java`、`:native-runtime` | 5 大能力底座彼此 **0 依赖**，仅可单向依赖 `:core:contract` / `:core:logging`；`:core:root` 业务无关且策略一次性冻结 |
+| **L1（平台）** | `:platform:root-api`、`:platform:hook-catalog`、`:platform:diagnostics` | 仅依赖 L0（受控放行 `:platform:diagnostics -> :platform:hook-catalog`）；`:platform:root-api` 以 6 个强类型端口隐藏 `libsu` |
+| **L2-下层（数据）** | `:data:api`、`:data:local`、`:data:template` | 仅依赖 L0（`contract`/`logging`/`ics`）；`:data:local` 与 `:data:template` 实现 `:data:api` 且彼此隔离 |
+| **L2-上层（UI 轨）** | `:ui:shell`、`:ui:debug` | 仅依赖 `:data:api` + L0（`design`/`contract`/`logging`）；零 Root / Xposed / DexKit / `superlyricapi` / 业务域依赖 |
+| **L2-上层（业务轨）** | `:features:{calendar,xiaoai,reminder}:domain` 与 7 个 Hook 模块（`:features:{calendar,xiaoai,reminder}:hook`、`:features:{passkey,fanqie,system-tweaks,superlyric}`） | Domain 与 Hook 双轨隔离、业务域间 **0 横向依赖**；Domain 仅走 `:platform:root-api`，Hook 仅走 `:core:hook-java`（零 Root/UI）；`:features:superlyric` 0 条 `api(project(...))` |
+| **L3（入口）** | `:entry-xposed` | 极薄 `libxposed 102` 入口（`HyperEnhancedHookEntry`），仅依赖 L0/L1 `hook-catalog` 与 7 个 Hook 模块 |
+| **L4（双壳）** | `:app`（正式全功能壳）、`:app-ui`（纯 UI 模板预览壳） | `:app` 组装全部真实实现与 `AppCompositionRoot`（禁引 `:data:template`）；`:app-ui` 仅组装 `:ui:*` + `:data:template`（0 `.so` / Xposed / Root） |
 
 ### 接入规则
-- **新建独立功能模块**：独立新功能或社区移植模块应新建 `:feature-<name>`（遵循最小职责原则），并在 `settings.gradle.kts`、`app/build.gradle.kts`（若需在 Hook 入口调用，再同步挂入 `core-hook/build.gradle.kts`）中声明依赖。
-- **保持 `:core-hook` 轻量**：`:core-hook` 只负责进程路由、配置门禁与薄桥接分发，禁止在其中直接堆砌重型业务解析、网络请求或 UI 逻辑。
+- **新建业务域**：按主进程/宿主进程职责拆分为 `:features:<name>:domain`（依赖 `:platform:root-api`）与 `:features:<name>:hook`（实现 `FeatureHookPlugin` 并依赖 `:core:hook-java`），跨业务域数据协作必须经 `:core:contract` 抽象接口在 `:app` 的 `AppCompositionRoot` 中注入。
+- **保持 `:entry-xposed` 与 `:app` 极薄**：`:entry-xposed` 仅注册插件到 `PackageHookCatalog` 并转发给 `PackageHookRouter`；`:app` 仅做策略冻结、端口装配与 Activity 生命周期桥接。
 
 ---
 
 ## 3. 作用域声明与环境探测规范
 
-新增被 Hook 目标应用或系统作用域时，必须同步修改以下位置：
+新增被 Hook 目标应用或系统作用域时，必须同步修改以下位置（由 `ScopeManifestConsistencyTest` 自动校验一致性）：
 
-1. **声明 LSPosed 作用域**
-   在 `app/src/main/resources/META-INF/xposed/scope.list` 追加目标包名（系统框架填写 `system`）。
-2. **补充包名常量与环境探测**
-   在 [HyperOsEnvironment.kt](../core-root/src/main/kotlin/com/hyper/enhanced/root/HyperOsEnvironment.kt) 中：
-   - 新增 `const val PKG_<NAME> = "<package.name>"`；
-   - 在 `EnvironmentStatus` 中按需补充 `<name>Installed` / `<name>Version` 字段并在 `probe()` 中探测；
-   - 在 `readScopeHookHealth()` 的 shell 探测脚本中添加对应 `read_status "<package.name>" "<status_path>"` 条目。
+1. **声明 LSPosed 作用域与 `<queries>`**
+   在 `app/src/main/resources/META-INF/xposed/scope.list` 追加目标包名（系统框架填写 `system`），并在 `app/src/main/AndroidManifest.xml` `<queries>` 补充对应 `<package>` 声明。
+2. **补充宿主目录与健康探针**
+   - 在 [HostCatalogRegistry.kt](../data/api/src/main/kotlin/com/hyper/enhanced/data/api/HostCatalogRegistry.kt) 中登记包名常量、`CORE_HOSTS`/`ALL_HOSTS` 与健康键；
+   - 在 [AppCompositionRoot.kt](../app/src/main/kotlin/com/hyper/enhanced/AppCompositionRoot.kt) 的 `allHealthProbes` / `probesByPackage` 注册对应 `HealthProbeSpec`（由 `RootGateway` 冻结策略驱动动态扫描）；
+   - 将新增 `FeatureHookPlugin` 注册至 [HyperEnhancedHookEntry.kt](../entry-xposed/src/main/kotlin/com/hyper/enhanced/hook/HyperEnhancedHookEntry.kt) 的 `HyperEnhancedHookCatalog`。
 3. **常规作用域批量重启边界**
-   - 常规应用作用域按需加入 [HyperEnhancedRepository.kt](../app/src/main/kotlin/com/hyper/enhanced/data/HyperEnhancedRepository.kt) 的 `restartRegularScopes()`；
-   - **严禁将 `system`（系统框架）与 `com.android.systemui`（SystemUI）混入常规批量强停**：
+   - 常规应用作用域按需加入 `HostCatalogRegistry.REGULAR_RESTART_PACKAGES`；
+   - **严禁将 `system`（系统框架）、`android`、`com.android.systemui` 与自身包名混入常规批量强停**（由 `:core:root` 的 `RootHardSafety` 强制拦截）：
      - `com.android.systemui` 走主页电源菜单「重启 SystemUI」；
      - `system`（`system_server`）变更必须引导用户走主页电源菜单「冷重启」。
 
@@ -71,13 +69,11 @@
 有效开关 = globalEnabled (主页全局总开关) && <app>MasterEnabled (应用总开关) && <subFeature> (子功能开关)
 ```
 
-### 4.1 仓库层必改项（[HyperEnhancedRepository.kt](../app/src/main/kotlin/com/hyper/enhanced/data/HyperEnhancedRepository.kt)）
-1. `ModulePreferences`：新增 `<app>MasterEnabled: Boolean = true` 与各子开关字段。
-2. `loadPreferences()` / `savePreferences()`：补齐对应的 SharedPreferences key（如 `<app>_master_enabled`）。
-3. `hasHookConfigChanged(old, new)`：将新增的总开关与全部子开关纳入变更检测，确保修改后触发宿主配置同步。
-4. `syncHookConfigToHosts(updated)`：
-   - JSON 中同时写入**总开关原值**（如 `globalEnabled`、`<app>MasterEnabled`）以及**子开关有效值**（`updated.globalEnabled && appMaster && subSwitch`）；
-   - 将新增常规目标包名加入 `installedTargets` 同步清单。
+### 4.1 数据层必改项
+1. [PreferencesSlices.kt](../data/api/src/main/kotlin/com/hyper/enhanced/data/api/PreferencesSlices.kt)：新增 `<app>MasterEnabled: Boolean = true` 与各子开关字段及域切片。
+2. [SharedPrefsDataSource.kt](../data/local/src/main/kotlin/com/hyper/enhanced/data/local/SharedPrefsDataSource.kt)：补齐对应的 SharedPreferences key 读写与边界裁剪。
+3. [HostConfigJsonCodec.kt](../data/api/src/main/kotlin/com/hyper/enhanced/data/api/HostConfigJsonCodec.kt)：将新增总开关与子开关纳入 `hasHookConfigChanged` 与 `buildHookConfigJson`（同时写入总开关原值与子开关有效值，并同步更新 `HookConfigJsonCompatibilityTest`）。
+4. [HostConfigOrchestrator.kt](../app/src/main/kotlin/com/hyper/enhanced/HostConfigOrchestrator.kt)：经 `HostConfigSyncPort` 将 JSON 同步至 `/data/system/hyper_enhanced/hook_config.json` 与已安装宿主 CE/DE 路径。
 
 ### 4.2 宿主配置文件路径约定
 - **普通应用（CE 存储）**：`/data/data/<pkg>/files/hyper_enhanced_hook_config.json`
@@ -127,9 +123,9 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 ### 6.1 原生组件与材质基线
 - 统一使用 **MIUIX (`0.9.5-rc06`)** 原生组件：
   - 页面框架：`Scaffold` + `TopAppBar` + `MiuixScrollBehavior`；
-  - 列表与交互：`Switch`、`SwitchPreference`、`ArrowPreference`、`Slider(showKeyPoints = true)`、`OverlayIconDropdownMenu`、`OverlayDialog`；
-  - 图标：`MiuixIcons.Symbol.*` 配合 `Symbol(...)`（目标系统应用行左侧使用 `PackageManager.getApplicationIcon` 真实图标）。
-- 卡片统一复用 [HyperCeilerCard.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/HyperCeilerCard.kt)，保持中性深浅色主题与克制强调色。
+  - 列表与交互：`Switch`、`HyperSwitchPreference`（禁止裸用 `SwitchPreference`）、`ArrowPreference`、`Slider(showKeyPoints = true)`、`OverlayIconDropdownMenu`、`OverlayDialog`；
+  - 图标：`MiuixIcons.Symbol.*` 配合 `Symbol(...)`（目标系统应用行左侧通过 `LocalAppIconProvider` 加载真实图标）。
+- 卡片统一复用 [HyperCeilerCard.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCeilerCard.kt)，保持中性深浅色主题与克制强调色。
 - **禁止**手搓非 HyperOS 风格的自定义图标/指示控件；**禁止**重新引入高开销液态玻璃底栏渲染。
 
 ### 6.2 标题文案规则
@@ -143,7 +139,7 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 - **Hero 卡片双热区与五态原生图标**：主页顶部 Hero 激活卡采用左右互不重叠的双热区——点击**左侧文字区域**检查/刷新 ROOT 权限与 LSPosed 状态，点击**右侧大圆图标区域**切换全局总开关；**禁止**在 Hero 卡片上额外叠加割裂的 `Switch` 控件。
   - **统一大标题**：`已激活 · 工作中` / `部分激活 · 受限中` / `未激活 · 已停止` / `已停用 · 未工作` / `检测中`。
   - **100% 复用 MIUIX 原生符号**：正常 `Ok`（粗圆环 + √）、部分 `Error1`（直出警示，不套双圈）、失效/未激活 `Close1`（粗圆环 + ×）、已停用/未开启 `Prohibit`（直出禁用，不套双圈）、检测中 `Refresh`（粗圆环 + 匀速旋转）。
-- 在 [HyperEnhancedRoot.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/HyperEnhancedRoot.kt) 中新增 `HostAppEntry` 时必须满足：
+- 在 [HomeAppsTab.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/shell/HomeAppsTab.kt) 中新增 `HostAppEntry` 时必须满足：
 - 补齐 `keywords`（中文名、英文名、包名与核心功能关键字）供主页搜索过滤；
 - 将有效启用数纳入 `enabledFeatureCount`（驱动底栏角标，`!prefs.globalEnabled` 时归零）；
 - **状态小圆胶囊位置与文案**：统一置于行末右箭头左侧，`CircleShape` + `Modifier.widthIn(min = 42.dp)` 垂直对齐；文案仅使用纯比例数字（如 `3/3`、`0/3`），**不带「项已启用」字样**；
@@ -173,9 +169,10 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 ## 7. 测试、构建与提交上线检查清单
 
 ### 7.1 新增功能提测前自检清单
-- [ ] 已调研宿主原生/本地已有模块/开源实现，协议兼容且已更新 [AboutScreen.kt](../app/src/main/kotlin/com/hyper/enhanced/ui/AboutScreen.kt)（如有外部依赖/移植）。
-- [ ] 已在 `scope.list` 与 [HyperOsEnvironment.kt](../core-root/src/main/kotlin/com/hyper/enhanced/root/HyperOsEnvironment.kt) 完成作用域声明与探测登记。
-- [ ] 已在 [HyperEnhancedRepository.kt](../app/src/main/kotlin/com/hyper/enhanced/data/HyperEnhancedRepository.kt) 补齐总开关 + 子开关持久化、`hasHookConfigChanged` 与 `syncHookConfigToHosts`（含有效值计算与 DE/系统目录同步）。
+- [ ] 已调研宿主原生/本地已有模块/开源实现，协议兼容且已更新 [AboutScreen.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/settings/AboutScreen.kt)（如有外部依赖/移植）。
+- [ ] 已通过 `:verifyModuleDependencies` 静态守卫（0 白名单、0 违规）以及 `ArchitectureGuardTest` / `ScopeManifestConsistencyTest`。
+- [ ] 已在 `scope.list`、`AndroidManifest.xml` `<queries>`、`HostCatalogRegistry`、`AppCompositionRoot` 与 `HyperEnhancedHookCatalog` 完成作用域、探针与插件登记。
+- [ ] 已在 `PreferencesSlices`、`SharedPrefsDataSource` 与 `HostConfigJsonCodec` 补齐总开关 + 子开关持久化、`hasHookConfigChanged` 与 `buildHookConfigJson`。
 - [ ] Hook 入口及运行期回调已严格接入三层开关门禁；关闭时零注册、零 DexKit 加载、零 WebView 注入。
 - [ ] Hook 注册后已正确写入 `hyper_enhanced_hook_status.json` 健康状态（关闭跳过写 `ok:true`；全部核心 Hook 失败写 `ok:false`）。
 - [ ] 主页 `HostAppEntry` 已对齐右置纯数字三态胶囊（绿/灰/红），且计入 `enabledFeatureCount` 与搜索关键字。
@@ -186,11 +183,14 @@ Hook 注册完成后，必须在宿主私有目录写入轻量状态 JSON（供�
 
 ### 7.2 标准验证命令
 ```powershell
-# 运行纯逻辑与功能模块单元测试（按实际改动范围增减）
-.\gradlew.bat :core-ics:test :feature-calendar:testDebugUnitTest :feature-xiaoai:testDebugUnitTest :feature-reminder:testDebugUnitTest --no-daemon
+# 1. 运行五层单向依赖静态架构守卫
+.\gradlew.bat :verifyModuleDependencies --no-daemon
 
-# 构建 Debug APK（产物自动同步至 APKS/HyperEnhanced-debug.apk）
-.\gradlew.bat :app:assembleDebug --no-daemon
+# 2. 运行代表性纯逻辑、架构守卫与业务模块单元测试
+.\gradlew.bat :core:contract:test :core:logging:test :core:ics:test :data:api:test :data:template:test :app:testDebugUnitTest --no-daemon
+
+# 3. 构建双壳 APK（纯 UI 预览版 + 正式 Debug 版自动同步至 APKS/HyperEnhanced-debug.apk）
+.\gradlew.bat :app-ui:assembleDebug :app:assembleDebug --no-daemon
 ```
 
 > 说明：Windows 环境下若 Gradle 需访问用户级缓存目录 `D:\Libs\gradle` 或网络依赖，请确保环境权限与临时代理参数（如 `"-Dhttp.proxyHost=127.0.0.1"`）配置正确，勿将本机代理写入仓库 `gradle.properties`。

@@ -1,0 +1,94 @@
+package com.hyper.enhanced.platform.rootapi
+
+/**
+ * 面向业务域与组装壳的最小权限 Root 调用结果模型，完全隐藏 `libsu` 与 Shell 细节。
+ */
+data class RootPortResult(
+    val isSuccess: Boolean,
+    val code: Int,
+    val stdout: List<String> = emptyList(),
+    val stderr: List<String> = emptyList(),
+    val rejectedByPolicy: Boolean = false
+) {
+    val outputText: String get() = (stdout + stderr).joinToString("\n").trim()
+}
+
+enum class PortColumnType {
+    INT,
+    LONG,
+    STRING
+}
+
+data class PortContentValue(
+    val column: String,
+    val type: PortColumnType,
+    val value: String
+)
+
+/** 写系统配置 / 写 CE/DE 宿主配置 / 检查宿主数据目录。 */
+interface HostConfigSyncPort {
+    suspend fun writeSystemHookConfig(content: String): RootPortResult
+    suspend fun writeHostHookConfig(
+        targetPackage: String,
+        content: String,
+        includeDeviceProtected: Boolean = false
+    ): RootPortResult
+    suspend fun isHostDataDirPresent(targetPackage: String): Boolean
+}
+
+/** 强停白名单宿主 / 重启 SystemUI / 重启设备。 */
+interface HostProcessControlPort {
+    suspend fun forceStopHostPackage(targetPackage: String): RootPortResult
+    suspend fun restartSystemUi(): RootPortResult
+    suspend fun rebootDevice(): RootPortResult
+}
+
+/** 授予自身运行权限。 */
+interface SelfPermissionPort {
+    suspend fun grantSelfPermissions(
+        permissions: List<String>,
+        appOps: Map<String, String> = emptyMap(),
+        selfPackageName: String = DEFAULT_SELF_PACKAGE
+    ): RootPortResult
+
+    companion object {
+        const val DEFAULT_SELF_PACKAGE = "com.hyper.enhanced"
+    }
+}
+
+/** 读写/删除受策略保护的文件槽位。 */
+interface ScopedStoragePort {
+    suspend fun writeScopedFile(slotId: String, content: String): RootPortResult
+    suspend fun readScopedFile(slotId: String): RootPortResult
+    suspend fun deleteScopedFile(slotId: String): RootPortResult
+}
+
+/** 发送策略白名单内的广播。 */
+interface ScopedBroadcastPort {
+    suspend fun sendScopedBroadcast(broadcastId: String): RootPortResult
+}
+
+/** 查询/Upsert/删除受策略保护的 ContentProvider 记录。 */
+interface ScopedContentPort {
+    suspend fun queryScopedContent(
+        ruleId: String,
+        externalIdColumn: String = "external_id",
+        externalIds: Set<Int> = emptySet()
+    ): RootPortResult
+
+    suspend fun upsertScopedContent(
+        ruleId: String,
+        existingRowId: Long?,
+        externalId: Int,
+        externalIdColumn: String = "external_id",
+        values: List<PortContentValue>,
+        uriColumnChecks: Map<String, List<String>> = emptyMap()
+    ): RootPortResult
+
+    suspend fun deleteScopedContent(
+        ruleId: String,
+        rowId: Long,
+        externalIdColumn: String = "external_id",
+        externalIds: Set<Int> = emptySet()
+    ): RootPortResult
+}

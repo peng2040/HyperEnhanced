@@ -12,7 +12,7 @@ import org.gradle.work.DisableCachingByDefault
 @DisableCachingByDefault(because = "Static architecture dependency verification")
 abstract class VerifyModuleDependenciesTask : DefaultTask() {
 
-    /** All subproject paths (e.g. ":app", ":core-root", ":feature-superlyric:shared"). */
+    /** All subproject paths (e.g. ":app", ":core:root", ":features:superlyric:shared"). */
     @get:Input
     abstract val allProjects: ListProperty<String>
 
@@ -33,8 +33,8 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
     abstract val transitiveProjectEdges: MapProperty<String, List<String>>
 
     /**
-     * Explicit Wave 0 transition whitelist of exact violation keys.
-     * Each subsequent milestone must shrink this list to empty.
+     * Explicit transition whitelist of exact violation keys.
+     * In the final unidirectional architecture this MUST stay empty.
      */
     @get:Input
     abstract val transitionWhitelist: ListProperty<String>
@@ -60,67 +60,98 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             record(key, "Cycle detected: ${cycle.joinToString(" -> ")}")
         }
 
-        // (b), (c), (d) Layering & domain isolation on direct edges
+        // (b), (c), (d) Strict 5-layer unidirectional & dual-track domain isolation on direct edges
         for (from in projects) {
             val fromLayer = classifyLayer(from)
             val fromBase = classifyL0Base(from)
             val fromDomain = classifyBusinessDomain(from)
-            for (to in edges[from].orEmpty().sorted()) {
+            val directDeps = edges[from].orEmpty().sorted()
+
+            if (fromLayer == Layer.CONTAINER) {
+                if (directDeps.isNotEmpty()) {
+                    record(
+                        "CONTAINER|$from",
+                        "Container project $from must not declare direct dependencies: $directDeps"
+                    )
+                }
+                continue
+            }
+
+            if (fromLayer == Layer.UNKNOWN) {
+                record(
+                    "UNCLASSIFIED|$from",
+                    "Module $from is not classified into the 5-layer architecture; update VerifyModuleDependenciesTask."
+                )
+                continue
+            }
+
+            for (to in directDeps) {
                 val toLayer = classifyLayer(to)
                 val toBase = classifyL0Base(to)
                 val toDomain = classifyBusinessDomain(to)
 
                 // (c) L0 capability bases have 0 mutual deps; only allowed -> :core:contract / :core:logging
                 if (fromBase != null) {
-                    val allowedL1 = to == ":core:contract" || to == ":core:logging"
-                    val isSelfSubmodule = fromDomain != null && fromDomain == toDomain
-                    if (!allowedL1 && !isSelfSubmodule) {
+                    val allowedCore = to == ":core:contract" || to == ":core:logging"
+                    if (!allowedCore) {
                         if (toBase != null && toBase != fromBase) {
                             record(
                                 "L0_BASE|$from->$to",
                                 "L0 base '$fromBase' ($from) must not depend on L0 base '$toBase' ($to)"
                             )
-                        } else if (toLayer != Layer.L1) {
+                        } else {
                             record(
                                 "L0_BASE|$from->$to",
                                 "L0 base '$fromBase' ($from) may only depend on :core:contract/:core:logging, found $to ($toLayer)"
                             )
                         }
                     }
+                    continue
                 }
 
-                // (b) Strict 5-layer unidirectional
-                if (fromLayer != Layer.UNKNOWN && toLayer != Layer.UNKNOWN && fromBase == null) {
-                    val sameDomain = fromDomain != null && fromDomain == toDomain
-                    val allowed = sameDomain || when (fromLayer) {
-                        Layer.L4 -> toLayer in setOf(Layer.L3, Layer.L2_UPPER, Layer.L2_LOWER, Layer.L1, Layer.L0)
-                        Layer.L3 -> toLayer in setOf(Layer.L2_UPPER, Layer.L2_LOWER, Layer.L1, Layer.L0)
-                        Layer.L2_UPPER -> toLayer in setOf(Layer.L2_LOWER, Layer.L1, Layer.L0)
-                        Layer.L2_LOWER -> toLayer == Layer.L0
-                        Layer.L1 -> toLayer == Layer.L0
-                        Layer.L0 -> toLayer == Layer.L1
-                        Layer.UNKNOWN -> true
-                    }
-                    if (!allowed) {
+                // (b) Strict per-layer direct edge allow-list matching final L0..L4 DAG
+                val allowed = isDirectEdgeAllowed(
+                    from = from,
+                    fromLayer = fromLayer,
+                    fromDomain = fromDomain,
+                    to = to,
+                    toLayer = toLayer,
+                    toDomain = toDomain
+                )
+                if (!allowed) {
+                    record(
+                        "LAYER|$from->$to",
+                        "Forbidden dependency $fromLayer ($from) -> $toLayer ($to)"
+                    )
+                }
+
+                // (d) Horizontal business domain isolation
+                if ((fromLayer == Layer.L2_BIZ_DOMAIN || fromLayer == Layer.L2_BIZ_HOOK) &&
+                    (toLayer == Layer.L2_BIZ_DOMAIN || toLayer == Layer.L2_BIZ_HOOK)
+                ) {
+                    if (fromDomain != toDomain) {
                         record(
-                            "LAYER|$from->$to",
-                            "Layer violation $fromLayer ($from) -> $toLayer ($to)"
+                            "DOMAIN_X|$from->$to",
+                            "Cross-domain horizontal dependency forbidden: $from ($fromDomain) -> $to ($toDomain)"
+                        )
+                    } else if (fromLayer != toLayer) {
+                        record(
+                            "DOMAIN_TRACK_X|$from->$to",
+                            "Domain/Hook track coupling forbidden within '$fromDomain': $from ($fromLayer) -> $to ($toLayer)"
                         )
                     }
                 }
+            }
 
-                // (d) L2 business domains 0 horizontal deps; UI domain & business domain 0 horizontal deps
-                if (fromLayer == Layer.L2_LOWER && toLayer == Layer.L2_LOWER && fromDomain != toDomain) {
-                    record(
-                        "DOMAIN_X|$from->$to",
-                        "Business domain horizontal dependency forbidden: $from -> $to"
-                    )
-                }
-                if (fromLayer == Layer.L2_UPPER && (toLayer == Layer.L2_UPPER || toLayer == Layer.L2_LOWER)) {
-                    record(
-                        "UI_X|$from->$to",
-                        "UI domain must not depend on another UI or business domain: $from -> $to"
-                    )
+            // Direct external dependency guards on :features:*:domain (0 libsu, 0 Compose/MIUIX, 0 Xposed/DexKit)
+            if (fromLayer == Layer.L2_BIZ_DOMAIN) {
+                for (coord in externals[from].orEmpty().sorted()) {
+                    if (isForbiddenForDomainExternal(coord)) {
+                        record(
+                            "DOMAIN_FORBIDDEN_EXT|$from->$coord",
+                            "Business domain module $from must not depend on $coord"
+                        )
+                    }
                 }
             }
         }
@@ -173,17 +204,26 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             }
         }
 
-        // (g) :features:superlyric / :feature-superlyric forbid api(project(...)) exposing internal 7 submodules
-        for (umbrella in listOf(":features:superlyric", ":feature-superlyric")) {
-            if (umbrella in projects) {
-                for (apiTarget in apiEdges[umbrella].orEmpty().sorted()) {
-                    if (apiTarget.startsWith("$umbrella:")) {
-                        record(
-                            "SUPERLYRIC_API|$umbrella->$apiTarget",
-                            "SuperLyric umbrella $umbrella must not expose internal module $apiTarget via api(project(...))"
-                        )
-                    }
+        // (g) :features:superlyric must not expose internal 7 submodules via api(project(...))
+        if (":features:superlyric" in projects) {
+            for (apiTarget in apiEdges[":features:superlyric"].orEmpty().sorted()) {
+                if (apiTarget.startsWith(":features:superlyric:")) {
+                    record(
+                        "SUPERLYRIC_API|:features:superlyric->$apiTarget",
+                        "SuperLyric umbrella :features:superlyric must not expose internal module $apiTarget via api(project(...))"
+                    )
                 }
+            }
+        }
+
+        // (h) Production :app must not pull in :data:template
+        if (":app" in projects) {
+            val appReachable = reachableProjects(":app", transitiveEdges)
+            if (":data:template" in appReachable) {
+                record(
+                    "APP_FORBIDDEN_MOD|:app~>:data:template",
+                    "Production :app must not depend on :data:template"
+                )
             }
         }
 
@@ -199,7 +239,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         )
 
         if (whitelistedHits.isNotEmpty()) {
-            logger.lifecycle("[verifyModuleDependencies] Transition whitelist (Wave 0 baseline debt):")
+            logger.lifecycle("[verifyModuleDependencies] Transition whitelist hits:")
             whitelistedHits.forEach { (key, detail) ->
                 logger.lifecycle("  [TRANSITION-WHITELIST] $key — $detail")
             }
@@ -220,6 +260,39 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
                 }
             }
             throw GradleException(message)
+        }
+    }
+
+    private fun isDirectEdgeAllowed(
+        from: String,
+        fromLayer: Layer,
+        fromDomain: String?,
+        to: String,
+        toLayer: Layer,
+        toDomain: String?
+    ): Boolean {
+        if ("$from->$to" in ALLOWED_CONTROLLED_EDGES) return true
+
+        return when (fromLayer) {
+            Layer.L0_CORE -> from == ":core:logging" && to == ":core:contract"
+            Layer.L0_BASE -> to == ":core:contract" || to == ":core:logging"
+            Layer.L1_PLATFORM -> toLayer == Layer.L0_CORE || toLayer == Layer.L0_BASE
+            Layer.L2_DATA -> to in DATA_ALLOWED_L0_DEPS
+            Layer.L2_UI -> to in UI_ALLOWED_DEPS
+            Layer.L2_BIZ_DOMAIN -> to in BIZ_DOMAIN_ALLOWED_DEPS
+            Layer.L2_BIZ_HOOK -> {
+                val isSuperLyricInternal = fromDomain == "superlyric" &&
+                    toDomain == "superlyric" &&
+                    to.startsWith(":features:superlyric:")
+                isSuperLyricInternal || to in BIZ_HOOK_ALLOWED_DEPS
+            }
+            Layer.L3_ENTRY -> {
+                to in ENTRY_ALLOWED_CORE_AND_PLATFORM ||
+                    (toLayer == Layer.L2_BIZ_HOOK && !to.startsWith(":features:superlyric:"))
+            }
+            Layer.L4_APP -> to != ":data:template" && toLayer != Layer.L4_APP && toLayer != Layer.L4_APP_UI
+            Layer.L4_APP_UI -> to in APP_UI_ALLOWED_DEPS
+            Layer.CONTAINER, Layer.UNKNOWN -> false
         }
     }
 
@@ -278,59 +351,72 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
     }
 
     private enum class Layer {
-        L4,
-        L3,
-        L2_UPPER,
-        L2_LOWER,
-        L1,
-        L0,
+        L4_APP,
+        L4_APP_UI,
+        L3_ENTRY,
+        L2_UI,
+        L2_BIZ_DOMAIN,
+        L2_BIZ_HOOK,
+        L2_DATA,
+        L1_PLATFORM,
+        L0_BASE,
+        L0_CORE,
+        CONTAINER,
         UNKNOWN
     }
 
     private fun classifyLayer(path: String): Layer = when {
-        path == ":app" || path == ":app-ui" || path == ":entry-xposed" || path.startsWith(":entry-") -> Layer.L4
-        path.startsWith(":platform:") || path.startsWith(":data:") || path.startsWith(":bridge:") || path.startsWith(":orchestrator:") -> Layer.L3
-        path.startsWith(":ui:") -> Layer.L2_UPPER
-        path.startsWith(":features:") || path.startsWith(":feature-") -> Layer.L2_LOWER
-        path == ":core:contract" || path == ":core:logging" || path == ":core:model" || path == ":core:common" -> Layer.L1
-        classifyL0Base(path) != null -> Layer.L0
+        path in CONTAINER_PROJECTS -> Layer.CONTAINER
+        path == ":app" -> Layer.L4_APP
+        path == ":app-ui" -> Layer.L4_APP_UI
+        path == ":entry-xposed" -> Layer.L3_ENTRY
+        path == ":ui:shell" || path == ":ui:debug" -> Layer.L2_UI
+        path == ":data:api" || path == ":data:local" || path == ":data:template" -> Layer.L2_DATA
+        path == ":platform:hook-catalog" || path == ":platform:root-api" || path == ":platform:diagnostics" -> Layer.L1_PLATFORM
+        path == ":core:contract" || path == ":core:logging" -> Layer.L0_CORE
+        classifyL0Base(path) != null -> Layer.L0_BASE
+        path.startsWith(":features:") && path.endsWith(":domain") -> Layer.L2_BIZ_DOMAIN
+        isFeatureHookModule(path) -> Layer.L2_BIZ_HOOK
         else -> Layer.UNKNOWN
     }
 
     private fun classifyL0Base(path: String): String? = when (path) {
-        ":core:root", ":core-root" -> "root"
-        ":core:hook-java", ":core-hook" -> "hook-java"
-        ":native-runtime", ":core:native-runtime" -> "native-runtime"
-        ":core:ics", ":core-ics" -> "ics"
-        ":core:design", ":core-design" -> "design"
+        ":core:root" -> "root"
+        ":core:hook-java" -> "hook-java"
+        ":native-runtime" -> "native-runtime"
+        ":core:ics" -> "ics"
+        ":core:design" -> "design"
         else -> null
     }
 
     private fun classifyBusinessDomain(path: String): String? = when {
         path.startsWith(":features:") -> path.removePrefix(":features:").substringBefore(':')
-        path.startsWith(":feature-") -> path.removePrefix(":feature-").substringBefore(':')
         else -> null
+    }
+
+    private fun isFeatureHookModule(path: String): Boolean {
+        return (path.startsWith(":features:") && path.endsWith(":hook")) ||
+            path == ":features:passkey" ||
+            path == ":features:fanqie" ||
+            path == ":features:system-tweaks" ||
+            path == ":features:superlyric" ||
+            path.startsWith(":features:superlyric:")
     }
 
     private fun isHookModule(path: String): Boolean {
         return path == ":entry-xposed" ||
-            path == ":core-hook" ||
             path == ":core:hook-java" ||
-            path == ":feature-passkey" || path.startsWith(":features:passkey") ||
-            path == ":feature-fanqie" || path.startsWith(":features:fanqie") ||
-            path == ":feature-superlyric" || path.startsWith(":feature-superlyric:") ||
-            path == ":features:superlyric" || path.startsWith(":features:superlyric:")
+            isFeatureHookModule(path)
     }
 
     private fun isForbiddenForUiProject(path: String): Boolean {
         return path.startsWith(":features:") ||
-            path.startsWith(":feature-") ||
             path.startsWith(":platform:") ||
             path.startsWith(":entry-") ||
             path == ":data:local" ||
-            path == ":core:root" || path == ":core-root" ||
-            path == ":core:hook-java" || path == ":core-hook" ||
-            path == ":native-runtime" || path == ":core:native-runtime"
+            path == ":core:root" ||
+            path == ":core:hook-java" ||
+            path == ":native-runtime"
     }
 
     private fun isForbiddenForUiExternal(coord: String): Boolean {
@@ -344,9 +430,11 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
     }
 
     private fun isForbiddenForHookProject(path: String): Boolean {
-        return path == ":core:design" || path == ":core-design" ||
-            path == ":core:root" || path == ":core-root" ||
-            path == ":platform:root-api"
+        return path == ":core:design" ||
+            path == ":core:root" ||
+            path == ":platform:root-api" ||
+            path.startsWith(":ui:") ||
+            (path.startsWith(":features:") && path.endsWith(":domain"))
     }
 
     private fun isForbiddenForHookExternal(coord: String): Boolean {
@@ -354,5 +442,79 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         return lower.contains("androidx.compose") ||
             lower.contains("top.yukonga.miuix") ||
             lower.contains("libsu")
+    }
+
+    private fun isForbiddenForDomainExternal(coord: String): Boolean {
+        val lower = coord.lowercase()
+        return lower.contains("libsu") ||
+            lower.contains("libxposed") ||
+            lower.contains("dexkit") ||
+            lower.contains("shadowhook") ||
+            lower.contains("androidx.compose") ||
+            lower.contains("top.yukonga.miuix")
+    }
+
+    private companion object {
+        val CONTAINER_PROJECTS = setOf(
+            ":core",
+            ":platform",
+            ":data",
+            ":ui",
+            ":features",
+            ":features:calendar",
+            ":features:xiaoai",
+            ":features:reminder"
+        )
+
+        val ALLOWED_CONTROLLED_EDGES = setOf(
+            // :platform:diagnostics aggregates health status definitions registered in :platform:hook-catalog
+            ":platform:diagnostics->:platform:hook-catalog",
+            // Data implementations depend on :data:api
+            ":data:local->:data:api",
+            ":data:template->:data:api"
+        )
+
+        val DATA_ALLOWED_L0_DEPS = setOf(
+            ":core:contract",
+            ":core:logging",
+            ":core:ics"
+        )
+
+        val UI_ALLOWED_DEPS = setOf(
+            ":data:api",
+            ":core:design",
+            ":core:contract",
+            ":core:logging"
+        )
+
+        val BIZ_DOMAIN_ALLOWED_DEPS = setOf(
+            ":platform:root-api",
+            ":core:contract",
+            ":core:logging",
+            ":core:ics"
+        )
+
+        val BIZ_HOOK_ALLOWED_DEPS = setOf(
+            ":core:hook-java",
+            ":core:contract",
+            ":core:logging"
+        )
+
+        val ENTRY_ALLOWED_CORE_AND_PLATFORM = setOf(
+            ":core:contract",
+            ":core:logging",
+            ":core:hook-java",
+            ":platform:hook-catalog"
+        )
+
+        val APP_UI_ALLOWED_DEPS = setOf(
+            ":ui:shell",
+            ":ui:debug",
+            ":data:api",
+            ":data:template",
+            ":core:design",
+            ":core:contract",
+            ":core:logging"
+        )
     }
 }

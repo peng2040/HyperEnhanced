@@ -11,11 +11,12 @@ class DependencyGuardPlugin : Plugin<Project> {
         val verifyTask = target.tasks.register<VerifyModuleDependenciesTask>("verifyModuleDependencies") {
             group = "verification"
             description = "Statically verifies the 5-layer unidirectional module dependency architecture."
-            transitionWhitelist.set(WAVE0_TRANSITION_WHITELIST)
+            transitionWhitelist.set(emptyList())
         }
 
-        // Legacy :app consumes Compose/MIUIX before adopting hyper.android.compose.
+        // Compose/MIUIX application shells bypass minCompileSdk 37.1/37.2 metadata check while compileSdk is 37.0.
         target.findProject(":app")?.let { AarMetadataBypass.applyTo(it) }
+        target.findProject(":app-ui")?.let { AarMetadataBypass.applyTo(it) }
 
         target.gradle.projectsEvaluated {
             val allSubprojects = target.subprojects.sortedBy { it.path }
@@ -72,28 +73,5 @@ class DependencyGuardPlugin : Plugin<Project> {
 
     private companion object {
         val MAIN_DEP_CONFIGS = setOf("api", "implementation", "compileOnly", "runtimeOnly")
-
-        /**
-         * Explicit baseline violations on dc73cc6 (Wave 0).
-         * Tracked here so future milestones burn them down to zero.
-         */
-        val WAVE0_TRANSITION_WHITELIST = listOf(
-            // :core-hook currently aggregates feature hook coordinators (target: invert via :entry-xposed)
-            "L0_BASE|:core-hook->:feature-fanqie",
-            "L0_BASE|:core-hook->:feature-passkey",
-            "L0_BASE|:core-hook->:feature-superlyric",
-            "L0_BASE|:core-hook->:feature-xiaoai",
-            // Transitive leak caused by :core-hook -> :feature-xiaoai -> :core-root -> libsu
-            "HOOK_FORBIDDEN_MOD|:core-hook~>:core-root",
-            "HOOK_FORBIDDEN_EXT|:core-hook~>com.github.topjohnwu.libsu:core",
-            // :feature-superlyric currently exposes all 7 internal submodules via api(project(...))
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:hook-anchors",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:hooks-id",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:lyric-hook",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:lyric-kernel",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:lyric-network",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:lyric-service",
-            "SUPERLYRIC_API|:feature-superlyric->:feature-superlyric:shared"
-        )
     }
 }

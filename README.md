@@ -45,26 +45,57 @@
 - `com.miui.securitycenter`（手机管家）
 - `com.xiaomi.scanner`（扫一扫）
 
-## 模块结构
+## 模块结构（五层严格单向依赖 DAG）
+
+全工程共 35 个功能/库模块，由 `build-logic` 中的 `:verifyModuleDependencies` 静态守卫实现 **0 环、0 白名单、0 跨层/跨业务域违规**，并支持正式全功能壳（`:app`）与纯 UI 模板预览壳（`:app-ui`）双 APK 并存构建：
 
 ```text
 HyperEnhanced/
-├── app/                # MIUIX Compose 控制台、原生底部浮层、首启协议与新手引导
-├── core-ics/           # 纯 JVM RFC 5545 .ics 解析与课程结构推断引擎（含单元测试）
-├── core-root/          # KernelSU / libsu 封装、宿主配置同步与环境/健康探测
-├── core-hook/          # LSPosed (libxposed 102) 入口：日历/时钟设置页原生注入与小爱课程表 Hook
-├── feature-calendar/   # 独立子日历合订集、内置预设、在线 .ics 订阅与 RFC 5545 导出（含单元测试）
-├── feature-xiaoai/     # 超级小爱云端/本地课表序列化与 15 节作息同步（含单元测试）
-├── feature-reminder/   # 小爱课表读取、早课/午休智能闹钟、小米时钟同步与全课程实时倒计时（含单元测试）
-├── feature-passkey/    # 通行密钥与自动填充增强（移植自 HyperPasskey · GPL-3.0）
-└── docs/               # 设计文档、开发规范、实施计划与架构蓝图
+├── build-logic/                    # 约定插件与 :verifyModuleDependencies 静态五层架构守卫
+├── core/                           # L0：契约、脱敏日志与 5 大零互依赖能力底座
+│   ├── contract/                   #   FeatureManifest / BridgeRoute / HookConfigKeys / ExternalCourseSource
+│   ├── logging/                    #   HyperLog / RingLogBuffer / LogRedactor
+│   ├── ics/                        #   纯 JVM RFC 5545 .ics 解析与课程结构推断引擎
+│   ├── design/                     #   MIUIX 主题系统、卡片/徽章/动效与共享矢量资源
+│   ├── root/                       #   业务无关 KernelSU/libsu 网关（RootGateway 一次性策略冻结 + 硬性红线）
+│   └── hook-java/                  #   FeatureHookPlugin / HostConfigStore / ThreeLayerGate / HostStatusWriter / DexKit 缓存
+├── native-runtime/                 # L0：三层隔离 CMake Native 运行时（hyos_core -> hyos_target_miuihome -> libhyper_enhanced_home.so）
+├── platform/                       # L1：平台门面与注册中心
+│   ├── root-api/                   #   6 个最小权限强类型 Root 端口（对外隐藏 libsu/Shell）
+│   ├── hook-catalog/               #   不可变 PackageHookCatalog 与异常隔离 PackageHookRouter
+│   └── diagnostics/                #   主进程健康聚合器与脱敏诊断报告导出
+├── data/                           # L2-下层：数据域
+│   ├── api/                        #   纯 JVM 偏好切片、HostCatalogRegistry、45-key HostConfigJsonCodec 与展示模型
+│   ├── local/                      #   SharedPreferences 持久化、音乐扫描、图标缓存与 SuperLyric 探针
+│   └── template/                   #   纯 JVM 内存模板数据源（5 套调试预设，仅接入 :app-ui）
+├── ui/                             # L2-上层（UI 轨，零 Root/Xposed/业务依赖）
+│   ├── shell/                      #   MIUIX Compose 控制台、导航、主题设置与 5 个 Bridge 底部浮层
+│   └── debug/                      #   双模式统一调试抽屉（:app 只读诊断 / :app-ui 模板控制台）
+├── features/                       # L2-上层（业务轨，Domain/Hook 双轨隔离、零域间横向依赖）
+│   ├── calendar/{domain,hook}/     #   小米日历合订集/预设/导出 + 设置页原生注入
+│   ├── xiaoai/{domain,hook}/       #   超级小爱课表导出/解析 + 教务复活/音乐源 Hook
+│   ├── reminder/{domain,hook}/     #   早午智能闹钟/倒计时规划 + 小米时钟托管闹钟 Hook
+│   ├── passkey/                    #   通行密钥与自动填充增强（HyperPasskey · GPL-3.0）
+│   ├── fanqie/                     #   番茄免费小说增强（FanqieHook · MIT）
+│   ├── system-tweaks/              #   系统媒体音量阶数、Google 设置入口、网络助手与通讯录净化
+│   └── superlyric/                 #   超级歌词增强与 7 个封装内部子模块（0 api 泄漏）
+├── entry-xposed/                   # L3：极薄 libxposed 102 入口（HyperEnhancedHookEntry）
+├── app/                            # L4：正式全功能极薄组装壳（AppCompositionRoot + MainActivity + IcsImportActivity）
+├── app-ui/                         # L4：纯 UI 模板预览壳（com.hyper.enhanced.ui，零 .so / Xposed / Root）
+└── docs/                           # 设计文档、开发规范、实施计划与架构蓝图
 ```
 
 ## 构建与测试
 
 ```powershell
-# 运行全模块单元测试
-.\gradlew.bat :core-ics:test :feature-calendar:testDebugUnitTest :feature-xiaoai:testDebugUnitTest :feature-reminder:testDebugUnitTest --no-daemon
+# 运行五层依赖架构静态守卫（严格 0 白名单、0 违规）
+.\gradlew.bat :verifyModuleDependencies --no-daemon
+
+# 构建纯 UI 模板预览版（零 NDK / Xposed / Root，可与正式版同机并存安装）
+.\gradlew.bat :app-ui:assembleDebug --no-daemon
+
+# 构建正式 Debug 版（产物自动同步至 APKS/HyperEnhanced-debug.apk）
+.\gradlew.bat :app:assembleDebug --no-daemon
 
 # 个人自用稳定版（沿用本机 debug 签名，产物位于 APKS/HyperEnhanced-private-stable.apk）
 .\gradlew.bat :app:assemblePrivateStable --no-daemon

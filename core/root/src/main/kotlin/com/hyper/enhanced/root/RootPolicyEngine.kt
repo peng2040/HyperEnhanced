@@ -1,0 +1,385 @@
+package com.hyper.enhanced.root
+
+import com.hyper.enhanced.contract.ContentProviderRuleSpec
+import com.hyper.enhanced.contract.HealthProbeSpec
+import com.hyper.enhanced.contract.RootFileSlotSpec
+
+/**
+ * 业务无关的 Root 策略校验与安全脚本构建引擎。
+ *
+ * 所有策略校验均先执行 [RootHardSafety] 不可覆盖的硬性安全底线，再执行冻结快照中的调用方白名单校验。
+ */
+internal object RootPolicyEngine {
+
+    private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default")
+
+    fun validate(
+        snapshot: RootPolicySnapshot?,
+        action: RootAction,
+        callerId: String
+    ): String? {
+        if (action is RootAction.CheckRootGranted) {
+            return null
+        }
+
+        // 未冻结前 fail-closed：拒绝一切非 CheckRootGranted 动作
+        if (snapshot == null) {
+            return "RootGateway 策略尚未冻结（fail-closed），拒绝 $callerId 执行 ${action.actionLabel()}"
+        }
+
+        val callerPolicy = snapshot.callerPolicy(callerId)
+            ?: return "RootGateway 策略拒绝：未注册调用方 $callerId 无权执行 ${action.actionLabel()}"
+
+        return when (action) {
+            RootAction.CheckRootGranted -> null
+
+            is RootAction.ReadWhitelistedProp -> {
+                when {
+                    !RootHardSafety.PROP_NAME_REGEX.matches(action.propName) ->
+                        "RootGateway 安全底线拒绝：非法系统属性名 ${action.propName}"
+                    action.propName !in callerPolicy.allowedSystemProps ->
+                        "RootGateway 策略拒绝：调用方 $callerId 无权读取系统属性 ${action.propName}"
+                    else -> null
+                }
+            }
+
+            RootAction.ScanHealthFiles -> {
+                val allowed = callerId in snapshot.healthScanCallers || callerPolicy.healthProbes.isNotEmpty()
+                if (!allowed) {
+                    "RootGateway 策略拒绝：调用方 $callerId 无权扫描健康状态文件"
+                } else null
+            }
+
+            is RootAction.CheckHostDataDirPresent -> {
+                when {
+                    !RootHardSafety.isSafePackageName(action.targetPackage) ->
+                        "RootGateway 安全底线拒绝：非法包名 ${action.targetPackage}"
+                    action.targetPackage !in callerPolicy.allowedHostPackages ->
+                        "RootGateway 策略拒绝：调用方 $callerId 目标包不在白名单中 ${action.targetPackage}"
+                    else -> null
+                }
+            }
+
+            is RootAction.WriteSystemHookConfig -> {
+                if (callerId !in snapshot.systemConfigWriterCallers) {
+                    "RootGateway 策略拒绝：调用方 $callerId 无权写入系统级 Hook 配置"
+                } else null
+            }
+
+            is RootAction.WriteHostHookConfig -> {
+                when {
+                    !RootHardSafety.isSafePackageName(action.targetPackage) ->
+                        "RootGateway 安全底线拒绝：非法包名 ${action.targetPackage}"
+                    action.targetPackage !in callerPolicy.allowedHostPackages ->
+                        "RootGateway 策略拒绝：调用方 $callerId 禁止向宿主 ${action.targetPackage} 写入配置"
+                    action.includeDeviceProtected && action.targetPackage !in callerPolicy.deConfigHostPackages ->
+                        "RootGateway 策略拒绝：宿主 ${action.targetPackage} 不允许写入 DE 存储配置"
+                    else -> null
+                }
+            }
+
+            is RootAction.WriteScopedFile -> validateFileSlot(callerPolicy, action.slotId, SlotOp.WRITE)
+            is RootAction.ReadScopedFile -> validateFileSlot(callerPolicy, action.slotId, SlotOp.READ)
+            is RootAction.DeleteScopedFile -> validateFileSlot(callerPolicy, action.slotId, SlotOp.DELETE)
+
+            is RootAction.SendScopedBroadcast -> {
+                val b = callerPolicy.allowedBroadcastsById[action.broadcastId]
+                    ?: return "RootGateway 策略拒绝：调用方 $callerId 无权发送广播 ${action.broadcastId}"
+                when {
+                    !RootHardSafety.isSafePackageName(b.targetPackage) ->
+                        "RootGateway 安全底线拒绝：非法广播目标包 ${b.targetPackage}"
+                    !RootHardSafety.BROADCAST_ACTION_REGEX.matches(b.action) ->
+                        "RootGateway 安全底线拒绝：非法广播 action ${b.action}"
+                    else -> null
+                }
+            }
+
+            is RootAction.QueryScopedContent -> {
+                val rule = callerPolicy.allowedContentRulesById[action.ruleId]
+                    ?: return "RootGateway 策略拒绝：调用方 $callerId 无权查询内容规则 ${action.ruleId}"
+                validateContentRuleBase(rule, requireFlag = ContentOp.QUERY)
+                    ?: if (!RootHardSafety.COLUMN_NAME_REGEX.matches(action.externalIdColumn)) {
+                        "RootGateway 安全底线拒绝：非法 external_id 列名 ${action.externalIdColumn}"
+                    } else {
+                        val allowedIds = resolveManagedIds(rule, callerPolicy)
+                        if (action.externalIds.isNotEmpty() && !allowedIds.containsAll(action.externalIds)) {
+                            "RootGateway 策略拒绝：查询包含未授权 external_id ${action.externalIds - allowedIds}"
+                        } else null
+                    }
+            }
+
+            is RootAction.UpsertScopedContent -> {
+                val rule = callerPolicy.allowedContentRulesById[action.ruleId]
+                    ?: return "RootGateway 策略拒绝：调用方 $callerId 无权写入内容规则 ${action.ruleId}"
+                validateContentRuleBase(rule, requireFlag = ContentOp.UPSERT)?.let { return it }
+                val allowedIds = resolveManagedIds(rule, callerPolicy)
+                when {
+                    action.existingRowId != null && action.existingRowId <= 0L ->
+                        "RootGateway 策略拒绝：非法行 ID=${action.existingRowId}"
+                    !RootHardSafety.COLUMN_NAME_REGEX.matches(action.externalIdColumn) ->
+                        "RootGateway 安全底线拒绝：非法 external_id 列名 ${action.externalIdColumn}"
+                    allowedIds.isEmpty() || action.externalId !in allowedIds ->
+                        "RootGateway 策略拒绝：未授权 external_id=${action.externalId}"
+                    action.values.isEmpty() ->
+                        "RootGateway 策略拒绝：写入内容为空"
+                    else -> validateBindValues(rule, action)
+                }
+            }
+
+            is RootAction.DeleteScopedContent -> {
+                val rule = callerPolicy.allowedContentRulesById[action.ruleId]
+                    ?: return "RootGateway 策略拒绝：调用方 $callerId 无权删除内容规则 ${action.ruleId}"
+                validateContentRuleBase(rule, requireFlag = ContentOp.DELETE)?.let { return it }
+                val allowedIds = resolveManagedIds(rule, callerPolicy)
+                when {
+                    action.rowId <= 0L ->
+                        "RootGateway 策略拒绝：非法行 ID=${action.rowId}"
+                    !RootHardSafety.COLUMN_NAME_REGEX.matches(action.externalIdColumn) ->
+                        "RootGateway 安全底线拒绝：非法 external_id 列名 ${action.externalIdColumn}"
+                    allowedIds.isEmpty() ->
+                        "RootGateway 策略拒绝：规则 ${rule.ruleId} 未配置受控 external_id 白名单"
+                    action.externalIds.isNotEmpty() && !allowedIds.containsAll(action.externalIds) ->
+                        "RootGateway 策略拒绝：删除包含未授权 external_id ${action.externalIds - allowedIds}"
+                    else -> null
+                }
+            }
+
+            is RootAction.GrantSelfPermissions -> {
+                when {
+                    // 硬性安全底线：不可被任何策略覆盖
+                    action.selfPackageName != RootHardSafety.SELF_PACKAGE_NAME ->
+                        "RootGateway 安全底线拒绝：仅允许为 ${RootHardSafety.SELF_PACKAGE_NAME} 授权，拒绝 ${action.selfPackageName}"
+                    callerId !in snapshot.grantSelfPermissionCallers ->
+                        "RootGateway 策略拒绝：调用方 $callerId 无权授予自身权限"
+                    action.permissions.isEmpty() && action.appOps.isEmpty() ->
+                        "RootGateway 策略拒绝：权限与 appOps 列表均为空"
+                    action.permissions.any { !RootHardSafety.PERMISSION_NAME_REGEX.matches(it) } ->
+                        "RootGateway 安全底线拒绝：包含非法权限名"
+                    action.appOps.entries.any { (op, mode) ->
+                        !RootHardSafety.APPOP_NAME_REGEX.matches(op) || mode !in ALLOWED_APPOP_MODES
+                    } ->
+                        "RootGateway 安全底线拒绝：包含非法 appOp 或模式"
+                    else -> null
+                }
+            }
+
+            is RootAction.ForceStopHostPackage -> {
+                when {
+                    // 硬性安全底线：不可被任何策略覆盖
+                    action.targetPackage in RootHardSafety.PROTECTED_FORCE_STOP_PACKAGES ->
+                        "RootGateway 安全底线拒绝：禁止强停受保护系统包 ${action.targetPackage}"
+                    !RootHardSafety.isSafePackageName(action.targetPackage) ->
+                        "RootGateway 安全底线拒绝：非法包名 ${action.targetPackage}"
+                    action.targetPackage !in callerPolicy.forceStoppablePackages ->
+                        "RootGateway 策略拒绝：调用方 $callerId 禁止强停包 ${action.targetPackage}"
+                    action.targetPackage !in callerPolicy.allowedHostPackages ->
+                        "RootGateway 策略拒绝：目标包不在调用方 $callerId 宿主白名单中 ${action.targetPackage}"
+                    else -> null
+                }
+            }
+
+            RootAction.RestartSystemUi -> {
+                if (callerId !in snapshot.restartSystemUiCallers) {
+                    "RootGateway 策略拒绝：调用方 $callerId 无权重启 SystemUI"
+                } else null
+            }
+
+            RootAction.RebootDevice -> {
+                if (callerId !in snapshot.rebootCallers) {
+                    "RootGateway 策略拒绝：调用方 $callerId 无权重启设备"
+                } else null
+            }
+        }
+    }
+
+    private enum class SlotOp { READ, WRITE, DELETE }
+    private enum class ContentOp { QUERY, UPSERT, DELETE }
+
+    private fun validateFileSlot(
+        callerPolicy: CallerPolicy,
+        slotId: String,
+        op: SlotOp
+    ): String? {
+        val slot = callerPolicy.allowedFileSlotsById[slotId]
+            ?: return "RootGateway 策略拒绝：调用方 ${callerPolicy.callerId} 无权访问文件槽位 $slotId"
+        return validateSlotSafetyAndPermission(slot, op)
+    }
+
+    private fun validateSlotSafetyAndPermission(slot: RootFileSlotSpec, op: SlotOp): String? {
+        val allowed = when (op) {
+            SlotOp.READ -> slot.allowRead
+            SlotOp.WRITE -> slot.allowWrite
+            SlotOp.DELETE -> slot.allowDelete
+        }
+        if (!allowed) {
+            return "RootGateway 策略拒绝：文件槽位 ${slot.slotId} 不允许 $op"
+        }
+        if (!RootHardSafety.isSafeAbsolutePath(slot.path)) {
+            return "RootGateway 安全底线拒绝：文件槽位路径非法或包含穿越 ${slot.path}"
+        }
+        val matchesPackageOrSystem =
+            RootHardSafety.isSafePackageFilePath(slot.targetPackage, slot.path) ||
+                RootHardSafety.isSafeSystemPath(slot.path)
+        if (!matchesPackageOrSystem) {
+            return "RootGateway 安全底线拒绝：文件槽位路径与目标包不匹配 ${slot.path}"
+        }
+        return null
+    }
+
+    private fun validateContentRuleBase(
+        rule: ContentProviderRuleSpec,
+        requireFlag: ContentOp
+    ): String? {
+        val flagOk = when (requireFlag) {
+            ContentOp.QUERY -> rule.allowQuery
+            ContentOp.UPSERT -> rule.allowUpsert
+            ContentOp.DELETE -> rule.allowDelete
+        }
+        if (!flagOk) {
+            return "RootGateway 策略拒绝：内容规则 ${rule.ruleId} 不允许 $requireFlag"
+        }
+        if (!RootHardSafety.isSafeContentUri(rule.uri)) {
+            return "RootGateway 安全底线拒绝：非法 ContentProvider URI ${rule.uri}"
+        }
+        return null
+    }
+
+    private fun resolveManagedIds(
+        rule: ContentProviderRuleSpec,
+        callerPolicy: CallerPolicy
+    ): Set<Int> = if (rule.managedExternalIds.isNotEmpty()) {
+        rule.managedExternalIds
+    } else {
+        callerPolicy.allowedExternalIds
+    }
+
+    private fun validateBindValues(
+        rule: ContentProviderRuleSpec,
+        action: RootAction.UpsertScopedContent
+    ): String? {
+        for (bind in action.values) {
+            if (!RootHardSafety.COLUMN_NAME_REGEX.matches(bind.column)) {
+                return "RootGateway 安全底线拒绝：非法列名 ${bind.column}"
+            }
+            if (rule.allowedColumns.isNotEmpty() && bind.column !in rule.allowedColumns) {
+                return "RootGateway 策略拒绝：列 ${bind.column} 不在规则 ${rule.ruleId} 白名单内"
+            }
+            when (bind.type) {
+                ContentColumnType.INT -> if (bind.value.toIntOrNull() == null) {
+                    return "RootGateway 策略拒绝：列 ${bind.column} INT 值非法 ${bind.value}"
+                }
+                ContentColumnType.LONG -> if (bind.value.toLongOrNull() == null) {
+                    return "RootGateway 策略拒绝：列 ${bind.column} LONG 值非法 ${bind.value}"
+                }
+                ContentColumnType.STRING -> {
+                    val uriPrefixes = action.uriColumnChecks[bind.column]
+                    if (uriPrefixes != null && !RootHardSafety.isSafeAlertUriPrefix(bind.value, uriPrefixes)) {
+                        return "RootGateway 策略拒绝：列 ${bind.column} URI 前缀不在白名单内 ${bind.value}"
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    fun buildHealthScanScript(probes: List<HealthProbeSpec>): String {
+        val lines = mutableListOf(
+            "read_status() {",
+            "  key=\"\$1\"",
+            "  p=\"\$2\"",
+            "  if [ -r \"\$p\" ]; then",
+            "    printf '%s=%s\\n' \"\$key\" \"\$(cat \"\$p\" 2>/dev/null | tr -d '\\r\\n')\"",
+            "  fi",
+            "}"
+        )
+        for (probe in probes) {
+            val safeCe = probe.ceStatusPath?.takeIf(RootHardSafety::isSafeAbsolutePath)
+            val safeDe = probe.deStatusPath?.takeIf(RootHardSafety::isSafeAbsolutePath)
+            if (safeCe == null && safeDe == null) continue
+
+            val qKey = shellQuote(probe.healthKey)
+            when {
+                safeDe != null && safeCe != null -> {
+                    val qDe = shellQuote(safeDe)
+                    val qCe = shellQuote(safeCe)
+                    lines += "if [ -r $qDe ]; then"
+                    lines += "  read_status $qKey $qDe"
+                    lines += "else"
+                    lines += "  read_status $qKey $qCe"
+                    lines += "fi"
+                }
+                safeDe != null -> lines += "read_status $qKey ${shellQuote(safeDe)}"
+                safeCe != null -> lines += "read_status $qKey ${shellQuote(safeCe)}"
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun buildQueryContentCommand(
+        rule: ContentProviderRuleSpec,
+        action: RootAction.QueryScopedContent,
+        callerPolicy: CallerPolicy
+    ): String {
+        val targetIds = if (action.externalIds.isNotEmpty()) {
+            action.externalIds
+        } else {
+            resolveManagedIds(rule, callerPolicy)
+        }
+        val base = "content query --uri ${shellQuote(rule.uri)}"
+        if (targetIds.isEmpty()) return base
+        val idList = targetIds.sorted().joinToString(",")
+        return "$base --where ${shellQuote("${action.externalIdColumn} IN ($idList)")}"
+    }
+
+    fun buildUpsertContentCommand(
+        rule: ContentProviderRuleSpec,
+        action: RootAction.UpsertScopedContent,
+        callerPolicy: CallerPolicy
+    ): String {
+        val managedIds = resolveManagedIds(rule, callerPolicy)
+        val idList = managedIds.sorted().joinToString(",")
+        return buildString {
+            if (action.existingRowId == null) {
+                append("content insert --uri ")
+                append(shellQuote(rule.uri))
+            } else {
+                append("content update --uri ")
+                append(shellQuote("${rule.uri}/${action.existingRowId}"))
+                append(" --where ")
+                append(shellQuote("${action.externalIdColumn} IN ($idList)"))
+            }
+            for (bind in action.values) {
+                val safeVal = when (bind.type) {
+                    ContentColumnType.INT -> bind.value.toInt().toString()
+                    ContentColumnType.LONG -> bind.value.toLong().toString()
+                    ContentColumnType.STRING -> escapeContentBindValue(bind.value)
+                }
+                append(" --bind ")
+                append(shellQuote("${bind.column}:${bind.type.cliFlag}:$safeVal"))
+            }
+            append(" --bind ")
+            append(shellQuote("${action.externalIdColumn}:i:${action.externalId}"))
+        }
+    }
+
+    fun buildDeleteContentCommand(
+        rule: ContentProviderRuleSpec,
+        action: RootAction.DeleteScopedContent,
+        callerPolicy: CallerPolicy
+    ): String {
+        val targetIds = if (action.externalIds.isNotEmpty()) {
+            action.externalIds
+        } else {
+            resolveManagedIds(rule, callerPolicy)
+        }
+        val idList = targetIds.sorted().joinToString(",")
+        return "content delete --uri ${shellQuote("${rule.uri}/${action.rowId}")} " +
+            "--where ${shellQuote("${action.externalIdColumn} IN ($idList)")}"
+    }
+
+    fun shellQuote(value: String): String = RootHardSafety.shellQuote(value)
+
+    fun escapeContentBindValue(input: String): String = RootHardSafety.escapeContentBindValue(input)
+
+    private fun RootAction.actionLabel(): String = this::class.simpleName ?: "UnknownAction"
+}
