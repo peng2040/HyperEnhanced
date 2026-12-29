@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-and-build-release:
-    name: Guard, Unit Tests & Release Build
+  verify-and-build-public-stable:
+    name: Guard, Unit Tests & PublicStable Build
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: chmod +x ./gradlew ./hma-zygisk/gradlew
 
-      - name: Configure optional release signing from GitHub Secrets
+      - name: Configure optional publicStable signing from GitHub Secrets
         shell: bash
         env:
           HYPER_KEYSTORE_BASE64: ${{ secrets.HYPER_KEYSTORE_BASE64 }}
@@ -116,16 +116,18 @@ jobs:
           HYPER_KEY_PASSWORD: ${{ secrets.HYPER_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "${HYPER_KEYSTORE_BASE64}" ]; then
+          if [ -n "${HYPER_KEYSTORE_BASE64}" ] && [ -n "${HYPER_KEYSTORE_PASSWORD}" ] && [ -n "${HYPER_KEYSTORE_ALIAS}" ] && [ -n "${HYPER_KEY_PASSWORD}" ]; then
             KS_PATH="${RUNNER_TEMP}/hyperenhanced-release.p12"
             printf '%s' "${HYPER_KEYSTORE_BASE64}" | base64 --decode > "${KS_PATH}"
             echo "HYPER_KEYSTORE_PATH=${KS_PATH}" >> "${GITHUB_ENV}"
             echo "HYPER_KEYSTORE_PASSWORD=${HYPER_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
             echo "HYPER_KEYSTORE_ALIAS=${HYPER_KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
             echo "HYPER_KEY_PASSWORD=${HYPER_KEY_PASSWORD}" >> "${GITHUB_ENV}"
-            echo "Configured release keystore signing from GitHub Secrets."
+            echo "HAS_PUBLIC_KEYSTORE=true" >> "${GITHUB_ENV}"
+            echo "Configured publicStable release keystore signing from GitHub Secrets."
           else
-            echo "No HYPER_KEYSTORE_BASE64 secret configured; release builds will use debug fallback signing."
+            echo "HAS_PUBLIC_KEYSTORE=false" >> "${GITHUB_ENV}"
+            echo "::notice::GitHub signing secrets not configured; publicStable will verify manifest, R8 and Lint Vital without falling back to debug signing."
           fi
 
       - name: Run 5-layer dependency architecture guard
@@ -177,21 +179,52 @@ jobs:
             :features:superlyric:testDebugUnitTest \
             --no-daemon
 
-      - name: Build release APKs
-        run: ./gradlew :app:assembleRelease :app-ui:assembleRelease --no-daemon
+      - name: Build publicStable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${HAS_PUBLIC_KEYSTORE}" = "true" ]; then
+            ./gradlew :app:assemblePublicStable :app-ui:assembleRelease --no-daemon
+          else
+            echo "::notice::Configure HYPER_KEYSTORE_BASE64, HYPER_KEYSTORE_PASSWORD, HYPER_KEYSTORE_ALIAS and HYPER_KEY_PASSWORD in repository Secrets to produce signed HyperEnhanced-public-stable.apk."
+            ./gradlew :app:processPublicStableManifest :app:minifyPublicStableWithR8 :app:lintVitalPublicStable :app-ui:assembleRelease --no-daemon
+          fi
 
-      - name: Build Zygisk release package
+      - name: Verify publicStable manifest omits DebugCommandProvider
+        shell: bash
+        run: |
+          set -euo pipefail
+          MERGED_MANIFEST="app/build/intermediates/merged_manifest/publicStable/processPublicStableMainManifest/AndroidManifest.xml"
+          test -f "${MERGED_MANIFEST}"
+          if grep -q "DebugCommandProvider" "${MERGED_MANIFEST}"; then
+            echo "::error::publicStable merged manifest must NOT contain DebugCommandProvider!"
+            exit 1
+          fi
+          echo "Verified: publicStable merged manifest omits DebugCommandProvider."
+
+      - name: Build Zygisk publicStable package
         shell: bash
         run: |
           set -euo pipefail
           (cd hma-zygisk && ./gradlew :packageZygiskPublicStable --no-daemon)
 
-      - name: Upload release build artifacts
+      - name: Upload signed publicStable artifacts
+        if: env.HAS_PUBLIC_KEYSTORE == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: hyperenhanced-release-artifacts
+          name: hyperenhanced-public-stable-artifacts
           path: |
-            APKS/HyperEnhanced-release.apk
+            APKS/HyperEnhanced-public-stable.apk
+            app-ui/build/outputs/apk/release/app-ui-release.apk
+            APKS/HyperEnhanced-Zygisk-public-stable.zip
+          if-no-files-found: error
+
+      - name: Upload unsigned companion artifacts (no signing secrets)
+        if: env.HAS_PUBLIC_KEYSTORE != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperenhanced-public-stable-companions
+          path: |
             app-ui/build/outputs/apk/release/app-ui-release.apk
             APKS/HyperEnhanced-Zygisk-public-stable.zip
           if-no-files-found: error

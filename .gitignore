@@ -4,6 +4,7 @@ build/
 **/build/
 local.properties
 .idea/
+.vscode/
 *.iml
 *.hprof
 captures/
@@ -17,5 +18,10 @@ keystore.properties
 *.jks
 *.keystore
 *.p12
+*.pem
+*.key
+*.secret
+.env
+.env.*
 **/.kotlin/
 **/.cxx/
