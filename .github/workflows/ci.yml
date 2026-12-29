@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-test:
+    name: Architecture Guard & JVM Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK 37 platform and build-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+
+          sdkmanager --install "platform-tools"
+
+          # Handle compileSdk = 37 across SDK repository naming variants (android-37 / android-37.0).
+          if ! sdkmanager --install "platforms;android-37"; then
+            echo "::warning::platforms;android-37 unavailable, trying platforms;android-37.0"
+            sdkmanager --install "platforms;android-37.0"
+          fi
+
+          # Prefer matching build-tools 37.x when available, otherwise fall back to latest installed/available 36.x+.
+          BT_PKG=$(sdkmanager --list 2>/dev/null \
+            | awk '/build-tools;37\./ {print $1}' \
+            | sort -V \
+            | tail -n 1 || true)
+          if [ -n "${BT_PKG}" ]; then
+            echo "Installing ${BT_PKG}"
+            sdkmanager --install "${BT_PKG}"
+          else
+            echo "::warning::No build-tools;37.* package found, installing latest build-tools;36.0.0"
+            sdkmanager --install "build-tools;36.0.0"
+          fi
+
+          echo "Installed SDK platforms and build-tools:"
+          ls -1 "${ANDROID_HOME}/platforms" || true
+          ls -1 "${ANDROID_HOME}/build-tools" || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify local Maven mirror (libsu)
+        shell: bash
+        run: |
+          set -euo pipefail
+          LIBSU_DIR="third_party/local-maven/com/github/topjohnwu/libsu/core/6.0.0"
+          test -f "${LIBSU_DIR}/core-6.0.0.aar"
+          test -f "${LIBSU_DIR}/core-6.0.0.pom"
+          echo "Verified ${LIBSU_DIR}"
+
+      - name: Ensure gradlew is executable
+        shell: bash
+        run: chmod +x ./gradlew
+
+      - name: Run 5-layer dependency architecture guard
+        run: ./gradlew :verifyModuleDependencies --no-daemon
+
+      - name: Run core, platform, data, UI, entry and app JVM unit tests
+        run: |
+          ./gradlew \
+            :core:contract:test \
+            :core:logging:test \
+            :core:ics:test \
+            :core:design:testDebugUnitTest \
+            :core:root:testDebugUnitTest \
+            :core:hook-java:testDebugUnitTest \
+            :platform:root-api:testDebugUnitTest \
+            :platform:hook-catalog:testDebugUnitTest \
+            :platform:diagnostics:testDebugUnitTest \
+            :data:api:test \
+            :data:local:testDebugUnitTest \
+            :data:template:test \
+            :ui:shell:testDebugUnitTest \
+            :ui:debug:testDebugUnitTest \
+            :entry-xposed:testDebugUnitTest \
+            :app:testDebugUnitTest \
+            --no-daemon
+
+      - name: Run feature module JVM unit tests
+        run: |
+          ./gradlew \
+            :features:calendar:domain:testDebugUnitTest \
+            :features:calendar:hook:testDebugUnitTest \
+            :features:xiaoai:domain:testDebugUnitTest \
+            :features:xiaoai:hook:testDebugUnitTest \
+            :features:reminder:domain:testDebugUnitTest \
+            :features:reminder:hook:testDebugUnitTest \
+            :features:passkey:testDebugUnitTest \
+            :features:fanqie:testDebugUnitTest \
+            :features:coolapk:testDebugUnitTest \
+            :features:bilibili:testDebugUnitTest \
+            :features:system-tweaks:testDebugUnitTest \
+            :features:systemui-icons:testDebugUnitTest \
+            :features:superlyric:lyric-kernel:test \
+            :features:superlyric:shared:testDebugUnitTest \
+            :features:superlyric:hook-anchors:testDebugUnitTest \
+            :features:superlyric:hooks-id:testDebugUnitTest \
+            :features:superlyric:lyric-hook:testDebugUnitTest \
+            :features:superlyric:lyric-network:testDebugUnitTest \
+            :features:superlyric:lyric-service:testDebugUnitTest \
+            :features:superlyric:testDebugUnitTest \
+            --no-daemon
+
+      - name: Upload unit test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: '**/build/reports/tests/**'
+          if-no-files-found: ignore

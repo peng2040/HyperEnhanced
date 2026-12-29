@@ -1,6 +1,3 @@
-import org.gradle.api.Action
-import org.gradle.api.Task
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -45,28 +42,8 @@ android {
     }
 }
 
-// Temporary Configuration-Cache-safe workaround while compileSdk remains 37.0:
-// miuix-*-android:0.9.5-rc06 declares minCompileSdk=37.2 and androidx.compose.*:1.13.0 declares 37.1.
-private object PreviewAarMetadataBypassAction : Action<Task> {
-    override fun execute(task: Task) {
-        if (task.name.startsWith("check") && task.name.endsWith("AarMetadata")) {
-            task.actions.clear()
-            task.doLast(EnsurePreviewOutputDirsAction)
-        }
-    }
-}
-
-private object EnsurePreviewOutputDirsAction : Action<Task> {
-    override fun execute(task: Task) {
-        task.outputs.files.forEach { file ->
-            if (!file.exists()) {
-                file.mkdirs()
-            }
-        }
-    }
-}
-
-tasks.configureEach(PreviewAarMetadataBypassAction)
+// check*AarMetadata bypass while compileSdk remains 37.0 is applied centrally
+// via build-logic's AarMetadataBypass in DependencyGuardPlugin (remove once compileSdk is 37.2+).
 
 dependencies {
     implementation(project(":ui:shell"))
