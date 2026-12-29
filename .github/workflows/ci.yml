@@ -92,7 +92,7 @@ jobs:
           ls -1 "${SDK_ROOT}/cmake" || true
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Verify local Maven mirror (libsu)
         shell: bash
