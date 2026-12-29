@@ -12,6 +12,7 @@ android {
 
 dependencies {
     implementation(project(":core:hook-java"))
+    implementation(project(":core:logging"))
     compileOnly(libs.libxposed.api)
 
     testImplementation(libs.junit)

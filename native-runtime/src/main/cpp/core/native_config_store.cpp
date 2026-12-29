@@ -90,6 +90,12 @@ namespace mihelper {
     NativeConfigStore::NativeConfigStore(const char *const *paths, size_t path_count)
         : paths_(paths), path_count_(path_count) {}
 
+    NativeConfigStore::~NativeConfigStore() {
+        std::free(buffer_);
+        buffer_ = nullptr;
+        buffer_cap_ = 0;
+    }
+
     void NativeConfigStore::reset() {
         cached_path_ = nullptr;
         mtime_sec_ = -1;
@@ -110,7 +116,8 @@ namespace mihelper {
             const int64_t sec = static_cast<int64_t>(st.st_mtim.tv_sec);
             const int64_t nsec = static_cast<int64_t>(st.st_mtim.tv_nsec);
             const int64_t size = static_cast<int64_t>(st.st_size);
-            if (cached_path_ == path && mtime_sec_ == sec && mtime_nsec_ == nsec && size_ == size) {
+            if (cached_path_ && std::strcmp(cached_path_, path) == 0 &&
+                mtime_sec_ == sec && mtime_nsec_ == nsec && size_ == size) {
                 return ConfigRefreshResult::kUnchanged;
             }
             if (size <= 0 || static_cast<uint64_t>(size) > kMaxConfigBytes) {
@@ -125,19 +132,26 @@ namespace mihelper {
             }
             FILE *f = std::fopen(path, "re");
             if (!f) continue;
-            const size_t read_cap = static_cast<size_t>(size);
-            char *buffer = static_cast<char *>(std::malloc(read_cap + 1));
-            if (!buffer) {
-                std::fclose(f);
+            const size_t required_cap = static_cast<size_t>(size) + 1;
+            if (buffer_cap_ < required_cap) {
+                char *resized = static_cast<char *>(std::realloc(buffer_, required_cap));
+                if (!resized) {
+                    std::fclose(f);
+                    return ConfigRefreshResult::kUnchanged;
+                }
+                buffer_ = resized;
+                buffer_cap_ = required_cap;
+            }
+            const size_t n = std::fread(buffer_, 1, static_cast<size_t>(size), f);
+            const bool read_error = std::ferror(f) != 0;
+            std::fclose(f);
+            if (read_error) {
                 return ConfigRefreshResult::kUnchanged;
             }
-            const size_t n = std::fread(buffer, 1, read_cap, f);
-            std::fclose(f);
-            buffer[n] = '\0';
+            buffer_[n] = '\0';
             if (on_change) {
-                on_change(buffer, n, context);
+                on_change(buffer_, n, context);
             }
-            std::free(buffer);
             cached_path_ = path;
             mtime_sec_ = sec;
             mtime_nsec_ = nsec;

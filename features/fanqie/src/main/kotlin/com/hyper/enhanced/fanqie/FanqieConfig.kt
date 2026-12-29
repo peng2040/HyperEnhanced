@@ -24,18 +24,22 @@ data class FanqieConfig(
 }
 
 object FanqieConfigParser {
+    fun parseJson(json: JSONObject?): FanqieConfig {
+        if (json == null) return FanqieConfig()
+        return FanqieConfig(
+            globalEnabled = json.optBoolean(FanqieConstants.KEY_GLOBAL_ENABLED, true),
+            masterEnabled = json.optBoolean(FanqieConstants.KEY_MASTER_ENABLED, true),
+            blockAds = json.optBoolean(FanqieConstants.KEY_BLOCK_ADS, true),
+            purifyUi = json.optBoolean(FanqieConstants.KEY_PURIFY_UI, true),
+            unlockLocalVip = json.optBoolean(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, true),
+            antiDetect = json.optBoolean(FanqieConstants.KEY_ANTI_DETECT, true)
+        )
+    }
+
     fun parse(raw: String?): FanqieConfig {
         if (raw.isNullOrBlank()) return FanqieConfig()
         return runCatching {
-            val json = JSONObject(raw)
-            FanqieConfig(
-                globalEnabled = json.optBoolean(FanqieConstants.KEY_GLOBAL_ENABLED, true),
-                masterEnabled = json.optBoolean(FanqieConstants.KEY_MASTER_ENABLED, true),
-                blockAds = json.optBoolean(FanqieConstants.KEY_BLOCK_ADS, true),
-                purifyUi = json.optBoolean(FanqieConstants.KEY_PURIFY_UI, true),
-                unlockLocalVip = json.optBoolean(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, true),
-                antiDetect = json.optBoolean(FanqieConstants.KEY_ANTI_DETECT, true)
-            )
+            parseJson(JSONObject(raw))
         }.getOrDefault(FanqieConfig())
     }
 

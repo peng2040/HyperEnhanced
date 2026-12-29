@@ -28,7 +28,12 @@ namespace mihelper {
         using ParseCallback = void (*)(const char *json, size_t len, void *context);
 
         NativeConfigStore(const char *const *paths, size_t path_count);
+        ~NativeConfigStore();
 
+        NativeConfigStore(const NativeConfigStore &) = delete;
+        NativeConfigStore &operator=(const NativeConfigStore &) = delete;
+
+        // Called from the background control worker only; never from hook hot paths.
         ConfigRefreshResult refresh(ParseCallback on_change, void *context);
 
         void reset();
@@ -40,5 +45,7 @@ namespace mihelper {
         int64_t mtime_sec_ = -1;
         int64_t mtime_nsec_ = -1;
         int64_t size_ = -1;
+        char *buffer_ = nullptr;
+        size_t buffer_cap_ = 0;
     };
 }

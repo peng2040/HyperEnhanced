@@ -28,7 +28,12 @@
 package com.hyper.enhanced.systemtweaks.contacts
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
+import com.hyper.enhanced.systemtweaks.ContactsBusinessHallHookPlugin
+import com.hyper.enhanced.systemtweaks.common.SnapshotConfigBinder
+import com.hyper.enhanced.systemtweaks.common.SystemTweaksJsonParser
 
 import android.app.Activity
 import android.content.DialogInterface
@@ -63,16 +68,16 @@ internal data class ContactsBusinessHallConfig(
         get() = isAdBlockEffective
 
     companion object {
-        private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
+        fun fromJsonObject(json: JSONObject): ContactsBusinessHallConfig = ContactsBusinessHallConfig(
+            globalEnabled = json.optBoolean("globalEnabled", true),
+            masterEnabled = json.optBoolean("contactsMasterEnabled", true),
+            blockBusinessHallAds = json.optBoolean("contactsBlockBusinessHallAds", true),
+            disableOfflineConfig = json.optBoolean("contactsDisableOfflineConfig", true)
+        )
 
         fun parseFromJson(raw: String?): ContactsBusinessHallConfig {
-            if (raw.isNullOrBlank()) return ContactsBusinessHallConfig()
-            val trimmed = raw.trim()
-            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return ContactsBusinessHallConfig()
-            val values = HashMap<String, Boolean>()
-            for (match in BOOL_FIELD_REGEX.findAll(trimmed)) {
-                values[match.groupValues[1]] = match.groupValues[2].toBooleanStrict()
-            }
+            val values = SystemTweaksJsonParser.parseBooleans(raw)
+            if (values.isEmpty()) return ContactsBusinessHallConfig()
             return ContactsBusinessHallConfig(
                 globalEnabled = values["globalEnabled"] ?: true,
                 masterEnabled = values["contactsMasterEnabled"] ?: true,
@@ -85,16 +90,9 @@ internal data class ContactsBusinessHallConfig(
 
 internal class ContactsBusinessHallAdBlockHook(
     private val module: XposedModule,
+    private val configStore: HostConfigStore = HostConfigStore(),
     private val statusWriter: HostStatusWriter = HostStatusWriter()
 ) {
-
-    private data class CachedConfig(
-        val path: String,
-        val exists: Boolean,
-        val mtime: Long,
-        val length: Long,
-        val config: ContactsBusinessHallConfig
-    )
 
     private data class Layer4Resources(
         val adText: String?,
@@ -102,7 +100,10 @@ internal class ContactsBusinessHallAdBlockHook(
         val dotId: Int
     )
 
-    private val configCache = ConcurrentHashMap<String, CachedConfig>()
+    private val configBinder = SnapshotConfigBinder(
+        defaultValue = ContactsBusinessHallConfig(),
+        mapper = ContactsBusinessHallConfig::fromJsonObject
+    )
     private val typeListFieldCache = ConcurrentHashMap<Class<*>, Field>()
     private val adapterFingerprintCache = ConcurrentHashMap<Class<*>, Boolean>()
     private val hookedAdapterClasses = ConcurrentHashMap.newKeySet<Class<*>>()
@@ -114,6 +115,9 @@ internal class ContactsBusinessHallAdBlockHook(
     private var layer4Resources: Layer4Resources? = null
     private val layer4Lock = Any()
 
+    private fun currentConfig(): ContactsBusinessHallConfig =
+        configBinder.snapshotHost(configStore, PKG_CONTACTS, includeDeviceProtected = true)
+
     fun onPackageReady(
         param: XposedModuleInterface.PackageReadyParam,
         processName: String = ""
@@ -124,6 +128,19 @@ internal class ContactsBusinessHallAdBlockHook(
         if (!isPrimaryProcess) {
             return
         }
+
+        SafeHookGuard.bindUnitStatus(
+            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+            packageName = PKG_CONTACTS,
+            statusWriter = statusWriter,
+            deviceProtected = true
+        )
+        SafeHookGuard.bindUnitStatus(
+            unitId = ContactsBusinessHallHookPlugin.UNIT_OFFLINE_BYPASS,
+            packageName = PKG_CONTACTS,
+            statusWriter = statusWriter,
+            deviceProtected = true
+        )
 
         val appInfo = param.applicationInfo
         val dataDir = appInfo.deviceProtectedDataDir ?: appInfo.dataDir ?: ""
@@ -138,7 +155,7 @@ internal class ContactsBusinessHallAdBlockHook(
             DE_OFFLINE_STATUS_PATH
         }
 
-        val config = loadConfig(dataDir)
+        val config = configBinder.preloadHost(configStore, PKG_CONTACTS, includeDeviceProtected = true)
         val classLoader = param.classLoader
 
         if (!config.isAdBlockEffective) {
@@ -148,31 +165,31 @@ internal class ContactsBusinessHallAdBlockHook(
             val missingLayers = ArrayList<String>()
             var hitCount = 0
 
-            if (hookAdGetters(classLoader, dataDir)) {
+            if (hookAdGetters(classLoader)) {
                 hitCount++
             } else {
                 missingLayers.add("Layer1(推荐数据)")
             }
 
-            if (hookProductActivityData(classLoader, dataDir)) {
+            if (hookProductActivityData(classLoader)) {
                 hitCount++
             } else {
                 missingLayers.add("Layer1.5(商品活动)")
             }
 
-            if (hookContainerAdapter(classLoader, dataDir)) {
+            if (hookContainerAdapter(classLoader)) {
                 hitCount++
             } else {
                 missingLayers.add("Layer2(首页容器)")
             }
 
-            if (hookRecommendPopup(classLoader, dataDir)) {
+            if (hookRecommendPopup(classLoader)) {
                 hitCount++
             } else {
                 missingLayers.add("Layer3(推荐弹窗)")
             }
 
-            if (hookSimTabText(classLoader, dataDir)) {
+            if (hookSimTabText(classLoader)) {
                 hitCount++
             } else {
                 missingLayers.add("Layer4(SIM标签)")
@@ -199,7 +216,7 @@ internal class ContactsBusinessHallAdBlockHook(
             module.log(Log.INFO, TAG, "Contacts offline config bypass disabled by config, skipping registration")
             writeStatus(offlineStatusPath, ok = true)
         } else {
-            hookOfflineInfoManager(classLoader, dataDir, offlineStatusPath)
+            hookOfflineInfoManager(classLoader, offlineStatusPath)
         }
     }
 
@@ -207,7 +224,6 @@ internal class ContactsBusinessHallAdBlockHook(
 
     private fun hookOfflineInfoManager(
         classLoader: ClassLoader,
-        dataDir: String,
         statusPath: String
     ) {
         var ctorHooked = false
@@ -235,13 +251,24 @@ internal class ContactsBusinessHallAdBlockHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        if (isOfflineField != null && loadConfig(dataDir).isOfflineBypassEffective) {
-                            val instance = chain.thisObject
-                            if (instance != null) {
-                                runCatching { isOfflineField.setBoolean(instance, false) }.getOrNull()
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_OFFLINE_BYPASS,
+                            tag = TAG,
+                            actionName = "contacts_offline:ctor",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                if (isOfflineField != null && currentConfig().isOfflineBypassEffective) {
+                                    val instance = chain.thisObject
+                                    if (instance != null) {
+                                        runCatching { isOfflineField.setBoolean(instance, false) }.getOrNull()
+                                    }
+                                }
+                                result
                             }
-                        }
-                        result
+                        )
                     }
                     ctorHooked = true
                 }.onFailure { t ->
@@ -252,14 +279,12 @@ internal class ContactsBusinessHallAdBlockHook(
             isOfflineHooked = hookZeroArgBooleanReturnFalse(
                 targetClass = baseDataClass,
                 methodName = "isOffline",
-                hookId = "contacts_offline:isOffline",
-                dataDir = dataDir
+                hookId = "contacts_offline:isOffline"
             )
             hookZeroArgBooleanReturnFalse(
                 targetClass = baseDataClass,
                 methodName = "getIsOffline",
-                hookId = "contacts_offline:getIsOffline",
-                dataDir = dataDir
+                hookId = "contacts_offline:getIsOffline"
             )
         }.onFailure { t ->
             lastError = t.message ?: t.javaClass.simpleName
@@ -284,8 +309,7 @@ internal class ContactsBusinessHallAdBlockHook(
     private fun hookZeroArgBooleanReturnFalse(
         targetClass: Class<*>,
         methodName: String,
-        hookId: String,
-        dataDir: String
+        hookId: String
     ): Boolean {
         val method = targetClass.declaredMethods.firstOrNull { m ->
             m.name == methodName &&
@@ -299,11 +323,22 @@ internal class ContactsBusinessHallAdBlockHook(
                 builder.setId(hookId)
             }
             builder.intercept { chain ->
-                if (loadConfig(dataDir).isOfflineBypassEffective) {
-                    false
-                } else {
-                    chain.proceed()
-                }
+                SafeHookGuard.guardCall(
+                    unitId = ContactsBusinessHallHookPlugin.UNIT_OFFLINE_BYPASS,
+                    tag = TAG,
+                    actionName = hookId,
+                    statusWriter = statusWriter,
+                    packageName = PKG_CONTACTS,
+                    deviceProtected = true,
+                    bypass = { chain.proceed() },
+                    block = {
+                        if (currentConfig().isOfflineBypassEffective) {
+                            false
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+                )
             }
             true
         }.getOrElse { t ->
@@ -314,7 +349,7 @@ internal class ContactsBusinessHallAdBlockHook(
 
     // ===== Layer 1 =====
 
-    private fun hookAdGetters(classLoader: ClassLoader, dataDir: String): Boolean {
+    private fun hookAdGetters(classLoader: ClassLoader): Boolean {
         return runCatching {
             val dataClass = findClassIfExists(classLoader, CLS_RECOMMEND_DATA)
                 ?: findClassIfExists(classLoader, CLS_RECOMMEND_DATA.replace('$', '.'))
@@ -332,11 +367,22 @@ internal class ContactsBusinessHallAdBlockHook(
                         builder.setId("contacts_bh:l1_$getterName")
                     }
                     builder.intercept { chain ->
-                        if (loadConfig(dataDir).isEffective) {
-                            null
-                        } else {
-                            chain.proceed()
-                        }
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                            tag = TAG,
+                            actionName = "contacts_bh:l1_$getterName",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { chain.proceed() },
+                            block = {
+                                if (currentConfig().isEffective) {
+                                    null
+                                } else {
+                                    chain.proceed()
+                                }
+                            }
+                        )
                     }
                     hooked++
                 }.onFailure { t ->
@@ -353,7 +399,7 @@ internal class ContactsBusinessHallAdBlockHook(
 
     // ===== Layer 1.5 =====
 
-    private fun hookProductActivityData(classLoader: ClassLoader, dataDir: String): Boolean {
+    private fun hookProductActivityData(classLoader: ClassLoader): Boolean {
         return runCatching {
             val clazz = findClassIfExists(classLoader, CLS_COMMON_PRODUCT)
             if (clazz == null) {
@@ -366,11 +412,22 @@ internal class ContactsBusinessHallAdBlockHook(
                 builder.setId("contacts_bh:l1_5_getActivityData")
             }
             builder.intercept { chain ->
-                if (loadConfig(dataDir).isEffective) {
-                    null
-                } else {
-                    chain.proceed()
-                }
+                SafeHookGuard.guardCall(
+                    unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                    tag = TAG,
+                    actionName = "contacts_bh:l1_5_getActivityData",
+                    statusWriter = statusWriter,
+                    packageName = PKG_CONTACTS,
+                    deviceProtected = true,
+                    bypass = { chain.proceed() },
+                    block = {
+                        if (currentConfig().isEffective) {
+                            null
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+                )
             }
             module.log(Log.INFO, TAG, "Layer1.5: hooked CommonProduct.getActivityData")
             true
@@ -382,12 +439,12 @@ internal class ContactsBusinessHallAdBlockHook(
 
     // ===== Layer 2 =====
 
-    private fun hookContainerAdapter(classLoader: ClassLoader, dataDir: String): Boolean {
+    private fun hookContainerAdapter(classLoader: ClassLoader): Boolean {
         return runCatching {
             val commonProductClass = findClassIfExists(classLoader, CLS_COMMON_PRODUCT)
             val adapterClazz = findClassIfExists(classLoader, CLS_CONTAINER_ADAPTER)
             if (adapterClazz != null) {
-                val installed = installContainerAdapterHooks(adapterClazz, commonProductClass, dataDir)
+                val installed = installContainerAdapterHooks(adapterClazz, commonProductClass)
                 if (installed) {
                     hookedAdapterClasses.add(adapterClazz)
                     return true
@@ -414,29 +471,40 @@ internal class ContactsBusinessHallAdBlockHook(
                 builder.setId("contacts_bh:l2_rv_setAdapter")
             }
             builder.intercept { chain ->
-                if (loadConfig(dataDir).isEffective) {
-                    val adapter = chain.getArg(0)
-                    if (adapter != null) {
-                        val candidateClass = adapter.javaClass
-                        val matched = adapterFingerprintCache.getOrPut(candidateClass) {
-                            isBusinessHallContainerAdapter(
-                                adapterClass = candidateClass,
-                                baseAdapterClass = baseAdapterClass,
-                                commonProductClass = commonProductClass,
-                                contactNoCardClass = contactNoCardClass,
-                                packageDataListenerClass = packageDataListenerClass
-                            )
-                        }
-                        if (matched && hookedAdapterClasses.add(candidateClass)) {
-                            module.log(Log.INFO, TAG, "Layer2: dynamically matched ContainerAdapter=${candidateClass.name}")
-                            val ok = installContainerAdapterHooks(candidateClass, commonProductClass, dataDir)
-                            if (!ok) {
-                                hookedAdapterClasses.remove(candidateClass)
+                SafeHookGuard.guardCall(
+                    unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                    tag = TAG,
+                    actionName = "contacts_bh:l2_rv_setAdapter",
+                    statusWriter = statusWriter,
+                    packageName = PKG_CONTACTS,
+                    deviceProtected = true,
+                    bypass = { chain.proceed() },
+                    block = {
+                        if (currentConfig().isEffective) {
+                            val adapter = chain.getArg(0)
+                            if (adapter != null) {
+                                val candidateClass = adapter.javaClass
+                                val matched = adapterFingerprintCache.getOrPut(candidateClass) {
+                                    isBusinessHallContainerAdapter(
+                                        adapterClass = candidateClass,
+                                        baseAdapterClass = baseAdapterClass,
+                                        commonProductClass = commonProductClass,
+                                        contactNoCardClass = contactNoCardClass,
+                                        packageDataListenerClass = packageDataListenerClass
+                                    )
+                                }
+                                if (matched && hookedAdapterClasses.add(candidateClass)) {
+                                    module.log(Log.INFO, TAG, "Layer2: dynamically matched ContainerAdapter=${candidateClass.name}")
+                                    val ok = installContainerAdapterHooks(candidateClass, commonProductClass)
+                                    if (!ok) {
+                                        hookedAdapterClasses.remove(candidateClass)
+                                    }
+                                }
                             }
                         }
+                        chain.proceed()
                     }
-                }
-                chain.proceed()
+                )
             }
             module.log(Log.INFO, TAG, "Layer2: installed RecyclerView#setAdapter guard for obfuscated ContainerAdapter")
             true
@@ -448,8 +516,7 @@ internal class ContactsBusinessHallAdBlockHook(
 
     private fun installContainerAdapterHooks(
         adapterClazz: Class<*>,
-        commonProductClass: Class<*>?,
-        dataDir: String
+        commonProductClass: Class<*>?
     ): Boolean {
         // Part A: 阻止充话费(viewType=4)和更多服务(viewType=6)的数据填充
         var blockedCount = 0
@@ -463,11 +530,22 @@ internal class ContactsBusinessHallAdBlockHook(
                             builder.setId("contacts_bh:l2a_${adapterClazz.name}_${m.name}_${params.size}")
                         }
                         builder.intercept { chain ->
-                            if (loadConfig(dataDir).isEffective) {
-                                null
-                            } else {
-                                chain.proceed()
-                            }
+                            SafeHookGuard.guardCall(
+                                unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                                tag = TAG,
+                                actionName = "contacts_bh:l2a_${m.name}",
+                                statusWriter = statusWriter,
+                                packageName = PKG_CONTACTS,
+                                deviceProtected = true,
+                                bypass = { chain.proceed() },
+                                block = {
+                                    if (currentConfig().isEffective) {
+                                        null
+                                    } else {
+                                        chain.proceed()
+                                    }
+                                }
+                            )
                         }
                         blockedCount++
                     }.onFailure { t ->
@@ -490,17 +568,28 @@ internal class ContactsBusinessHallAdBlockHook(
                 }
                 builder.intercept { chain ->
                     val result = chain.proceed()
-                    if (!loadConfig(dataDir).isEffective) {
-                        return@intercept result
-                    }
-                    val target = chain.thisObject ?: return@intercept result
-                    val typeList = findTypeList(target) ?: return@intercept result
-                    if (typeList.isEmpty()) return@intercept result
+                    SafeHookGuard.guardCall(
+                        unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                        tag = TAG,
+                        actionName = "contacts_bh:l2b_getItemCount",
+                        statusWriter = statusWriter,
+                        packageName = PKG_CONTACTS,
+                        deviceProtected = true,
+                        bypass = { result },
+                        block = {
+                            if (!currentConfig().isEffective) {
+                                return@guardCall result
+                            }
+                            val target = chain.thisObject ?: return@guardCall result
+                            val typeList = findTypeList(target) ?: return@guardCall result
+                            if (typeList.isEmpty()) return@guardCall result
 
-                    if (!filterBlockedViewTypes(typeList)) {
-                        return@intercept result
-                    }
-                    typeList.size
+                            if (!filterBlockedViewTypes(typeList)) {
+                                return@guardCall result
+                            }
+                            typeList.size
+                        }
+                    )
                 }
                 itemCountHooked = true
                 module.log(Log.INFO, TAG, "Layer2B (${adapterClazz.name}): hooked ${itemCountMethod.name}")
@@ -517,10 +606,16 @@ internal class ContactsBusinessHallAdBlockHook(
     @Suppress("UNCHECKED_CAST")
     private fun findTypeList(adapter: Any): ArrayList<Int>? {
         val adapterClass = adapter.javaClass
-        typeListFieldCache[adapterClass]?.let { cached ->
+        val cached = typeListFieldCache[adapterClass]
+        if (cached === MISSING_FIELD) {
+            return null
+        }
+        if (cached != null) {
             val value = runCatching { cached.get(adapter) }.getOrNull()
-            if (value is ArrayList<*> && (value.isEmpty() || value[0] is Int)) {
-                return value as ArrayList<Int>
+            return if (value is ArrayList<*> && (value.isEmpty() || value[0] is Int)) {
+                value as ArrayList<Int>
+            } else {
+                null
             }
         }
 
@@ -538,12 +633,13 @@ internal class ContactsBusinessHallAdBlockHook(
             }
             current = current.superclass
         }
+        typeListFieldCache[adapterClass] = MISSING_FIELD
         return null
     }
 
     // ===== Layer 3 =====
 
-    private fun hookRecommendPopup(classLoader: ClassLoader, dataDir: String): Boolean {
+    private fun hookRecommendPopup(classLoader: ClassLoader): Boolean {
         var dialogHooked = false
         var popupHooked = false
 
@@ -558,11 +654,22 @@ internal class ContactsBusinessHallAdBlockHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        val target = chain.thisObject
-                        if (target != null && dialogClazz.isInstance(target) && loadConfig(dataDir).isEffective) {
-                            dismissDialog(target)
-                        }
-                        result
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                            tag = TAG,
+                            actionName = "contacts_bh:l3_dialog_onCreate",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                val target = chain.thisObject
+                                if (target != null && dialogClazz.isInstance(target) && currentConfig().isEffective) {
+                                    dismissDialog(target)
+                                }
+                                result
+                            }
+                        )
                     }
                     dialogHooked = true
                     module.log(Log.INFO, TAG, "Layer3: hooked RecommendDialogFragment via ${onCreate.declaringClass.name}#onCreate")
@@ -578,14 +685,25 @@ internal class ContactsBusinessHallAdBlockHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        val target = chain.thisObject
-                        if (target is DialogInterface.OnDismissListener && loadConfig(dataDir).isEffective) {
-                            if (isBusinessHallRecommendDialog(target)) {
-                                module.log(Log.INFO, TAG, "Layer3: dismissing matched RecommendDialog (${target.javaClass.name})")
-                                dismissDialog(target)
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                            tag = TAG,
+                            actionName = "contacts_bh:l3_fragment_onCreate",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                val target = chain.thisObject
+                                if (target is DialogInterface.OnDismissListener && currentConfig().isEffective) {
+                                    if (isBusinessHallRecommendDialog(target)) {
+                                        module.log(Log.INFO, TAG, "Layer3: dismissing matched RecommendDialog (${target.javaClass.name})")
+                                        dismissDialog(target)
+                                    }
+                                }
+                                result
                             }
-                        }
-                        result
+                        )
                     }
                     dialogHooked = true
                     module.log(Log.INFO, TAG, "Layer3: installed Fragment#onCreate guard for obfuscated RecommendDialogFragment")
@@ -606,15 +724,26 @@ internal class ContactsBusinessHallAdBlockHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        val target = chain.thisObject
-                        if (target != null && popupClazz.isInstance(target) && loadConfig(dataDir).isEffective) {
-                            if (target is Activity) {
-                                runCatching { target.finish() }.getOrNull()
-                            } else {
-                                invokeNoArgMethodInHierarchy(target, "finish")
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                            tag = TAG,
+                            actionName = "contacts_bh:l3_popup_onCreate",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                val target = chain.thisObject
+                                if (target != null && popupClazz.isInstance(target) && currentConfig().isEffective) {
+                                    if (target is Activity) {
+                                        runCatching { target.finish() }.getOrNull()
+                                    } else {
+                                        invokeNoArgMethodInHierarchy(target, "finish")
+                                    }
+                                }
+                                result
                             }
-                        }
-                        result
+                        )
                     }
                     popupHooked = true
                     module.log(Log.INFO, TAG, "Layer3: hooked RecommendPopupActivity via ${onCreate.declaringClass.name}#onCreate")
@@ -638,10 +767,12 @@ internal class ContactsBusinessHallAdBlockHook(
     private fun dismissDialog(fragment: Any) {
         val targetClass = fragment.javaClass
         val dismissInternal = dismissInternalCache[targetClass]
-            ?: findDismissInternalMethod(targetClass)?.also { dismissInternalCache[targetClass] = it }
+            ?: findDismissInternalMethod(targetClass)?.also {
+                it.isAccessible = true
+                dismissInternalCache[targetClass] = it
+            }
         if (dismissInternal != null) {
             val invoked = runCatching {
-                dismissInternal.isAccessible = true
                 dismissInternal.invoke(fragment, true, false, false)
                 true
             }.getOrDefault(false)
@@ -656,7 +787,7 @@ internal class ContactsBusinessHallAdBlockHook(
 
     // ===== Layer 4 =====
 
-    private fun hookSimTabText(classLoader: ClassLoader, dataDir: String): Boolean {
+    private fun hookSimTabText(classLoader: ClassLoader): Boolean {
         return runCatching {
             val clazz = findClassIfExists(classLoader, CLS_SIM_CONTAINER)
             if (clazz == null) {
@@ -681,10 +812,21 @@ internal class ContactsBusinessHallAdBlockHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        if (loadConfig(dataDir).isEffective) {
-                            chain.thisObject?.let { fixSimTabTexts(it) }
-                        }
-                        result
+                        SafeHookGuard.guardCall(
+                            unitId = ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK,
+                            tag = TAG,
+                            actionName = "contacts_bh:l4_${method.name}",
+                            statusWriter = statusWriter,
+                            packageName = PKG_CONTACTS,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                if (currentConfig().isEffective) {
+                                    chain.thisObject?.let { fixSimTabTexts(it) }
+                                }
+                                result
+                            }
+                        )
                     }
                     hookedCount++
                 }.onFailure { t ->
@@ -705,12 +847,12 @@ internal class ContactsBusinessHallAdBlockHook(
         val adText = resources.adText
         if (adText.isNullOrEmpty()) return
         val fixedById = if (resources.tvId != 0) {
-            scanAndFixTabsById(viewObj, adText, resources.tvId, resources.dotId)
+            scanAndFixTabsById(viewObj, adText, resources.tvId, resources.dotId, depth = 0)
         } else {
             false
         }
         if (!fixedById) {
-            scanAndFixTabsByText(viewObj, adText, resources.dotId)
+            scanAndFixTabsByText(viewObj, adText, resources.dotId, depth = 0)
         }
     }
 
@@ -729,7 +871,14 @@ internal class ContactsBusinessHallAdBlockHook(
         }
     }
 
-    private fun scanAndFixTabsById(root: ViewGroup, adText: String, tvId: Int, dotId: Int): Boolean {
+    private fun scanAndFixTabsById(
+        root: ViewGroup,
+        adText: String,
+        tvId: Int,
+        dotId: Int,
+        depth: Int
+    ): Boolean {
+        if (depth > MAX_VIEW_DEPTH) return false
         val count = root.childCount
         var matchCount = 0
         for (i in 0 until count) {
@@ -761,7 +910,7 @@ internal class ContactsBusinessHallAdBlockHook(
         for (i in 0 until count) {
             val child = root.getChildAt(i)
             if (child is ViewGroup) {
-                if (scanAndFixTabsById(child, adText, tvId, dotId)) {
+                if (scanAndFixTabsById(child, adText, tvId, dotId, depth + 1)) {
                     fixed = true
                 }
             }
@@ -769,11 +918,12 @@ internal class ContactsBusinessHallAdBlockHook(
         return fixed
     }
 
-    private fun scanAndFixTabsByText(root: ViewGroup, adText: String, dotId: Int) {
+    private fun scanAndFixTabsByText(root: ViewGroup, adText: String, dotId: Int, depth: Int) {
+        if (depth > MAX_VIEW_DEPTH) return
         val count = root.childCount
         var tabsWithText = 0
         for (i in 0 until count) {
-            if (containsTextView(root.getChildAt(i))) {
+            if (containsTextView(root.getChildAt(i), depth = 0)) {
                 tabsWithText++
             }
         }
@@ -781,7 +931,7 @@ internal class ContactsBusinessHallAdBlockHook(
         if (count > 1 && tabsWithText == count) {
             for (i in 0 until count) {
                 val tab = root.getChildAt(i)
-                if (replaceAdTextInSubtree(tab, adText, "SIM ${i + 1}") && dotId != 0) {
+                if (replaceAdTextInSubtree(tab, adText, "SIM ${i + 1}", depth = 0) && dotId != 0) {
                     tab.findViewById<View>(dotId)?.visibility = View.GONE
                 }
             }
@@ -791,22 +941,29 @@ internal class ContactsBusinessHallAdBlockHook(
         for (i in 0 until count) {
             val child = root.getChildAt(i)
             if (child is ViewGroup) {
-                scanAndFixTabsByText(child, adText, dotId)
+                scanAndFixTabsByText(child, adText, dotId, depth + 1)
             }
         }
     }
 
-    private fun containsTextView(view: View): Boolean {
+    private fun containsTextView(view: View, depth: Int): Boolean {
+        if (depth > MAX_VIEW_DEPTH) return false
         if (view is TextView) return true
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                if (containsTextView(view.getChildAt(i))) return true
+                if (containsTextView(view.getChildAt(i), depth + 1)) return true
             }
         }
         return false
     }
 
-    private fun replaceAdTextInSubtree(view: View, adText: String, replacement: String): Boolean {
+    private fun replaceAdTextInSubtree(
+        view: View,
+        adText: String,
+        replacement: String,
+        depth: Int
+    ): Boolean {
+        if (depth > MAX_VIEW_DEPTH) return false
         var replaced = false
         if (view is TextView) {
             val text = view.text
@@ -816,7 +973,7 @@ internal class ContactsBusinessHallAdBlockHook(
             }
         } else if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                if (replaceAdTextInSubtree(view.getChildAt(i), adText, replacement)) {
+                if (replaceAdTextInSubtree(view.getChildAt(i), adText, replacement, depth + 1)) {
                     replaced = true
                 }
             }
@@ -825,33 +982,6 @@ internal class ContactsBusinessHallAdBlockHook(
     }
 
     // ===== Config & Health Helpers =====
-
-    private fun loadConfig(dataDir: String): ContactsBusinessHallConfig {
-        val candidates = buildList {
-            if (dataDir.isNotBlank()) add("$dataDir/files/$CONFIG_FILENAME")
-            add(DE_CONFIG_PATH)
-            add(CE_CONFIG_PATH)
-        }.distinct()
-        val existingFile = candidates.map { File(it) }.firstOrNull { it.exists() && it.canRead() }
-            ?: return ContactsBusinessHallConfig()
-        val path = existingFile.absolutePath
-        val mtime = existingFile.lastModified()
-        val length = existingFile.length()
-        val cached = configCache[PKG_CONTACTS]
-        if (cached != null &&
-            cached.path == path &&
-            cached.exists &&
-            cached.mtime == mtime &&
-            cached.length == length
-        ) {
-            return cached.config
-        }
-        val parsed = runCatching {
-            ContactsBusinessHallConfig.parseFromJson(existingFile.readText(Charsets.UTF_8))
-        }.getOrDefault(ContactsBusinessHallConfig())
-        configCache[PKG_CONTACTS] = CachedConfig(path, true, mtime, length, parsed)
-        return parsed
-    }
 
     private fun writeStatus(
         path: String,
@@ -865,7 +995,13 @@ internal class ContactsBusinessHallAdBlockHook(
             else -> HookHealthState.OK
         }
         val cleanError = error?.replace('\n', ' ')?.replace('\r', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+        val unitId = if (path.endsWith(OFFLINE_STATUS_FILENAME)) {
+            ContactsBusinessHallHookPlugin.UNIT_OFFLINE_BYPASS
+        } else {
+            ContactsBusinessHallHookPlugin.UNIT_AD_BLOCK
+        }
         val payload = JSONObject()
+            .put("unitId", unitId)
             .put("ok", ok)
             .put("partial", partial)
             .put("state", state.name)
@@ -874,20 +1010,26 @@ internal class ContactsBusinessHallAdBlockHook(
                 if (cleanError != null) put("error", cleanError)
             }
             .toString()
-        val written = statusWriter.writeStatusFile(File(path), payload)
-        if (written == null) {
-            module.log(Log.WARN, TAG, "Failed to write status file $path")
-        }
-        val unitId = if (path.endsWith(OFFLINE_STATUS_FILENAME)) {
-            "contacts_offline_bypass"
-        } else {
-            "contacts_businesshall_adblock"
-        }
-        statusWriter.writeUnitStatus(PKG_CONTACTS, unitId, state, cleanError, deviceProtected = true)
+        statusWriter.writeStatusFile(File(path), payload)
+        statusWriter.writeUnitStatus(
+            packageName = PKG_CONTACTS,
+            unitId = unitId,
+            state = state,
+            error = cleanError,
+            deviceProtected = true
+        )
+    }
+
+    private class MissingFieldSentinel {
+        @Suppress("unused")
+        @JvmField
+        var unused: Any? = null
     }
 
     companion object {
         private const val TAG = "HyperEnhancedContacts"
+        private const val MAX_VIEW_DEPTH = 16
+        private val MISSING_FIELD: Field = MissingFieldSentinel::class.java.getDeclaredField("unused")
 
         const val PKG_CONTACTS = "com.android.contacts"
         const val CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
@@ -948,16 +1090,14 @@ internal class ContactsBusinessHallAdBlockHook(
         }
 
         internal fun filterBlockedViewTypes(typeList: MutableList<Int>): Boolean {
-            var needsFilter = false
-            for (type in typeList) {
-                if (isBlockedType(type)) {
-                    needsFilter = true
-                    break
+            var removed = false
+            for (i in typeList.size - 1 downTo 0) {
+                if (isBlockedType(typeList[i])) {
+                    typeList.removeAt(i)
+                    removed = true
                 }
             }
-            if (!needsFilter) return false
-            typeList.removeIf { isBlockedType(it) }
-            return true
+            return removed
         }
 
         internal fun isBusinessHallContainerAdapter(
@@ -1065,10 +1205,12 @@ internal class ContactsBusinessHallAdBlockHook(
         ): Any? {
             val clazz = target.javaClass
             val method = cache[clazz]
-                ?: findMethodInHierarchy(clazz, methodName)?.also { cache[clazz] = it }
+                ?: findMethodInHierarchy(clazz, methodName)?.also {
+                    it.isAccessible = true
+                    cache[clazz] = it
+                }
                 ?: return null
             return runCatching {
-                method.isAccessible = true
                 method.invoke(target)
             }.getOrNull()
         }

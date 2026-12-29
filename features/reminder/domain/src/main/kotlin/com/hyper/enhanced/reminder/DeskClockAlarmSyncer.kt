@@ -8,6 +8,8 @@ import com.hyper.enhanced.platform.rootapi.ScopedBroadcastPort
 import com.hyper.enhanced.platform.rootapi.ScopedContentPort
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -95,6 +97,30 @@ object DeskClockAlarmSyncer {
             countdown = countdown,
             config = config,
             summaryMessage = summary
+        )
+    }
+
+    /**
+     * 严格只读的指定日期早午闹钟与课程倒计时 Dry-Run 预演接口。
+     * 绝不写入小米时钟、绝不修改本地配置、绝不发送广播或通知。
+     */
+    suspend fun dryRunForDate(
+        context: Context,
+        targetDate: LocalDate? = null,
+        referenceTime: LocalTime? = null,
+        configOverride: SmartClassAlarmConfig? = null,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        externalCourseSource: ExternalCourseSource? = defaultExternalCourseSource
+    ): ClassReminderDryRunReport {
+        val resolvedDate = targetDate ?: LocalDate.now(zoneId)
+        return ClassReminderDryRunPlanner.dryRunFromStore(
+            store = ReminderStore(context),
+            targetDate = resolvedDate,
+            referenceTime = referenceTime,
+            configOverride = configOverride,
+            zoneId = zoneId,
+            externalCourseSource = externalCourseSource,
+            externalSourceLabel = defaultExternalSourceLabel
         )
     }
 

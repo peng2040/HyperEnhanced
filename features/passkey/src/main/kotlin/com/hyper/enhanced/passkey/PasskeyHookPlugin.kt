@@ -33,6 +33,7 @@ class PasskeyHookPlugin : FeatureHookPlugin {
             coordinator?.let { return it }
             return PasskeyHookCoordinator(
                 module = context.module,
+                configStore = context.configStore,
                 statusWriter = context.statusWriter
             ).also { coordinator = it }
         }

@@ -11,6 +11,10 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Unified logging facade.
@@ -46,7 +50,7 @@ class ModuleLog(
     var statusFile: File? = null
 ) {
 
-    private val statusLock = Any()
+    private val droppedStatusLines = AtomicLong(0L)
 
     fun verbose(message: String) = emit(Log.VERBOSE, "VERBOSE", message, null)
 
@@ -78,15 +82,34 @@ class ModuleLog(
      * same process — including the `unverified host version` warning and the per-hook skip reasons
      * that the user would have needed to understand a post-upgrade regression.
      */
+    fun droppedStatusLineCount(): Long = droppedStatusLines.get()
+
+    /**
+     * Test/diagnostic helper to wait for queued status-file writes to drain.
+     */
+    fun flush(timeoutMs: Long = 2_000L): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        return runCatching {
+            STATUS_EXECUTOR.execute { latch.countDown() }
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
+    }
+
     private fun writeStatus(text: String) {
         val f = statusFile ?: return
+        val timestamp = System.currentTimeMillis()
         runCatching {
-            // Hooks can fire on binder/UI/worker threads at the same time. Keep the trim+append
-            // atomic and protect SimpleDateFormat, which is not thread-safe.
-            synchronized(statusLock) {
-                if (f.length() > MAX_STATUS_BYTES.toLong()) trim(f)
-                f.appendText("${TIME_FORMAT.format(Date())} $text\n")
+            STATUS_EXECUTOR.execute {
+                runCatching {
+                    if (f.length() > MAX_STATUS_BYTES.toLong()) trim(f)
+                    val formattedTime = synchronized(TIME_FORMAT) {
+                        TIME_FORMAT.format(Date(timestamp))
+                    }
+                    f.appendText("$formattedTime $text\n")
+                }
             }
+        }.onFailure {
+            droppedStatusLines.incrementAndGet()
         }
     }
 
@@ -117,5 +140,20 @@ class ModuleLog(
         const val KEEP_STATUS_BYTES = 192 * 1024
 
         val TIME_FORMAT = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+
+        val STATUS_EXECUTOR = ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(256),
+            { runnable ->
+                Thread(runnable, "he-fanqie-log").apply {
+                    isDaemon = true
+                    priority = Thread.MIN_PRIORITY
+                }
+            },
+            ThreadPoolExecutor.AbortPolicy()
+        )
     }
 }

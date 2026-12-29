@@ -14,10 +14,17 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.KeyEvent
+import java.lang.reflect.Method
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * 非阻塞通用音乐路由派发器。
+ *
+ * 所有 `AudioManager` / `MediaSessionManager` / `PackageManager` IPC 与冷启动等待重试
+ * 一律在有界低优先级后台线程池执行，严禁阻塞小爱主线程或指令回调线程。
+ */
 internal class XiaoAiUniversalMusicRouter(
     private val logInfo: (String) -> Unit,
     private val logError: (String, Throwable?) -> Unit
@@ -26,27 +33,77 @@ internal class XiaoAiUniversalMusicRouter(
     @Volatile
     private var hostClassLoader: ClassLoader? = null
 
+    @Volatile
+    private var cachedIntentWrapperResolved: Boolean = false
+
+    @Volatile
+    private var cachedStartActivitySafely: Method? = null
+
     fun attachHostClassLoader(classLoader: ClassLoader) {
-        hostClassLoader = classLoader
+        if (hostClassLoader !== classLoader) {
+            hostClassLoader = classLoader
+            cachedIntentWrapperResolved = false
+            cachedStartActivitySafely = null
+        }
     }
 
     private val threadCounter = AtomicInteger(1)
     private val dispatchSeq = AtomicLong(0L)
-    private val dispatchExecutor = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "he-xiaoai-music-router-${threadCounter.getAndIncrement()}").apply {
-            isDaemon = true
+    private val dispatchExecutor by lazy {
+        Executors.newFixedThreadPool(MAX_DISPATCH_THREADS) { runnable ->
+            Thread(runnable, "he-xiaoai-music-router-${threadCounter.getAndIncrement()}").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
         }
     }
 
     fun playQuery(context: Context, targetPkg: String, request: MusicPlayRequest): Boolean {
+        val safePkg = targetPkg.trim()
+        if (safePkg.isEmpty()) return false
         val appCtx = context.applicationContext ?: context
-        unmuteMusicStream(appCtx)
         val searchQuery = XiaoAiMusicQueryExtractor.buildSearchQuery(request)
         if (searchQuery.isBlank()) {
-            return resumeOrStart(appCtx, targetPkg)
+            return resumeOrStart(appCtx, safePkg)
         }
         val mySeq = dispatchSeq.incrementAndGet()
         val extras = buildSearchExtras(request, searchQuery)
+
+        return runCatching {
+            dispatchExecutor.execute {
+                executePlayQueryAsync(appCtx, safePkg, searchQuery, extras, mySeq)
+            }
+            true
+        }.onFailure { t ->
+            logError("Failed to enqueue async playQuery ($safePkg): ${t.message}", t)
+        }.getOrDefault(false)
+    }
+
+    fun resumeOrStart(context: Context, targetPkg: String): Boolean {
+        val safePkg = targetPkg.trim()
+        if (safePkg.isEmpty()) return false
+        val appCtx = context.applicationContext ?: context
+        val mySeq = dispatchSeq.incrementAndGet()
+
+        return runCatching {
+            dispatchExecutor.execute {
+                executeResumeOrStartAsync(appCtx, safePkg, mySeq)
+            }
+            true
+        }.onFailure { t ->
+            logError("Failed to enqueue async resumeOrStart ($safePkg): ${t.message}", t)
+        }.getOrDefault(false)
+    }
+
+    private fun executePlayQueryAsync(
+        appCtx: Context,
+        targetPkg: String,
+        searchQuery: String,
+        extras: Bundle,
+        mySeq: Long
+    ) {
+        if (dispatchSeq.get() != mySeq) return
+        unmuteMusicStream(appCtx)
 
         // Strategy 1: Hot MediaSession playFromSearch (background, zero foreground interruption)
         val activeController = findActiveMediaController(appCtx, targetPkg)
@@ -54,39 +111,37 @@ internal class XiaoAiUniversalMusicRouter(
             val beforeSig = capturePlaybackSignature(activeController)
             val sent = runCatching {
                 activeController.transportControls.playFromSearch(searchQuery, extras)
-                logInfo("Dispatched playFromSearch to active session $targetPkg: q=$searchQuery")
+                logInfo("Dispatched playFromSearch to active session $targetPkg")
                 true
             }.onFailure { t ->
                 logError("Active session playFromSearch failed ($targetPkg): ${t.message}", t)
             }.getOrDefault(false)
             if (sent) {
-                dispatchExecutor.execute {
-                    verifyHotSessionOrFallback(appCtx, targetPkg, searchQuery, extras, beforeSig, mySeq)
-                }
-                return true
+                verifyHotSessionOrFallback(appCtx, targetPkg, searchQuery, extras, beforeSig, mySeq)
+                return
             }
         }
 
         // Strategy 2: Standard MEDIA_PLAY_FROM_SEARCH Activity
-        if (tryStartSearchActivity(appCtx, targetPkg, extras, searchQuery)) {
-            return true
+        if (tryStartSearchActivity(appCtx, targetPkg, extras)) {
+            return
         }
 
         // Strategy 3: Cold launch target app (ensures Flutter/Media3 engine boots), then wait & retry playFromSearch
         if (!coldLaunchTargetApp(appCtx, targetPkg)) {
-            return false
+            return
         }
-        logInfo("Cold-launched $targetPkg; scheduling playFromSearch with retry: q=$searchQuery")
-        dispatchExecutor.execute {
-            waitAndDeliverPlayFromSearch(appCtx, targetPkg, searchQuery, extras, mySeq)
-        }
-        return true
+        logInfo("Cold-launched $targetPkg; scheduling playFromSearch with retry")
+        waitAndDeliverPlayFromSearch(appCtx, targetPkg, searchQuery, extras, mySeq)
     }
 
-    fun resumeOrStart(context: Context, targetPkg: String): Boolean {
-        val appCtx = context.applicationContext ?: context
+    private fun executeResumeOrStartAsync(
+        appCtx: Context,
+        targetPkg: String,
+        mySeq: Long
+    ) {
+        if (dispatchSeq.get() != mySeq) return
         unmuteMusicStream(appCtx)
-        val mySeq = dispatchSeq.incrementAndGet()
 
         // 1. Active session direct play
         val activeController = findActiveMediaController(appCtx, targetPkg)
@@ -98,30 +153,25 @@ internal class XiaoAiUniversalMusicRouter(
             }.onFailure { t ->
                 logError("Active session play() failed ($targetPkg): ${t.message}", t)
             }.getOrDefault(false)
-            if (sent) return true
+            if (sent) return
         }
 
         // 2. Targeted ACTION_MEDIA_BUTTON receiver (works headless for MD3music) with fallback launch check
         if (sendMediaPlayKeyToPackage(appCtx, targetPkg)) {
             logInfo("Dispatched KEYCODE_MEDIA_PLAY broadcast to $targetPkg")
-            dispatchExecutor.execute {
-                if (!sleepInterruptibly(1500L, mySeq)) return@execute
-                if (findActiveMediaController(appCtx, targetPkg) != null) return@execute
-                logInfo("MEDIA_PLAY broadcast did not bring up active session for $targetPkg; falling back to launch")
-                if (!coldLaunchTargetApp(appCtx, targetPkg)) return@execute
-                waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
-            }
-            return true
+            if (!sleepInterruptibly(1500L, mySeq)) return
+            if (findActiveMediaController(appCtx, targetPkg) != null) return
+            logInfo("MEDIA_PLAY broadcast did not bring up active session for $targetPkg; falling back to launch")
+            if (!coldLaunchTargetApp(appCtx, targetPkg)) return
+            waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
+            return
         }
 
         // 3. Fallback: launch app and nudge play() once MediaSession appears
         if (!coldLaunchTargetApp(appCtx, targetPkg)) {
-            return false
+            return
         }
-        dispatchExecutor.execute {
-            waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
-        }
-        return true
+        waitAndPlayActiveSession(appCtx, targetPkg, mySeq)
     }
 
     private fun waitAndPlayActiveSession(appCtx: Context, targetPkg: String, mySeq: Long) {
@@ -152,7 +202,7 @@ internal class XiaoAiUniversalMusicRouter(
             return
         }
         logInfo("Hot playFromSearch showed no state change for $targetPkg; falling back to foreground dispatch")
-        if (tryStartSearchActivity(appCtx, targetPkg, extras, searchQuery)) {
+        if (tryStartSearchActivity(appCtx, targetPkg, extras)) {
             return
         }
         if (coldLaunchTargetApp(appCtx, targetPkg)) {
@@ -180,7 +230,7 @@ internal class XiaoAiUniversalMusicRouter(
                     val beforeSig = capturePlaybackSignature(refreshed)
                     val sent = runCatching {
                         refreshed.transportControls.playFromSearch(searchQuery, extras)
-                        logInfo("Delivered playFromSearch (attempt=${attempt + 1}) to $targetPkg: q=$searchQuery")
+                        logInfo("Delivered playFromSearch (attempt=${attempt + 1}) to $targetPkg")
                         true
                     }.onFailure { t ->
                         logError("playFromSearch attempt ${attempt + 1} failed ($targetPkg): ${t.message}", t)
@@ -207,8 +257,7 @@ internal class XiaoAiUniversalMusicRouter(
     private fun tryStartSearchActivity(
         appCtx: Context,
         targetPkg: String,
-        extras: Bundle,
-        searchQuery: String
+        extras: Bundle
     ): Boolean {
         val pm = appCtx.packageManager
         val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
@@ -216,11 +265,13 @@ internal class XiaoAiUniversalMusicRouter(
             putExtras(extras)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val canResolve = runCatching { pm.resolveActivity(searchIntent, PackageManager.ResolveInfoFlags.of(0L)) != null }.getOrDefault(false)
+        val canResolve = runCatching {
+            pm.resolveActivity(searchIntent, PackageManager.ResolveInfoFlags.of(0L)) != null
+        }.getOrDefault(false)
         if (!canResolve) return false
         val started = startActivitySafely(appCtx, searchIntent)
         if (started) {
-            logInfo("Launched MEDIA_PLAY_FROM_SEARCH activity for $targetPkg: q=$searchQuery")
+            logInfo("Launched MEDIA_PLAY_FROM_SEARCH activity for $targetPkg")
         }
         return started
     }
@@ -235,17 +286,27 @@ internal class XiaoAiUniversalMusicRouter(
         return startActivitySafely(appCtx, launchIntent)
     }
 
+    private fun resolveStartActivitySafelyMethod(): Method? {
+        if (cachedIntentWrapperResolved) return cachedStartActivitySafely
+        val cl = hostClassLoader ?: return null
+        val resolved = runCatching {
+            val wrapperCls = cl.loadClass("com.xiaomi.voiceassistant.instruction.utils.IntentUtilsWrapper")
+            wrapperCls.getDeclaredMethod(
+                "startActivitySafely",
+                Intent::class.java,
+                Boolean::class.javaPrimitiveType
+            ).apply { isAccessible = true }
+        }.getOrNull()
+        cachedStartActivitySafely = resolved
+        cachedIntentWrapperResolved = true
+        return resolved
+    }
+
     private fun startActivitySafely(appCtx: Context, intent: Intent): Boolean {
-        val cl = hostClassLoader
-        if (cl != null) {
+        val wrapperMethod = resolveStartActivitySafelyMethod()
+        if (wrapperMethod != null) {
             val wrappedOk = runCatching {
-                val wrapperCls = cl.loadClass("com.xiaomi.voiceassistant.instruction.utils.IntentUtilsWrapper")
-                val method = wrapperCls.getDeclaredMethod(
-                    "startActivitySafely",
-                    Intent::class.java,
-                    Boolean::class.javaPrimitiveType
-                ).apply { isAccessible = true }
-                method.invoke(null, intent, false)
+                wrapperMethod.invoke(null, intent, false)
                 true
             }.getOrDefault(false)
             if (wrappedOk) return true
@@ -346,5 +407,9 @@ internal class XiaoAiUniversalMusicRouter(
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.2f).toInt().coerceAtLeast(1), 0)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_DISPATCH_THREADS = 2
     }
 }

@@ -10,18 +10,29 @@ namespace mihelper {
     namespace {
         using Madvise = int (*)(void *, size_t, int);
         void *madvise_backup = nullptr;
-        std::atomic<uintptr_t> protected_pages[256]{};
+        constexpr size_t kMaxProtectedPages = 256;
+        std::atomic<uintptr_t> protected_pages[kMaxProtectedPages]{};
+        std::atomic<size_t> protected_count{0};
         size_t page_size = 0;
         bool guard_installed = false;
 
         bool protect_page(uintptr_t address) {
             const uintptr_t page = address & ~(page_size - 1);
-            for (auto &item: protected_pages) {
-                uintptr_t current = item.load(std::memory_order_acquire);
+            for (size_t i = 0; i < kMaxProtectedPages; ++i) {
+                uintptr_t current = protected_pages[i].load(std::memory_order_acquire);
                 if (current == page) return true;
-                if (current == 0 && item.compare_exchange_strong(current, page,
-                                                                 std::memory_order_release))
+                if (current == 0 && protected_pages[i].compare_exchange_strong(
+                        current, page, std::memory_order_release)) {
+                    size_t needed = i + 1;
+                    size_t observed = protected_count.load(std::memory_order_acquire);
+                    while (needed > observed &&
+                           !protected_count.compare_exchange_weak(
+                               observed, needed,
+                               std::memory_order_release,
+                               std::memory_order_acquire)) {
+                    }
                     return true;
+                }
             }
             return false;
         }
@@ -37,12 +48,17 @@ namespace mihelper {
             if (advice != MADV_DONTNEED || !length || begin % page_size ||
                 length > UINTPTR_MAX - begin)
                 return original_madvise(address, length, advice);
+            const size_t count = protected_count.load(std::memory_order_acquire);
+            if (count == 0) {
+                return original_madvise(address, length, advice);
+            }
+            const size_t scan_limit = count < kMaxProtectedPages ? count : kMaxProtectedPages;
             const uintptr_t end = begin + length;
             uintptr_t cursor = begin;
             while (cursor < end) {
                 uintptr_t next = end;
-                for (auto &item: protected_pages) {
-                    const uintptr_t page = item.load(std::memory_order_acquire);
+                for (size_t i = 0; i < scan_limit; ++i) {
+                    const uintptr_t page = protected_pages[i].load(std::memory_order_acquire);
                     if (page && page >= cursor && page < next) next = page;
                 }
                 if (next > cursor && original_madvise(reinterpret_cast<void *>(cursor),

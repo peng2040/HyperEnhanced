@@ -18,7 +18,12 @@
 package com.hyper.enhanced.systemtweaks.securitycenter
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
+import com.hyper.enhanced.systemtweaks.SecurityCenterNetworkAssistantHookPlugin
+import com.hyper.enhanced.systemtweaks.common.SnapshotConfigBinder
+import com.hyper.enhanced.systemtweaks.common.SystemTweaksJsonParser
 
 import android.util.Log
 import io.github.libxposed.api.XposedModule
@@ -27,7 +32,6 @@ import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Method
-import java.util.concurrent.ConcurrentHashMap
 
 internal data class SecurityCenterNetworkAssistantConfig(
     val globalEnabled: Boolean = true,
@@ -38,16 +42,16 @@ internal data class SecurityCenterNetworkAssistantConfig(
         get() = globalEnabled && masterEnabled && restoreNetworkAssistant
 
     companion object {
-        private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
+        fun fromJsonObject(json: JSONObject): SecurityCenterNetworkAssistantConfig =
+            SecurityCenterNetworkAssistantConfig(
+                globalEnabled = json.optBoolean("globalEnabled", true),
+                masterEnabled = json.optBoolean("securityCenterMasterEnabled", true),
+                restoreNetworkAssistant = json.optBoolean("securityCenterRestoreNetworkAssistant", true)
+            )
 
         fun parseFromJson(raw: String?): SecurityCenterNetworkAssistantConfig {
-            if (raw.isNullOrBlank()) return SecurityCenterNetworkAssistantConfig()
-            val trimmed = raw.trim()
-            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return SecurityCenterNetworkAssistantConfig()
-            val values = HashMap<String, Boolean>()
-            for (match in BOOL_FIELD_REGEX.findAll(trimmed)) {
-                values[match.groupValues[1]] = match.groupValues[2].toBooleanStrict()
-            }
+            val values = SystemTweaksJsonParser.parseBooleans(raw)
+            if (values.isEmpty()) return SecurityCenterNetworkAssistantConfig()
             return SecurityCenterNetworkAssistantConfig(
                 globalEnabled = values["globalEnabled"] ?: true,
                 masterEnabled = values["securityCenterMasterEnabled"] ?: true,
@@ -59,18 +63,14 @@ internal data class SecurityCenterNetworkAssistantConfig(
 
 internal class SecurityCenterNetworkAssistantHook(
     private val module: XposedModule,
+    private val configStore: HostConfigStore = HostConfigStore(),
     private val statusWriter: HostStatusWriter = HostStatusWriter()
 ) {
 
-    private data class CachedConfig(
-        val path: String,
-        val exists: Boolean,
-        val mtime: Long,
-        val length: Long,
-        val config: SecurityCenterNetworkAssistantConfig
+    private val configBinder = SnapshotConfigBinder(
+        defaultValue = SecurityCenterNetworkAssistantConfig(),
+        mapper = SecurityCenterNetworkAssistantConfig::fromJsonObject
     )
-
-    private val configCache = ConcurrentHashMap<String, CachedConfig>()
 
     fun onPackageReady(
         param: XposedModuleInterface.PackageReadyParam,
@@ -82,6 +82,14 @@ internal class SecurityCenterNetworkAssistantHook(
             processName == PKG_SECURITY_CENTER ||
             processName == "$PKG_SECURITY_CENTER.remote"
 
+        val unitId = SecurityCenterNetworkAssistantHookPlugin.UNIT_ID
+        SafeHookGuard.bindUnitStatus(
+            unitId = unitId,
+            packageName = PKG_SECURITY_CENTER,
+            statusWriter = statusWriter,
+            deviceProtected = true
+        )
+
         val appInfo = param.applicationInfo
         val dataDir = appInfo.deviceProtectedDataDir ?: appInfo.dataDir ?: ""
         val statusPath = if (dataDir.isNotBlank()) {
@@ -90,7 +98,7 @@ internal class SecurityCenterNetworkAssistantHook(
             DE_STATUS_PATH
         }
 
-        val config = loadConfig(dataDir)
+        val config = configBinder.preloadHost(configStore, PKG_SECURITY_CENTER, includeDeviceProtected = true)
         if (!config.isEffective) {
             if (isPrimaryOrRemoteProcess) {
                 writeStatus(statusPath, ok = true)
@@ -118,13 +126,27 @@ internal class SecurityCenterNetworkAssistantHook(
                     }
                     builder.intercept { chain ->
                         val result = chain.proceed()
-                        if (isOfflineField != null && loadConfig(dataDir).isEffective) {
-                            val instance = chain.thisObject
-                            if (instance != null) {
-                                runCatching { isOfflineField.setBoolean(instance, false) }
+                        SafeHookGuard.guardCall(
+                            unitId = unitId,
+                            tag = TAG,
+                            actionName = "OffLineData.BaseData.<init>",
+                            statusWriter = statusWriter,
+                            packageName = PKG_SECURITY_CENTER,
+                            deviceProtected = true,
+                            bypass = { result },
+                            block = {
+                                // Hot path: lock-free snapshot + reference-identity cache.
+                                if (isOfflineField != null &&
+                                    configBinder.snapshotHost(configStore, PKG_SECURITY_CENTER, includeDeviceProtected = true).isEffective
+                                ) {
+                                    val instance = chain.thisObject
+                                    if (instance != null) {
+                                        runCatching { isOfflineField.setBoolean(instance, false) }
+                                    }
+                                }
+                                result
                             }
-                        }
-                        result
+                        )
                     }
                 }.onFailure { t ->
                     module.log(Log.WARN, TAG, "Hook BaseData ctor failed: ${t.message}")
@@ -134,14 +156,12 @@ internal class SecurityCenterNetworkAssistantHook(
             baseDataIsOfflineHooked = hookZeroArgBooleanReturnFalse(
                 targetClass = baseDataClass,
                 methodName = "isOffline",
-                hookId = "sec_traffic:base_data_is_offline",
-                dataDir = dataDir
+                hookId = "sec_traffic:base_data_is_offline"
             )
             hookZeroArgBooleanReturnFalse(
                 targetClass = baseDataClass,
                 methodName = "getIsOffline",
-                hookId = "sec_traffic:base_data_get_is_offline",
-                dataDir = dataDir
+                hookId = "sec_traffic:base_data_get_is_offline"
             )
         }.onFailure { t ->
             lastError = t.message ?: t.javaClass.simpleName
@@ -154,8 +174,7 @@ internal class SecurityCenterNetworkAssistantHook(
             simUserInfoIsOfflineHooked = hookZeroArgBooleanReturnFalse(
                 targetClass = simUserInfoClass,
                 methodName = "isOffline",
-                hookId = "sec_traffic:sim_user_info_is_offline",
-                dataDir = dataDir
+                hookId = "sec_traffic:sim_user_info_is_offline"
             )
         }.onFailure { t ->
             if (lastError == null) {
@@ -186,58 +205,43 @@ internal class SecurityCenterNetworkAssistantHook(
     private fun hookZeroArgBooleanReturnFalse(
         targetClass: Class<*>,
         methodName: String,
-        hookId: String,
-        dataDir: String
+        hookId: String
     ): Boolean {
         val method: Method = targetClass.declaredMethods.firstOrNull { m ->
             m.name == methodName &&
                 m.parameterTypes.isEmpty() &&
                 (m.returnType == Boolean::class.javaPrimitiveType || m.returnType == Boolean::class.javaObjectType)
         } ?: return false
+        val unitId = SecurityCenterNetworkAssistantHookPlugin.UNIT_ID
         return runCatching {
             val builder = module.hook(method)
             if (module.apiVersion >= 102) {
                 builder.setId(hookId)
             }
             builder.intercept { chain ->
-                if (loadConfig(dataDir).isEffective) {
-                    false
-                } else {
-                    chain.proceed()
-                }
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = hookId,
+                    statusWriter = statusWriter,
+                    packageName = PKG_SECURITY_CENTER,
+                    deviceProtected = true,
+                    bypass = { chain.proceed() },
+                    block = {
+                        // Hot path: lock-free snapshot + reference-identity cache.
+                        if (configBinder.snapshotHost(configStore, PKG_SECURITY_CENTER, includeDeviceProtected = true).isEffective) {
+                            false
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+                )
             }
             true
         }.getOrElse { t ->
             module.log(Log.ERROR, TAG, "Hook ${targetClass.name}#$methodName failed: ${t.message}", t)
             false
         }
-    }
-
-    private fun loadConfig(dataDir: String): SecurityCenterNetworkAssistantConfig {
-        val candidates = buildList {
-            if (dataDir.isNotBlank()) add("$dataDir/files/$CONFIG_FILENAME")
-            add(DE_CONFIG_PATH)
-            add(CE_CONFIG_PATH)
-        }.distinct()
-        val existingFile = candidates.map { File(it) }.firstOrNull { it.exists() && it.canRead() }
-            ?: return SecurityCenterNetworkAssistantConfig()
-        val path = existingFile.absolutePath
-        val mtime = existingFile.lastModified()
-        val length = existingFile.length()
-        val cached = configCache[PKG_SECURITY_CENTER]
-        if (cached != null &&
-            cached.path == path &&
-            cached.exists &&
-            cached.mtime == mtime &&
-            cached.length == length
-        ) {
-            return cached.config
-        }
-        val parsed = runCatching {
-            SecurityCenterNetworkAssistantConfig.parseFromJson(existingFile.readText(Charsets.UTF_8))
-        }.getOrDefault(SecurityCenterNetworkAssistantConfig())
-        configCache[PKG_SECURITY_CENTER] = CachedConfig(path, true, mtime, length, parsed)
-        return parsed
     }
 
     private fun writeStatus(
@@ -252,7 +256,9 @@ internal class SecurityCenterNetworkAssistantHook(
             else -> HookHealthState.OK
         }
         val cleanError = error?.replace('\n', ' ')?.replace('\r', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+        val unitId = SecurityCenterNetworkAssistantHookPlugin.UNIT_ID
         val payload = JSONObject()
+            .put("unitId", unitId)
             .put("ok", ok)
             .put("partial", partial)
             .put("state", state.name)
@@ -262,7 +268,13 @@ internal class SecurityCenterNetworkAssistantHook(
             }
             .toString()
         statusWriter.writeStatusFile(File(path), payload)
-        statusWriter.writeUnitStatus(PKG_SECURITY_CENTER, "securitycenter_network_assistant", state, cleanError, deviceProtected = true)
+        statusWriter.writeUnitStatus(
+            packageName = PKG_SECURITY_CENTER,
+            unitId = unitId,
+            state = state,
+            error = cleanError,
+            deviceProtected = true
+        )
     }
 
     companion object {

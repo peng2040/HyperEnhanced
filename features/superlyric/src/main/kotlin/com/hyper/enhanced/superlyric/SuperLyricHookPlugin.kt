@@ -19,7 +19,11 @@ class SuperLyricHookPlugin : FeatureHookPlugin {
         coordinator?.let { return it }
         synchronized(this) {
             coordinator?.let { return it }
-            return SuperLyricHookCoordinator(context.module).also { coordinator = it }
+            return SuperLyricHookCoordinator(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { coordinator = it }
         }
     }
 

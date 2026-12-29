@@ -11,9 +11,12 @@
 package com.hyper.enhanced.passkey
 
 import android.content.ComponentName
-import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.DexKitAsyncScanner
 import com.hyper.enhanced.hookkit.DexKitPersistentCache
+import com.hyper.enhanced.hookkit.DexKitScanOutcome
+import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
 import android.content.Context
 import android.content.pm.PackageManager
 import android.credentials.CredentialManager
@@ -36,16 +39,28 @@ import java.lang.reflect.Constructor
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 
 class PasskeyHookCoordinator(
     private val module: XposedModule,
-    private val statusWriter: HostStatusWriter = HostStatusWriter()
+    private val configStore: HostConfigStore = HostConfigStore(),
+    private val statusWriter: HostStatusWriter = HostStatusWriter(),
+    private val dexKitScanner: DexKitAsyncScanner = DexKitAsyncScanner()
 ) {
 
     private val unsafe by lazy { UnsafeFieldHelper(module) }
     private val dexKitLoaded = AtomicBoolean(false)
+    private val versionCache = ConcurrentHashMap<String, String>()
+    private val oemComponentCache = AtomicReference<CachedOemComponent?>(null)
+
+    private data class CachedOemComponent(
+        val component: ComponentName,
+        val usable: Boolean,
+        val cachedAtMs: Long
+    )
 
     private fun hookE(executable: Executable): XposedInterface.HookBuilder {
         val builder = module.hook(executable)
@@ -68,13 +83,27 @@ class PasskeyHookCoordinator(
     }
 
     fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
-        val cfg = readConfig(PasskeyConstants.SYSTEM_CONFIG_PATH)
+        val cfg = PasskeyHookConfig.parseFromJsonObject(configStore.getSystemConfigSnapshot())
         if (!cfg.enableSystemServer) {
             module.log(Log.INFO, PasskeyConstants.TAG, "system_server passkey hook disabled by config")
             writeStatus(PasskeyConstants.SYSTEM_STATUS_PATH, ok = true)
             return
         }
-        val (hookedCount, lastErr) = hookSystemServer(param.classLoader)
+        SafeHookGuard.bindUnitStatus(
+            unitId = PasskeyHookPlugin.UNIT_SYSTEM,
+            packageName = PasskeyConstants.PKG_SYSTEM,
+            statusWriter = statusWriter
+        )
+        val result = SafeHookGuard.measureInit(
+            unitId = PasskeyHookPlugin.UNIT_SYSTEM,
+            tag = PasskeyConstants.TAG,
+            actionName = "hookSystemServer",
+            statusWriter = statusWriter,
+            packageName = PasskeyConstants.PKG_SYSTEM
+        ) {
+            hookSystemServer(param.classLoader)
+        }
+        val (hookedCount, lastErr) = result.getOrElse { tr -> 0 to (tr.message ?: tr.javaClass.simpleName) }
         val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) 2 else 1
         writeStatus(
             path = PasskeyConstants.SYSTEM_STATUS_PATH,
@@ -151,47 +180,47 @@ class PasskeyHookCoordinator(
                     writeStatus(statusPath, ok = true)
                     return
                 }
-                if (!ensureDexKitLoaded()) {
-                    writeStatus(statusPath, ok = false, error = "Failed to load libdexkit.so")
-                    return
-                }
-                val appVersion = resolveAppVersion(packageName)
-                val appTag = "$packageName:$appVersion"
-                val cache = DexKitPersistentCache.openForPackage(
-                    cacheDir = dexKitCacheDir(dataDir),
-                    packageName = packageName,
-                    version = appVersion,
-                    namespace = "passkey",
-                    onError = { msg, tr -> module.log(Log.ERROR, "${PasskeyConstants.TAG}Cache", msg, tr) }
+                SafeHookGuard.bindUnitStatus(
+                    unitId = PasskeyHookPlugin.UNIT_SETTINGS,
+                    packageName = PasskeyConstants.PKG_SETTINGS,
+                    statusWriter = statusWriter,
+                    deviceProtected = true
                 )
-                val result = try {
-                    runCatching {
-                        DexKitCacheBridge.init(cache)
-                        DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                            hookSettings(classLoader, bridge)
-                        }
-                    }
-                } finally {
-                    cache.close()
+                val intlHooker = createInternationalBuildHooker(classLoader)
+                val initResult = SafeHookGuard.measureInit(
+                    unitId = PasskeyHookPlugin.UNIT_SETTINGS,
+                    tag = PasskeyConstants.TAG,
+                    actionName = "hookSettingsReflectionOnly",
+                    statusWriter = statusWriter,
+                    packageName = PasskeyConstants.PKG_SETTINGS,
+                    deviceProtected = true
+                ) {
+                    hookSettingsReflectionOnly(classLoader, intlHooker)
                 }
-                result.onSuccess { (hooked, lastErr) ->
-                    val expected = 3 +
-                        (if (Build.VERSION.SDK_INT >= 37) 1 else 0) +
-                        (if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 1 else 0)
+                val (reflectionHooked, reflectionErr) = initResult.getOrElse { tr ->
+                    0 to (tr.message ?: tr.javaClass.simpleName)
+                }
+                val expectedTotal = 3 +
+                    (if (Build.VERSION.SDK_INT >= 37) 1 else 0) +
+                    (if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 1 else 0)
+                if (reflectionHooked > 0) {
                     writeStatus(
                         path = statusPath,
-                        ok = hooked > 0,
-                        partial = hooked in 1 until expected,
-                        error = when {
-                            hooked == 0 -> lastErr ?: "No settings passkey hooks installed"
-                            hooked < expected -> lastErr ?: "部分系统设置 Hook 未命中"
-                            else -> null
-                        }
+                        ok = true,
+                        partial = reflectionHooked < expectedTotal,
+                        error = if (reflectionHooked < expectedTotal) "DexKit 目标后台扫描中" else null
                     )
-                }.onFailure { tr ->
-                    module.log(Log.ERROR, PasskeyConstants.TAG, "hookSettings failed", tr)
-                    writeStatus(statusPath, ok = false, error = tr.message ?: tr.javaClass.simpleName)
                 }
+                scheduleSettingsDexKitScan(
+                    packageName = packageName,
+                    dataDir = dataDir,
+                    statusPath = statusPath,
+                    classLoader = classLoader,
+                    intlHooker = intlHooker,
+                    reflectionHooked = reflectionHooked,
+                    reflectionErr = reflectionErr,
+                    expectedTotal = expectedTotal
+                )
             }
 
             PasskeyConstants.PKG_SECURITY_CENTER -> {
@@ -205,45 +234,18 @@ class PasskeyHookCoordinator(
                     writeStatus(statusPath, ok = true)
                     return
                 }
-                if (!ensureDexKitLoaded()) {
-                    writeStatus(statusPath, ok = false, error = "Failed to load libdexkit.so")
-                    return
-                }
-                val appVersion = resolveAppVersion(packageName)
-                val appTag = "$packageName:$appVersion"
-                val cache = DexKitPersistentCache.openForPackage(
-                    cacheDir = dexKitCacheDir(dataDir),
-                    packageName = packageName,
-                    version = appVersion,
-                    namespace = "passkey",
-                    onError = { msg, tr -> module.log(Log.ERROR, "${PasskeyConstants.TAG}Cache", msg, tr) }
+                SafeHookGuard.bindUnitStatus(
+                    unitId = PasskeyHookPlugin.UNIT_SECURITY_CENTER,
+                    packageName = PasskeyConstants.PKG_SECURITY_CENTER,
+                    statusWriter = statusWriter,
+                    deviceProtected = true
                 )
-                val result = try {
-                    runCatching {
-                        DexKitCacheBridge.init(cache)
-                        DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
-                            hookSecurityCenter(classLoader, bridge)
-                        }
-                    }
-                } finally {
-                    cache.close()
-                }
-                result.onSuccess { (hooked, lastErr) ->
-                    val expected = 2
-                    writeStatus(
-                        path = statusPath,
-                        ok = hooked > 0,
-                        partial = hooked in 1 until expected,
-                        error = when {
-                            hooked == 0 -> lastErr ?: "No securitycenter passkey hooks installed"
-                            hooked < expected -> lastErr ?: "部分手机管家 Hook 未命中"
-                            else -> null
-                        }
-                    )
-                }.onFailure { tr ->
-                    module.log(Log.ERROR, PasskeyConstants.TAG, "hookSecurityCenter failed", tr)
-                    writeStatus(statusPath, ok = false, error = tr.message ?: tr.javaClass.simpleName)
-                }
+                scheduleSecurityCenterDexKitScan(
+                    packageName = packageName,
+                    dataDir = dataDir,
+                    statusPath = statusPath,
+                    classLoader = classLoader
+                )
             }
 
             PasskeyConstants.PKG_XIAOMI_SCANNER -> {
@@ -264,18 +266,23 @@ class PasskeyHookCoordinator(
         }
     }
 
-    private fun hookSettings(classLoader: ClassLoader, bridge: DexKitCacheBridge.RecyclableBridge): Pair<Int, String?> {
-        var hooked = 0
-        var lastErr: String? = null
+    private fun createInternationalBuildHooker(classLoader: ClassLoader): XposedInterface.Hooker {
         var fIsInternationalBuild: Field? = null
         try {
             val buildClass = classLoader.loadClass("miui.os.Build")
             fIsInternationalBuild = buildClass.getDeclaredField("IS_INTERNATIONAL_BUILD")
         } catch (e: Exception) {
-            lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "find IS_INTERNATIONAL_BUILD failed", e)
         }
-        val intlHooker = IsInternationalBuildHooker(fIsInternationalBuild, unsafe)
+        return IsInternationalBuildHooker(fIsInternationalBuild, unsafe)
+    }
+
+    private fun hookSettingsReflectionOnly(
+        classLoader: ClassLoader,
+        intlHooker: XposedInterface.Hooker
+    ): Pair<Int, String?> {
+        var hooked = 0
+        var lastErr: String? = null
         try {
             if (hookDefaultCombinedPicker(classLoader, intlHooker)) {
                 hooked++
@@ -296,6 +303,25 @@ class PasskeyHookCoordinator(
             lastErr = e.message ?: e.javaClass.simpleName
             module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultCombinedPreferenceController failed", e)
         }
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                hookDefaultAppPreferenceController(classLoader, intlHooker)
+                hooked++
+            } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
+                module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultAppPreferenceController failed", e)
+            }
+        }
+        return hooked to lastErr
+    }
+
+    private fun hookSettingsDexKitOnly(
+        classLoader: ClassLoader,
+        bridge: DexKitCacheBridge.RecyclableBridge,
+        intlHooker: XposedInterface.Hooker
+    ): Pair<Int, String?> {
+        var hooked = 0
+        var lastErr: String? = null
         try {
             if (hookOnCombiPreferenceClickListener(classLoader, bridge, intlHooker)) {
                 hooked++
@@ -318,16 +344,156 @@ class PasskeyHookCoordinator(
                 module.log(Log.ERROR, PasskeyConstants.TAG, "hook CredentialManagerPreferenceController failed", e)
             }
         }
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try {
-                hookDefaultAppPreferenceController(classLoader, intlHooker)
-                hooked++
-            } catch (e: Exception) {
-                lastErr = e.message ?: e.javaClass.simpleName
-                module.log(Log.ERROR, PasskeyConstants.TAG, "hook DefaultAppPreferenceController failed", e)
-            }
-        }
         return hooked to lastErr
+    }
+
+    private fun scheduleSettingsDexKitScan(
+        packageName: String,
+        dataDir: String,
+        statusPath: String,
+        classLoader: ClassLoader,
+        intlHooker: XposedInterface.Hooker,
+        reflectionHooked: Int,
+        reflectionErr: String?,
+        expectedTotal: Int
+    ) {
+        val bucketKey = "passkey:$packageName"
+        dexKitScanner.resolveOrScanAsync(
+            bucketKey = bucketKey,
+            scanAction = { token ->
+                if (token.isCancelled) return@resolveOrScanAsync 0 to "cancelled"
+                if (!ensureDexKitLoaded()) {
+                    return@resolveOrScanAsync 0 to "Failed to load libdexkit.so"
+                }
+                val appVersion = resolveAppVersion(packageName)
+                val appTag = "$packageName:$appVersion"
+                val cache = DexKitPersistentCache.openForPackage(
+                    cacheDir = dexKitCacheDir(dataDir),
+                    packageName = packageName,
+                    version = appVersion,
+                    namespace = "passkey",
+                    onError = { msg, tr -> module.log(Log.ERROR, "${PasskeyConstants.TAG}Cache", msg, tr) }
+                )
+                token.onCancel { cache.close() }
+                try {
+                    DexKitCacheBridge.init(cache)
+                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                        token.onCancel { runCatching { bridge.close() } }
+                        hookSettingsDexKitOnly(classLoader, bridge, intlHooker)
+                    }
+                } finally {
+                    cache.close()
+                }
+            },
+            onAsyncComplete = { outcome ->
+                when (outcome) {
+                    is DexKitScanOutcome.Scanned -> {
+                        val (dexHooked, dexErr) = outcome.value
+                        val totalHooked = reflectionHooked + dexHooked
+                        val lastErr = dexErr ?: reflectionErr
+                        writeStatus(
+                            path = statusPath,
+                            ok = totalHooked > 0,
+                            partial = totalHooked in 1 until expectedTotal,
+                            error = when {
+                                totalHooked == 0 -> lastErr ?: "No settings passkey hooks installed"
+                                totalHooked < expectedTotal -> lastErr ?: "部分系统设置 Hook 未命中"
+                                else -> null
+                            }
+                        )
+                    }
+                    is DexKitScanOutcome.TimedOut -> {
+                        writeStatus(
+                            path = statusPath,
+                            ok = reflectionHooked > 0,
+                            partial = reflectionHooked > 0,
+                            error = "DexKit 扫描超时(${outcome.timeoutMs}ms)"
+                        )
+                    }
+                    is DexKitScanOutcome.Failed -> {
+                        module.log(Log.ERROR, PasskeyConstants.TAG, "hookSettings async failed", outcome.error)
+                        writeStatus(
+                            path = statusPath,
+                            ok = reflectionHooked > 0,
+                            partial = reflectionHooked > 0,
+                            error = outcome.error.message ?: outcome.error.javaClass.simpleName
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        )
+    }
+
+    private fun scheduleSecurityCenterDexKitScan(
+        packageName: String,
+        dataDir: String,
+        statusPath: String,
+        classLoader: ClassLoader
+    ) {
+        val bucketKey = "passkey:$packageName"
+        dexKitScanner.resolveOrScanAsync(
+            bucketKey = bucketKey,
+            scanAction = { token ->
+                if (token.isCancelled) return@resolveOrScanAsync 0 to "cancelled"
+                if (!ensureDexKitLoaded()) {
+                    return@resolveOrScanAsync 0 to "Failed to load libdexkit.so"
+                }
+                val appVersion = resolveAppVersion(packageName)
+                val appTag = "$packageName:$appVersion"
+                val cache = DexKitPersistentCache.openForPackage(
+                    cacheDir = dexKitCacheDir(dataDir),
+                    packageName = packageName,
+                    version = appVersion,
+                    namespace = "passkey",
+                    onError = { msg, tr -> module.log(Log.ERROR, "${PasskeyConstants.TAG}Cache", msg, tr) }
+                )
+                token.onCancel { cache.close() }
+                try {
+                    DexKitCacheBridge.init(cache)
+                    DexKitCacheBridge.create(appTag, classLoader).use { bridge ->
+                        token.onCancel { runCatching { bridge.close() } }
+                        hookSecurityCenter(classLoader, bridge)
+                    }
+                } finally {
+                    cache.close()
+                }
+            },
+            onAsyncComplete = { outcome ->
+                val expected = 2
+                when (outcome) {
+                    is DexKitScanOutcome.Scanned -> {
+                        val (hooked, lastErr) = outcome.value
+                        writeStatus(
+                            path = statusPath,
+                            ok = hooked > 0,
+                            partial = hooked in 1 until expected,
+                            error = when {
+                                hooked == 0 -> lastErr ?: "No securitycenter passkey hooks installed"
+                                hooked < expected -> lastErr ?: "部分手机管家 Hook 未命中"
+                                else -> null
+                            }
+                        )
+                    }
+                    is DexKitScanOutcome.TimedOut -> {
+                        writeStatus(
+                            path = statusPath,
+                            ok = false,
+                            error = "DexKit 扫描超时(${outcome.timeoutMs}ms)"
+                        )
+                    }
+                    is DexKitScanOutcome.Failed -> {
+                        module.log(Log.ERROR, PasskeyConstants.TAG, "hookSecurityCenter async failed", outcome.error)
+                        writeStatus(
+                            path = statusPath,
+                            ok = false,
+                            error = outcome.error.message ?: outcome.error.javaClass.simpleName
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        )
     }
 
     private fun hookMiFiDoBean(classLoader: ClassLoader): Boolean {
@@ -603,51 +769,74 @@ class PasskeyHookCoordinator(
         }
 
         hookE(getOemOverride).intercept { chain ->
-            val args = chain.args
-            val context = args.getOrNull(0) as? Context
-            val builder = args.getOrNull(1)
-            if (context != null && builder != null && builderClass.isInstance(builder)) {
-                val oemComponentString = "com.google.android.gms/.identitycredentials.ui.CredentialChooserActivity"
-                try {
-                    val oemComponentName = ComponentName.unflattenFromString(oemComponentString)
-                    if (oemComponentName != null) {
-                        try {
-                            val info = context.packageManager.getActivityInfo(
-                                oemComponentName,
-                                PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong())
-                            )
-                            var enabled = info.enabled
-                            val runtimeState = context.packageManager.getComponentEnabledSetting(oemComponentName)
-                            if (runtimeState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                                enabled = true
-                            } else if (runtimeState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
-                                enabled = false
-                            }
-                            if (enabled && info.exported) {
-                                setPkgMethod.invoke(builder, oemComponentName.packageName)
-                                setStatusMethod.invoke(builder, statusSuccess)
-                                return@intercept oemComponentName
-                            }
-                        } catch (e: PackageManager.NameNotFoundException) {
-                            module.log(
-                                Log.ERROR,
-                                PasskeyConstants.TAG,
-                                "Unable to find OEM CredMan UI component: $oemComponentString",
-                                e
-                            )
-                        }
+            SafeHookGuard.guardCall(
+                unitId = PasskeyHookPlugin.UNIT_SYSTEM,
+                tag = PasskeyConstants.TAG,
+                actionName = "IntentFactory.getOemOverrideComponentName",
+                statusWriter = statusWriter,
+                packageName = PasskeyConstants.PKG_SYSTEM,
+                bypass = { chain.proceed() }
+            ) {
+                val args = chain.args
+                val context = args.getOrNull(0) as? Context
+                val builder = args.getOrNull(1)
+                if (context != null && builder != null && builderClass.isInstance(builder)) {
+                    val resolved = resolveOemCredentialComponent(context)
+                    if (resolved != null) {
+                        setPkgMethod.invoke(builder, resolved.packageName)
+                        setStatusMethod.invoke(builder, statusSuccess)
+                        return@guardCall resolved
                     }
-                } catch (e: Exception) {
-                    module.log(
-                        Log.ERROR,
-                        PasskeyConstants.TAG,
-                        "Failed to resolve OEM component name $oemComponentString",
-                        e
-                    )
                 }
+                chain.proceed()
             }
-            chain.proceed()
         }
+    }
+
+    private fun resolveOemCredentialComponent(context: Context): ComponentName? {
+        val now = System.currentTimeMillis()
+        val cached = oemComponentCache.get()
+        if (cached != null && now - cached.cachedAtMs < OEM_COMPONENT_CACHE_TTL_MS) {
+            return if (cached.usable) cached.component else null
+        }
+        val oemComponentString = "com.google.android.gms/.identitycredentials.ui.CredentialChooserActivity"
+        val oemComponentName = try {
+            ComponentName.unflattenFromString(oemComponentString)
+        } catch (e: Exception) {
+            module.log(Log.ERROR, PasskeyConstants.TAG, "Failed to resolve OEM component name $oemComponentString", e)
+            return null
+        } ?: return null
+        var usable = false
+        try {
+            val info = context.packageManager.getActivityInfo(
+                oemComponentName,
+                PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong())
+            )
+            var enabled = info.enabled
+            val runtimeState = context.packageManager.getComponentEnabledSetting(oemComponentName)
+            if (runtimeState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                enabled = true
+            } else if (runtimeState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                enabled = false
+            }
+            usable = enabled && info.exported
+        } catch (e: PackageManager.NameNotFoundException) {
+            module.log(
+                Log.ERROR,
+                PasskeyConstants.TAG,
+                "Unable to find OEM CredMan UI component: $oemComponentString",
+                e
+            )
+        } catch (e: Exception) {
+            module.log(
+                Log.ERROR,
+                PasskeyConstants.TAG,
+                "Failed to query OEM CredMan UI component: $oemComponentString",
+                e
+            )
+        }
+        oemComponentCache.set(CachedOemComponent(oemComponentName, usable, now))
+        return if (usable) oemComponentName else null
     }
 
     private fun hookSecurityCenter(
@@ -778,18 +967,23 @@ class PasskeyHookCoordinator(
         if (unitAndPkg != null) {
             val (pkg, unitId) = unitAndPkg
             val deviceProtected = pkg == PasskeyConstants.PKG_SETTINGS || pkg == PasskeyConstants.PKG_SECURITY_CENTER
+            val metrics = SafeHookGuard.getUnitMetrics(unitId)
             statusWriter.writeUnitStatus(
                 packageName = pkg,
                 unitId = unitId,
                 state = state,
                 error = cleanError,
-                deviceProtected = deviceProtected
+                deviceProtected = deviceProtected,
+                initCostMs = metrics?.initCostMs,
+                slowCalls = metrics?.slowCalls,
+                circuitBroken = metrics?.circuitBroken
             )
         }
     }
 
     private fun resolveAppVersion(packageName: String): String {
-        return try {
+        versionCache[packageName]?.let { return it }
+        val resolved = try {
             val activityThreadClass = Class.forName("android.app.ActivityThread")
             val currentThread = activityThreadClass.getDeclaredMethod("currentActivityThread").invoke(null)
             val ctx = activityThreadClass.getDeclaredMethod("getSystemContext").invoke(currentThread) as Context
@@ -798,6 +992,8 @@ class PasskeyHookCoordinator(
         } catch (_: Throwable) {
             "0"
         }
+        versionCache[packageName] = resolved
+        return resolved
     }
 
     private fun dexKitCacheDir(dataDir: String): File {
@@ -821,7 +1017,7 @@ class PasskeyHookCoordinator(
         for (path in candidates) {
             val file = File(path)
             if (file.exists() && file.canRead()) {
-                return readConfig(path)
+                return PasskeyHookConfig.parseFromJsonObject(configStore.getFileSnapshot(file))
             }
         }
         return PasskeyHookConfig()
@@ -829,9 +1025,7 @@ class PasskeyHookCoordinator(
 
     private fun readConfig(path: String): PasskeyHookConfig {
         return try {
-            val f = File(path)
-            if (!f.exists() || !f.canRead()) return PasskeyHookConfig()
-            PasskeyHookConfig.parseFromJson(f.readText(Charsets.UTF_8))
+            PasskeyHookConfig.parseFromJsonObject(configStore.getFileSnapshot(File(path)))
         } catch (_: Throwable) {
             PasskeyHookConfig()
         }
@@ -841,41 +1035,52 @@ class PasskeyHookCoordinator(
         private val fIsInternationalBuild: Field?,
         private val unsafe: UnsafeFieldHelper
     ) : XposedInterface.Hooker {
-        private val intlLock = ReentrantLock(true)
+        private val intlLock = ReentrantLock()
         private val depth = ThreadLocal.withInitial { 0 }
         private val prevValue = ThreadLocal<Boolean>()
 
         override fun intercept(chain: XposedInterface.Chain): Any? {
             val field = fIsInternationalBuild ?: return chain.proceed()
+            val curDepth = depth.get() ?: 0
+            if (curDepth > 0) {
+                return chain.proceed()
+            }
             intlLock.lock()
             try {
-                val curDepth = depth.get() ?: 0
-                if (curDepth == 0) {
-                    val prev = field.getBoolean(null)
-                    prevValue.set(prev)
-                    if (!prev) {
-                        unsafe.setStaticBooleanField(field, true)
-                    }
+                val prev = try {
+                    field.getBoolean(null)
+                } catch (_: Throwable) {
+                    return chain.proceed()
                 }
-                depth.set(curDepth + 1)
+                prevValue.set(prev)
+                if (!prev) {
+                    unsafe.setStaticBooleanField(field, true)
+                }
+                depth.set(1)
                 return try {
-                    chain.proceed()
+                    SafeHookGuard.guardCall(
+                        unitId = "passkey_intl_build",
+                        tag = PasskeyConstants.TAG,
+                        actionName = "IsInternationalBuildHooker",
+                        bypass = { chain.proceed() }
+                    ) {
+                        chain.proceed()
+                    }
                 } finally {
-                    val nextDepth = (depth.get() ?: 0) - 1
-                    if (nextDepth == 0) {
-                        val prev = prevValue.get()
-                        prevValue.remove()
-                        depth.remove()
-                        if (prev != null) {
-                            unsafe.setStaticBooleanField(field, prev)
-                        }
-                    } else {
-                        depth.set(nextDepth)
+                    val saved = prevValue.get()
+                    prevValue.remove()
+                    depth.remove()
+                    if (saved != null && !saved) {
+                        unsafe.setStaticBooleanField(field, false)
                     }
                 }
             } finally {
                 intlLock.unlock()
             }
         }
+    }
+
+    companion object {
+        private const val OEM_COMPONENT_CACHE_TTL_MS = 30_000L
     }
 }

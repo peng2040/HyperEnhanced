@@ -1,7 +1,9 @@
 package com.hyper.enhanced.superlyric
 
+import com.hchen.hooktool.HookToolBridge
 import com.hchen.hooktool.ModuleConfig
 import com.hchen.superlyric.data.SupportedApps
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -64,5 +66,20 @@ class SuperLyricBridgeTest {
         assertEquals(ModuleConfig.LOG_E, SuperLyricConfigParser.toHookToolLogLevel(2))
         assertEquals(ModuleConfig.LOG_D, SuperLyricConfigParser.toHookToolLogLevel(3))
         assertEquals(ModuleConfig.LOG_I, SuperLyricConfigParser.toHookToolLogLevel(99))
+    }
+
+    @Test
+    fun hookToolBridgePackageAndCoordinatorUnitsStayIntact() {
+        assertEquals("com.hchen.hooktool.HookToolBridge", HookToolBridge::class.java.name)
+        assertEquals("superlyric_system", SuperLyricHookCoordinator.UNIT_SYSTEM)
+        assertEquals("superlyric_host", SuperLyricHookCoordinator.UNIT_HOST)
+        val cfg = SuperLyricConfigParser.parse(
+            JSONObject()
+                .put(SuperLyricConstants.KEY_GLOBAL_ENABLED, false)
+                .put(SuperLyricConstants.KEY_MASTER_ENABLED, true)
+                .put(SuperLyricConstants.KEY_SYSTEM_SERVICE_ENABLED, true)
+        )
+        assertFalse(cfg.isSystemServiceEffective())
+        assertFalse(cfg.isMusicAppEffective("com.tencent.qqmusic"))
     }
 }

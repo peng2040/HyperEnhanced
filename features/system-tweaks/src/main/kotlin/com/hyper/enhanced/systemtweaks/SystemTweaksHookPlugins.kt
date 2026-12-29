@@ -22,7 +22,11 @@ class MediaVolumeStepsHookPlugin : FeatureHookPlugin {
         hook?.let { return it }
         synchronized(this) {
             hook?.let { return it }
-            return MediaVolumeStepsHook(context.module, context.statusWriter).also { hook = it }
+            return MediaVolumeStepsHook(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { hook = it }
         }
     }
 
@@ -57,7 +61,11 @@ class SettingsGoogleHookPlugin : FeatureHookPlugin {
         hook?.let { return it }
         synchronized(this) {
             hook?.let { return it }
-            return SettingsGoogleEntryHook(context.module, context.statusWriter).also { hook = it }
+            return SettingsGoogleEntryHook(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { hook = it }
         }
     }
 
@@ -86,7 +94,11 @@ class SecurityCenterNetworkAssistantHookPlugin : FeatureHookPlugin {
         hook?.let { return it }
         synchronized(this) {
             hook?.let { return it }
-            return SecurityCenterNetworkAssistantHook(context.module, context.statusWriter).also { hook = it }
+            return SecurityCenterNetworkAssistantHook(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { hook = it }
         }
     }
 
@@ -115,7 +127,11 @@ class ContactsBusinessHallHookPlugin : FeatureHookPlugin {
         hook?.let { return it }
         synchronized(this) {
             hook?.let { return it }
-            return ContactsBusinessHallAdBlockHook(context.module, context.statusWriter).also { hook = it }
+            return ContactsBusinessHallAdBlockHook(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { hook = it }
         }
     }
 

@@ -7,6 +7,8 @@
  */
 package com.hyper.enhanced.passkey
 
+import org.json.JSONObject
+
 object PasskeyConstants {
     const val TAG = "HyperEnhancedPasskey"
 
@@ -49,6 +51,19 @@ data class PasskeyHookConfig(
 ) {
     companion object {
         private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
+
+        fun parseFromJsonObject(json: JSONObject?): PasskeyHookConfig {
+            if (json == null) return PasskeyHookConfig()
+            val globalOk = json.optBoolean(PasskeyConstants.KEY_GLOBAL_ENABLED, true)
+            val masterOk = json.optBoolean(PasskeyConstants.KEY_PASSKEY_MASTER, true)
+            val groupOk = globalOk && masterOk
+            return PasskeyHookConfig(
+                enableSystemServer = groupOk && json.optBoolean(PasskeyConstants.KEY_SYSTEM_SERVER, true),
+                enableSettings = groupOk && json.optBoolean(PasskeyConstants.KEY_SETTINGS, true),
+                enableSecurityCenter = groupOk && json.optBoolean(PasskeyConstants.KEY_SECURITY_CENTER, true),
+                enableScanner = groupOk && json.optBoolean(PasskeyConstants.KEY_SCANNER, true)
+            )
+        }
 
         fun parseFromJson(raw: String?): PasskeyHookConfig {
             if (raw.isNullOrBlank()) return PasskeyHookConfig()

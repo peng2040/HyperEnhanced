@@ -16,6 +16,7 @@ import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.hookkit.FeatureHookPlugin
 import com.hyper.enhanced.hookkit.HookRuntimeContext
 import com.hyper.enhanced.hookkit.NativePreferenceInjector
+import com.hyper.enhanced.hookkit.SafeHookGuard
 import com.hyper.enhanced.hookkit.ThreeLayerGate
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -23,14 +24,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * XiaoAi course schedule WebView/cloud-import plugin + custom music source routing plugin.
@@ -46,8 +49,15 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     private val bridgedWebViews = Collections.synchronizedMap(WeakHashMap<WebView, Boolean>())
     private val cloudImportLock = Any()
     private val cloudImportRunning = AtomicBoolean(false)
-    private val cloudImportExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "he-xiaoai-cloud-import").apply { isDaemon = true }
+    private val beanRefreshRunning = AtomicBoolean(false)
+    private val lastBeanCheckAtMs = AtomicLong(0L)
+    private val cloudImportExecutor by lazy {
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "he-xiaoai-cloud-import").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
     }
     private val pendingFailCounts = ConcurrentHashMap<String, Int>()
     private val consumedPendingSignatures = ConcurrentHashMap.newKeySet<String>()
@@ -59,6 +69,27 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     private var beanCache: BeanCache? = null
 
     @Volatile
+    private var cachedCourseDataField: Field? = null
+
+    @Volatile
+    private var cachedGsonInstance: Any? = null
+
+    @Volatile
+    private var cachedGsonFromJson: Method? = null
+
+    @Volatile
+    private var initAttemptedBeforeMusic: Int = 0
+
+    @Volatile
+    private var initSucceededBeforeMusic: Int = 0
+
+    @Volatile
+    private var initErrorsBeforeMusic: List<String> = emptyList()
+
+    @Volatile
+    private var lastInitCostMs: Long = 0L
+
+    @Volatile
     private var musicCoordinator: XiaoAiMusicSourceHookCoordinator? = null
 
     private fun getOrCreateMusicCoordinator(context: HookRuntimeContext): XiaoAiMusicSourceHookCoordinator {
@@ -67,10 +98,23 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             musicCoordinator?.let { return it }
             return XiaoAiMusicSourceHookCoordinator(
                 module = context.module,
-                loadConfig = { context.configStore.loadHostConfig(PKG_XIAOAI) },
+                loadConfig = {
+                    context.configStore.getHostConfigSnapshot(
+                        PKG_XIAOAI,
+                        allowBlockingColdLoad = false
+                    )
+                },
                 isEffectiveEnabled = { cfg, master, sub -> ThreeLayerGate.isEnabled(cfg, master, sub) },
                 logInfo = { msg -> logInfo(context.module, msg) },
-                logError = { msg, tr -> logError(context.module, msg, tr) }
+                logError = { msg, tr -> logError(context.module, msg, tr) },
+                onAsyncSummaryUpdated = { musicSummary ->
+                    val totalAttempted = initAttemptedBeforeMusic + musicSummary.attempted
+                    val totalSucceeded = initSucceededBeforeMusic + musicSummary.succeeded
+                    val combinedErrors = initErrorsBeforeMusic + musicSummary.errors
+                    val state = resolveHealthState(totalAttempted, totalSucceeded, musicSummary.asyncResolutionPending)
+                    val err = combinedErrors.takeIf { it.isNotEmpty() }?.joinToString("；")
+                    writeStatus(context, state, err, lastInitCostMs)
+                }
             ).also { musicCoordinator = it }
         }
     }
@@ -85,14 +129,26 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             return
         }
 
-        val config = context.configStore.loadHostConfig(PKG_XIAOAI)
+        val initStartNs = System.nanoTime()
+        SafeHookGuard.bindUnitStatus(
+            unitId = UNIT_ID,
+            packageName = PKG_XIAOAI,
+            statusWriter = context.statusWriter,
+            deviceProtected = false,
+            degradedState = HookHealthState.PARTIAL
+        )
+
+        val config = context.configStore.preloadHostConfig(PKG_XIAOAI)
         val reviveAcademic = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_REVIVE_ACADEMIC)
         val takeoverReminder = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_TAKEOVER_REMINDER)
         val hideMusicAds = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_HIDE_MUSIC_ADS)
         val customMusicSources = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_CUSTOM_MUSIC_SOURCES)
         if (!reviveAcademic && !takeoverReminder && !hideMusicAds && !customMusicSources) {
             logInfo(context.module, "XiaoAi hooks disabled by config, skipping registration")
-            writeStatus(context, HookHealthState.OK, error = null)
+            val costMs = ((System.nanoTime() - initStartNs) / 1_000_000L).coerceAtLeast(0L)
+            lastInitCostMs = costMs
+            SafeHookGuard.recordInitCost(UNIT_ID, costMs)
+            writeStatus(context, HookHealthState.OK, error = null, initCostMs = costMs)
             return
         }
 
@@ -126,52 +182,83 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
                 errors.add("WebView 注入失败：${webViewErr ?: "未知原因"}")
             }
         }
+
+        initAttemptedBeforeMusic = attempted
+        initSucceededBeforeMusic = succeeded
+        initErrorsBeforeMusic = errors.toList()
+
+        var asyncPending = false
         if (hideMusicAds || customMusicSources) {
             val musicSummary = getOrCreateMusicCoordinator(context).install(param, config)
             attempted += musicSummary.attempted
             succeeded += musicSummary.succeeded
             errors.addAll(musicSummary.errors)
+            asyncPending = musicSummary.asyncResolutionPending
         }
 
-        val state = when {
-            attempted == 0 -> HookHealthState.OK
-            succeeded == 0 -> HookHealthState.FAILED
-            succeeded < attempted -> HookHealthState.PARTIAL
-            else -> HookHealthState.OK
-        }
+        val costMs = ((System.nanoTime() - initStartNs) / 1_000_000L).coerceAtLeast(0L)
+        lastInitCostMs = costMs
+        SafeHookGuard.recordInitCost(UNIT_ID, costMs)
+
+        val state = resolveHealthState(attempted, succeeded, asyncPending)
         val err = errors.takeIf { it.isNotEmpty() }?.joinToString("；")
-        writeStatus(context, state, err)
+        writeStatus(context, state, err, initCostMs = costMs)
+    }
+
+    private fun resolveHealthState(
+        attempted: Int,
+        succeeded: Int,
+        asyncPending: Boolean
+    ): HookHealthState = when {
+        attempted == 0 && !asyncPending -> HookHealthState.OK
+        succeeded == 0 && !asyncPending -> HookHealthState.FAILED
+        asyncPending || succeeded < attempted -> HookHealthState.PARTIAL
+        else -> HookHealthState.OK
     }
 
     private fun installXiaoAiResumeReloadHook(context: HookRuntimeContext) {
         runCatching {
             val onResumeMethod = Activity::class.java.getDeclaredMethod("onResume")
             context.module.hook(onResumeMethod).intercept { chain ->
-                val res = chain.proceed()
-                val act = chain.thisObject as? Activity
-                if (act != null && act.javaClass.name.contains("AiWebActivity")) {
-                    val latest = context.configStore.loadHostConfig(PKG_XIAOAI)
-                    if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
-                        return@intercept res
-                    }
-                    val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
-                    val wvRef = lastXiaoAiWebView
-                    val actRef = WeakReference(act)
-                    if (pendingFile.exists() && wvRef?.get() != null) {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            runCatching {
-                                val a = actRef.get() ?: return@postDelayed
-                                val wv = wvRef.get() ?: return@postDelayed
-                                if (a.isFinishing || a.isDestroyed || !wv.isAttachedToWindow) return@postDelayed
-                                if (File(XIAOAI_PENDING_CLOUD_IMPORT_PATH).exists()) {
-                                    logInfo(context.module, "Pending cloud import detected on AiWebActivity resume; reloading WebView")
-                                    wv.reload()
-                                }
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_ID,
+                    tag = TAG,
+                    actionName = "XiaoAi.Activity.onResume",
+                    bypass = { chain.proceed() }
+                ) {
+                    val res = chain.proceed()
+                    val act = chain.thisObject as? Activity
+                    if (act != null && act.javaClass.name.contains("AiWebActivity")) {
+                        val latest = context.configStore.getHostConfigSnapshot(
+                            PKG_XIAOAI,
+                            allowBlockingColdLoad = false
+                        )
+                        if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
+                            return@guardCall res
+                        }
+                        val wvRef = lastXiaoAiWebView
+                        if (wvRef?.get() != null) {
+                            val actRef = WeakReference(act)
+                            // Move File.exists() disk check off main thread onto daemon executor
+                            cloudImportExecutor.execute {
+                                val pendingExists = runCatching {
+                                    File(XIAOAI_PENDING_CLOUD_IMPORT_PATH).exists()
+                                }.getOrDefault(false)
+                                if (!pendingExists) return@execute
+                                Handler(Looper.getMainLooper()).postDelayed({
+                                    runCatching {
+                                        val a = actRef.get() ?: return@postDelayed
+                                        val wv = wvRef.get() ?: return@postDelayed
+                                        if (a.isFinishing || a.isDestroyed || !wv.isAttachedToWindow) return@postDelayed
+                                        logInfo(context.module, "Pending cloud import detected on AiWebActivity resume; reloading WebView")
+                                        wv.reload()
+                                    }
+                                }, 250L)
                             }
-                        }, 250L)
+                        }
                     }
+                    res
                 }
-                res
             }
         }.onFailure { t ->
             logError(context.module, "Failed to hook AiWebActivity onResume: ${t.message}", t)
@@ -186,31 +273,59 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             val beanClass = classLoader.loadClass("com.miui.voiceassist.data.entities.CourseBeanEntity")
             val getDataMethod = beanClass.getDeclaredMethod("getData")
             val getCodeMethod = beanClass.getDeclaredMethod("getCode")
+            cachedCourseDataField = runCatching {
+                beanClass.getDeclaredField("data").apply { isAccessible = true }
+            }.getOrNull()
+
+            // Pre-load injected course bean asynchronously on daemon thread so hot callbacks do zero disk I/O
+            scheduleAsyncBeanRefresh(context.module, classLoader, beanClass, force = true)
 
             context.module.hook(getCodeMethod).intercept { chain ->
-                val latest = context.configStore.loadHostConfig(PKG_XIAOAI)
-                if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
-                    return@intercept chain.proceed()
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_ID,
+                    tag = TAG,
+                    actionName = "XiaoAi.CourseBean.getCode",
+                    bypass = { chain.proceed() }
+                ) {
+                    val latest = context.configStore.getHostConfigSnapshot(
+                        PKG_XIAOAI,
+                        allowBlockingColdLoad = false
+                    )
+                    if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
+                        return@guardCall chain.proceed()
+                    }
+                    scheduleAsyncBeanRefresh(context.module, classLoader, beanClass, force = false)
+                    val injected = beanCache?.bean
+                    if (injected != null) 0 else chain.proceed()
                 }
-                val injected = loadInjectedBean(context.module, classLoader, beanClass)
-                if (injected != null) 0 else chain.proceed()
             }
 
             context.module.hook(getDataMethod).intercept { chain ->
-                val latest = context.configStore.loadHostConfig(PKG_XIAOAI)
-                if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
-                    return@intercept chain.proceed()
-                }
-                val injected = loadInjectedBean(context.module, classLoader, beanClass)
-                if (injected != null) {
-                    val dataField = runCatching {
-                        beanClass.getDeclaredField("data").apply { isAccessible = true }.get(injected)
-                    }.getOrNull()
-                    if (dataField != null) {
-                        return@intercept dataField
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_ID,
+                    tag = TAG,
+                    actionName = "XiaoAi.CourseBean.getData",
+                    bypass = { chain.proceed() }
+                ) {
+                    val latest = context.configStore.getHostConfigSnapshot(
+                        PKG_XIAOAI,
+                        allowBlockingColdLoad = false
+                    )
+                    if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) {
+                        return@guardCall chain.proceed()
                     }
+                    scheduleAsyncBeanRefresh(context.module, classLoader, beanClass, force = false)
+                    val injected = beanCache?.bean
+                    if (injected != null) {
+                        val dataField = runCatching {
+                            cachedCourseDataField?.get(injected)
+                        }.getOrNull()
+                        if (dataField != null) {
+                            return@guardCall dataField
+                        }
+                    }
+                    chain.proceed()
                 }
-                chain.proceed()
             }
             logInfo(context.module, "Hooked CourseBeanEntity successfully")
             true to null
@@ -228,20 +343,30 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
                 WebViewClient::class.java
             )
             context.module.hook(setClientMethod).intercept { chain ->
-                val webView = chain.thisObject as? WebView
-                val client = chain.getArg(0) as? WebViewClient
-                if (webView != null) {
-                    val cfg = context.configStore.loadHostConfig(PKG_XIAOAI)
-                    val anyEnabled = ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_REVIVE_ACADEMIC) ||
-                        ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_TAKEOVER_REMINDER)
-                    if (anyEnabled) {
-                        ensureXiaoAiJsBridge(context, webView)
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_ID,
+                    tag = TAG,
+                    actionName = "XiaoAi.WebView.setWebViewClient",
+                    bypass = { chain.proceed() }
+                ) {
+                    val webView = chain.thisObject as? WebView
+                    val client = chain.getArg(0) as? WebViewClient
+                    if (webView != null) {
+                        val cfg = context.configStore.getHostConfigSnapshot(
+                            PKG_XIAOAI,
+                            allowBlockingColdLoad = false
+                        )
+                        val anyEnabled = ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_REVIVE_ACADEMIC) ||
+                            ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_TAKEOVER_REMINDER)
+                        if (anyEnabled) {
+                            ensureXiaoAiJsBridge(context, webView)
+                        }
                     }
+                    if (client != null) {
+                        hookWebViewClientClass(context, client.javaClass)
+                    }
+                    chain.proceed()
                 }
-                if (client != null) {
-                    hookWebViewClientClass(context, client.javaClass)
-                }
-                chain.proceed()
             }
             logInfo(context.module, "Hooked WebView.setWebViewClient successfully")
             true to null
@@ -279,7 +404,10 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             Handler(Looper.getMainLooper()).post {
                 val wv = webViewRef.get() ?: return@post
                 if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
-                val cfg = context.configStore.loadHostConfig(PKG_XIAOAI)
+                val cfg = context.configStore.getHostConfigSnapshot(
+                    PKG_XIAOAI,
+                    allowBlockingColdLoad = false
+                )
                 if (!ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_REVIVE_ACADEMIC)) return@post
                 NativePreferenceInjector.launchBridgeActivity(wv.context, BridgeRoute.MODE_XIAOAI_IMPORT)
             }
@@ -290,7 +418,10 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             Handler(Looper.getMainLooper()).post {
                 val wv = webViewRef.get() ?: return@post
                 if (!isTrustedXiaoAiScheduleUrl(wv.url)) return@post
-                val cfg = context.configStore.loadHostConfig(PKG_XIAOAI)
+                val cfg = context.configStore.getHostConfigSnapshot(
+                    PKG_XIAOAI,
+                    allowBlockingColdLoad = false
+                )
                 if (!ThreeLayerGate.isEnabled(cfg, KEY_MASTER, KEY_TAKEOVER_REMINDER)) return@post
                 NativePreferenceInjector.launchBridgeActivity(wv.context, BridgeRoute.MODE_CLASS_ALARM_CONTROL)
             }
@@ -303,23 +434,30 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             if (hookedWebViewMethods.add(key)) {
                 runCatching {
                     context.module.hook(targetMethod).intercept { chain ->
-                        val webView = chain.getArg(0) as? WebView
-                        val request = chain.getArg(1) as? WebResourceRequest
-                        if (request != null) {
-                            val urlStr = request.url?.toString().orEmpty()
-                            if (webView != null && (urlStr.contains("ai-schedule") || urlStr.contains("course-multi") || urlStr.contains("p__settings__index"))) {
-                                lastXiaoAiWebView = WeakReference(webView)
-                                if (urlStr.contains("p__settings__index")) {
-                                    scheduleAcademicImportPatch(context, webView)
+                        SafeHookGuard.guardCall(
+                            unitId = UNIT_ID,
+                            tag = TAG,
+                            actionName = "XiaoAi.WebView.shouldInterceptRequest",
+                            bypass = { chain.proceed() }
+                        ) {
+                            val webView = chain.getArg(0) as? WebView
+                            val request = chain.getArg(1) as? WebResourceRequest
+                            if (request != null) {
+                                val urlStr = request.url?.toString().orEmpty()
+                                if (webView != null && (urlStr.contains("ai-schedule") || urlStr.contains("course-multi") || urlStr.contains("p__settings__index"))) {
+                                    lastXiaoAiWebView = WeakReference(webView)
+                                    if (urlStr.contains("p__settings__index")) {
+                                        scheduleAcademicImportPatch(context, webView)
+                                    }
+                                }
+                                runCatching {
+                                    maybeTriggerCloudImport(context, request)
+                                }.onFailure { t ->
+                                    logError(context.module, "Cloud import check failed: ${t.message}", t)
                                 }
                             }
-                            runCatching {
-                                maybeTriggerCloudImport(context, request)
-                            }.onFailure { t ->
-                                logError(context.module, "Cloud import check failed: ${t.message}", t)
-                            }
+                            chain.proceed()
                         }
-                        chain.proceed()
                     }
                     logInfo(context.module, "Hooked $key")
                 }.onFailure { t ->
@@ -334,14 +472,21 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
             if (hookedWebViewMethods.add(key)) {
                 runCatching {
                     context.module.hook(pageFinishedMethod).intercept { chain ->
-                        val res = chain.proceed()
-                        val webView = chain.getArg(0) as? WebView
-                        val url = chain.getArg(1) as? String
-                        if (webView != null && url != null && url.contains("ai-schedule")) {
-                            lastXiaoAiWebView = WeakReference(webView)
-                            scheduleAcademicImportPatch(context, webView)
+                        SafeHookGuard.guardCall(
+                            unitId = UNIT_ID,
+                            tag = TAG,
+                            actionName = "XiaoAi.WebView.onPageFinished",
+                            bypass = { chain.proceed() }
+                        ) {
+                            val res = chain.proceed()
+                            val webView = chain.getArg(0) as? WebView
+                            val url = chain.getArg(1) as? String
+                            if (webView != null && url != null && url.contains("ai-schedule")) {
+                                lastXiaoAiWebView = WeakReference(webView)
+                                scheduleAcademicImportPatch(context, webView)
+                            }
+                            res
                         }
-                        res
                     }
                     logInfo(context.module, "Hooked $key")
                 }.onFailure { t ->
@@ -353,7 +498,10 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     }
 
     private fun scheduleAcademicImportPatch(context: HookRuntimeContext, webView: WebView) {
-        val config = context.configStore.loadHostConfig(PKG_XIAOAI)
+        val config = context.configStore.getHostConfigSnapshot(
+            PKG_XIAOAI,
+            allowBlockingColdLoad = false
+        )
         val reviveAcademic = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_REVIVE_ACADEMIC)
         val takeoverReminder = ThreeLayerGate.isEnabled(config, KEY_MASTER, KEY_TAKEOVER_REMINDER)
         if (!reviveAcademic && !takeoverReminder) return
@@ -402,19 +550,15 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
 
     private fun maybeTriggerCloudImport(context: HookRuntimeContext, request: WebResourceRequest) {
         if (request.method.equals("OPTIONS", ignoreCase = true)) return
-        val latest = context.configStore.loadHostConfig(PKG_XIAOAI)
+        val latest = context.configStore.getHostConfigSnapshot(
+            PKG_XIAOAI,
+            allowBlockingColdLoad = false
+        )
         if (!ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_REVIVE_ACADEMIC)) return
         val uri = request.url ?: return
         if (!uri.scheme.equals("https", ignoreCase = true) || !isTrustedXiaoAiScheduleUrl(uri.toString())) return
         val path = uri.path.orEmpty()
         if (!path.contains("/course-multi-auth/") && !path.contains("/course-multi/")) return
-
-        val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
-        if (!pendingFile.exists() || !pendingFile.canRead()) return
-
-        val sig = "${pendingFile.lastModified()}:${pendingFile.length()}"
-        if (sig in consumedPendingSignatures) return
-        if ((pendingFailCounts[sig] ?: 0) >= 3) return
 
         val headersSnapshot = request.requestHeaders.orEmpty().toMap()
         val hasAuth = headersSnapshot.any { it.key.equals("Authorization", ignoreCase = true) && it.value.isNotBlank() }
@@ -425,10 +569,13 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
 
         if (!cloudImportRunning.compareAndSet(false, true)) return
         cloudImportExecutor.execute {
+            var currentSig = ""
             try {
                 synchronized(cloudImportLock) {
+                    val pendingFile = File(XIAOAI_PENDING_CLOUD_IMPORT_PATH)
                     if (!pendingFile.exists() || !pendingFile.canRead()) return@synchronized
                     val curSig = "${pendingFile.lastModified()}:${pendingFile.length()}"
+                    currentSig = curSig
                     if (curSig in consumedPendingSignatures) return@synchronized
                     if ((pendingFailCounts[curSig] ?: 0) >= 3) return@synchronized
                     logInfo(context.module, "Detected XiaoAi course API ($path), starting cloud multi-table import")
@@ -455,8 +602,10 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
                     }
                 }
             } catch (t: Throwable) {
-                val fails = (pendingFailCounts[sig] ?: 0) + 1
-                pendingFailCounts[sig] = fails
+                if (currentSig.isNotEmpty()) {
+                    val fails = (pendingFailCounts[currentSig] ?: 0) + 1
+                    pendingFailCounts[currentSig] = fails
+                }
                 logError(context.module, "Async cloud import crashed: ${t.message}", t)
             } finally {
                 cloudImportRunning.set(false)
@@ -859,7 +1008,7 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     ): Pair<Int, String> {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            conn = (URI(urlString).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 10000
@@ -889,7 +1038,7 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     ): Pair<Int, String> {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            conn = (URI(urlString).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 8000
                 readTimeout = 10000
@@ -939,13 +1088,41 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
         runCatching { File(XIAOAI_CLOUD_IMPORT_RESULT_PATH).writeText(content, Charsets.UTF_8) }
     }
 
-    private fun loadInjectedBean(
+    private fun scheduleAsyncBeanRefresh(
+        module: XposedModule,
+        classLoader: ClassLoader,
+        beanClass: Class<*>,
+        force: Boolean
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastBeanCheckAtMs.get()) < BEAN_REFRESH_THROTTLE_MS) {
+            return
+        }
+        if (!beanRefreshRunning.compareAndSet(false, true)) return
+        runCatching {
+            cloudImportExecutor.execute {
+                try {
+                    lastBeanCheckAtMs.set(System.currentTimeMillis())
+                    loadInjectedBeanOffThread(module, classLoader, beanClass)
+                } finally {
+                    beanRefreshRunning.set(false)
+                }
+            }
+        }.onFailure {
+            beanRefreshRunning.set(false)
+        }
+    }
+
+    private fun loadInjectedBeanOffThread(
         module: XposedModule,
         classLoader: ClassLoader,
         beanClass: Class<*>
     ): Any? {
         val file = File(XIAOAI_INJECTED_COURSE_PATH)
-        if (!file.exists() || !file.canRead()) return null
+        if (!file.exists() || !file.canRead()) {
+            beanCache = null
+            return null
+        }
         val mtime = file.lastModified()
         val length = file.length()
         val current = beanCache
@@ -954,9 +1131,13 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
         }
         return runCatching {
             val rawJson = file.readText(Charsets.UTF_8)
-            val gsonClass = classLoader.loadClass("com.google.gson.Gson")
-            val gson = gsonClass.getDeclaredConstructor().newInstance()
-            val fromJson = gsonClass.getMethod("fromJson", String::class.java, Class::class.java)
+            val gson = cachedGsonInstance ?: classLoader.loadClass("com.google.gson.Gson")
+                .getDeclaredConstructor()
+                .newInstance()
+                .also { cachedGsonInstance = it }
+            val fromJson = cachedGsonFromJson ?: gson.javaClass
+                .getMethod("fromJson", String::class.java, Class::class.java)
+                .also { cachedGsonFromJson = it }
             val parsed = fromJson.invoke(gson, rawJson, beanClass)
             if (parsed != null) beanCache = BeanCache(mtime, length, parsed)
             parsed
@@ -968,19 +1149,27 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
     private fun writeStatus(
         context: HookRuntimeContext,
         state: HookHealthState,
-        error: String?
+        error: String?,
+        initCostMs: Long = lastInitCostMs
     ) {
+        val metrics = SafeHookGuard.getUnitMetrics(UNIT_ID)
         context.statusWriter.writeUnitStatus(
             packageName = PKG_XIAOAI,
             unitId = UNIT_ID,
             state = state,
-            error = error
+            error = error,
+            initCostMs = initCostMs,
+            slowCalls = metrics?.slowCalls ?: 0L,
+            circuitBroken = metrics?.circuitBroken ?: false
         )
         context.statusWriter.writeLegacyStatus(
             packageName = PKG_XIAOAI,
             ok = state != HookHealthState.FAILED,
             partial = state == HookHealthState.PARTIAL,
-            error = error
+            error = error,
+            initCostMs = initCostMs,
+            slowCalls = metrics?.slowCalls ?: 0L,
+            circuitBroken = metrics?.circuitBroken ?: false
         )
     }
 
@@ -1011,6 +1200,7 @@ class XiaoAiHookPlugin : FeatureHookPlugin {
         private const val TAG = "HyperEnhancedXiaoAi"
         private const val JS_BRIDGE_NAME = "HyperEnhancedBridge"
         private const val SOURCE_NAME = "course-app-miui"
+        private const val BEAN_REFRESH_THROTTLE_MS = 3_000L
         private const val XIAOAI_INJECTED_COURSE_PATH =
             "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"
         private const val XIAOAI_PENDING_CLOUD_IMPORT_PATH =

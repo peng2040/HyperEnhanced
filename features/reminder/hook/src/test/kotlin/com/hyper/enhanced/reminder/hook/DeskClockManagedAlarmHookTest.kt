@@ -1,9 +1,28 @@
 package com.hyper.enhanced.reminder.hook
 
+import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.HookGuardPolicy
+import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
+import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class DeskClockManagedAlarmHookTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @After
+    fun tearDown() {
+        SafeHookGuard.resetAll()
+    }
 
     private data class FakeBean(
         val id: Int,
@@ -111,5 +130,110 @@ class DeskClockManagedAlarmHookTest {
         assertEquals("", empty.badgeText)
         assertEquals(ManagedBannerBadgeKind.ALL_DISABLED, empty.badgeKind)
         assertEquals("", empty.summaryText)
+    }
+
+    @Test
+    fun refreshThrottleAndDiffDetectionPreventRedundantMainThreadWork() {
+        assertFalse(DeskClockManagedAlarmHook.shouldSkipThrottledRefresh(0L, 1_000L, 1_500L, false))
+        assertTrue(DeskClockManagedAlarmHook.shouldSkipThrottledRefresh(1_000L, 2_000L, 1_500L, false))
+        assertFalse(DeskClockManagedAlarmHook.shouldSkipThrottledRefresh(1_000L, 2_500L, 1_500L, false))
+        assertFalse(DeskClockManagedAlarmHook.shouldSkipThrottledRefresh(1_000L, 1_100L, 1_500L, true))
+
+        assertFalse(
+            DeskClockManagedAlarmHook.hasManagedIdsChanged(
+                mapOf(1 to 910401, 2 to 910402),
+                mapOf(2 to 910402, 1 to 910401)
+            )
+        )
+        assertTrue(
+            DeskClockManagedAlarmHook.hasManagedIdsChanged(
+                mapOf(1 to 910401),
+                mapOf(1 to 910401, 2 to 910402)
+            )
+        )
+    }
+
+    @Test
+    fun reentrancyGuardFailsOpenAndRecoversAfterException() {
+        var reentrantHit = false
+        val out = DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = { "outer-fallback" }) {
+            val inner = DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = {
+                reentrantHit = true
+                "inner-fallback"
+            }) {
+                "inner-executed"
+            }
+            assertEquals("inner-fallback", inner)
+            "outer-executed"
+        }
+        assertEquals("outer-executed", out)
+        assertTrue(reentrantHit)
+
+        // Ensure guard clears on exception so next call executes normally
+        runCatching {
+            DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = { Unit }) {
+                throw IllegalStateException("simulated")
+            }
+        }
+        val afterCrash = DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = { "fallback" }) {
+            "recovered"
+        }
+        assertEquals("recovered", afterCrash)
+    }
+
+    @Test
+    fun deskClockPrefItemsRespectThreeLayerGate() {
+        val allEnabled = JSONObject(
+            """{"globalEnabled":true,"deskClockMasterEnabled":true,"deskClockInjectAlarmControl":true}"""
+        )
+        assertEquals(1, DeskClockHookPlugin.buildDeskClockPrefItems(allEnabled).size)
+
+        val globalOff = JSONObject(
+            """{"globalEnabled":false,"deskClockMasterEnabled":true,"deskClockInjectAlarmControl":true}"""
+        )
+        assertTrue(DeskClockHookPlugin.buildDeskClockPrefItems(globalOff).isEmpty())
+
+        val masterOff = JSONObject(
+            """{"globalEnabled":true,"deskClockMasterEnabled":false,"deskClockInjectAlarmControl":true}"""
+        )
+        assertTrue(DeskClockHookPlugin.buildDeskClockPrefItems(masterOff).isEmpty())
+    }
+
+    @Test
+    fun safeHookGuardCircuitBreaksDeskClockUnitAndReportsAsync() {
+        val statusFile = File(tempFolder.root, "hyper_enhanced_status_${DeskClockHookPlugin.UNIT_ID}.json")
+        val writer = HostStatusWriter(
+            ceStatusPathProvider = { _, _ -> statusFile.path },
+            debounceWindowMs = 5L,
+            asyncEnabled = true
+        )
+        SafeHookGuard.configureUnit(
+            DeskClockHookPlugin.UNIT_ID,
+            HookGuardPolicy(maxConsecutiveFailures = 2)
+        )
+        SafeHookGuard.bindUnitStatus(
+            unitId = DeskClockHookPlugin.UNIT_ID,
+            packageName = DeskClockHookPlugin.PKG_DESKCLOCK,
+            statusWriter = writer,
+            degradedState = HookHealthState.PARTIAL
+        )
+
+        repeat(2) {
+            val res = SafeHookGuard.guardCall(
+                unitId = DeskClockHookPlugin.UNIT_ID,
+                actionName = "DeskClock.initData",
+                bypass = { "fail-open" }
+            ) {
+                throw RuntimeException("deskclock reflection mismatch")
+            }
+            assertEquals("fail-open", res)
+        }
+
+        assertTrue(SafeHookGuard.isCircuitBroken(DeskClockHookPlugin.UNIT_ID))
+        assertTrue(writer.flush(2_000L))
+        assertTrue(statusFile.isFile)
+        val json = JSONObject(statusFile.readText(Charsets.UTF_8))
+        assertTrue(json.getBoolean("circuitBroken"))
+        assertEquals(DeskClockHookPlugin.UNIT_ID, json.getString("unitId"))
     }
 }

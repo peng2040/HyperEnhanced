@@ -5,6 +5,7 @@
  */
 package dev.operit.fanqiehook.hooks
 
+import com.hyper.enhanced.hookkit.SafeHookGuard
 import dev.operit.fanqiehook.ClassResolver
 import dev.operit.fanqiehook.HookManager
 import dev.operit.fanqiehook.ModuleLog
@@ -88,21 +89,28 @@ class AntiDetectHooks(
         }.getOrElse { emptyList() }
         for (m in cands) {
             hooks.install(id = "detect:Runtime#exec/${m.parameterCount}", method = m) { chain ->
-                val cmd = describeCommand(chain.args)
-                if (cmd != null && looksLikeDetection(cmd)) {
-                    val n = execHits.merge(cmd.take(60), 1, Int::plus) ?: 1
-                    if (n <= 3 || n % 50 == 0) {
-                        log.warn("detect: exec(${cmd.take(120)}) caller=${callerFrames()} n=$n")
+                SafeHookGuard.guardCall(
+                    unitId = "fanqie_reader_exec",
+                    tag = "FanqieHook",
+                    actionName = "Runtime.exec",
+                    bypass = { chain.proceed() }
+                ) {
+                    val cmd = describeCommand(chain.args)
+                    if (cmd != null && looksLikeDetection(cmd)) {
+                        val n = execHits.merge(cmd.take(60), 1, Int::plus) ?: 1
+                        if (n <= 3 || n % 50 == 0) {
+                            log.warn("detect: exec(${cmd.take(120)}) caller=${callerFrames()} n=$n")
+                        }
+                        if (blockExec) {
+                            log.info("detect: blocked exec(${cmd.take(80)})")
+                            // 换成一条必然成功但无信息量的命令，保持 Process 契约不破；
+                            // SafeHookGuard ThreadLocal 阻止自身 Hook 递归重入。
+                            val echo = arrayOf("echo", "ok")
+                            return@guardCall Runtime.getRuntime().exec(echo)
+                        }
                     }
-                    if (blockExec) {
-                        log.info("detect: blocked exec(${cmd.take(80)})")
-                        // 换成一条必然成功但无信息量的命令，保持 Process 契约不破
-                        val echo = arrayOf("echo", "ok")
-                        val rt = Runtime.getRuntime()
-                        return@install rt.exec(echo)
-                    }
+                    chain.proceed()
                 }
-                chain.proceed()
             }
         }
     }

@@ -105,8 +105,9 @@ namespace mihelper {
         const int header = std::snprintf(
             json,
             sizeof(json),
-            "{\"ok\":%s,\"partial\":false,\"ts\":%lld",
+            "{\"ok\":%s,\"partial\":false,\"state\":\"%s\",\"ts\":%lld",
             ok ? "true" : "false",
+            ok ? "OK" : "FAILED",
             static_cast<long long>(realtime_ms()));
         if (header <= 0 || static_cast<size_t>(header) >= sizeof(json)) return false;
         size_t pos = static_cast<size_t>(header);

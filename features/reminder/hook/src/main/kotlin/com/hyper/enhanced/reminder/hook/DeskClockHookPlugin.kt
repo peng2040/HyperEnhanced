@@ -11,6 +11,7 @@ import com.hyper.enhanced.hookkit.FeatureHookPlugin
 import com.hyper.enhanced.hookkit.HookRuntimeContext
 import com.hyper.enhanced.hookkit.NativePrefItem
 import com.hyper.enhanced.hookkit.NativePreferenceInjector
+import com.hyper.enhanced.hookkit.SafeHookGuard
 import com.hyper.enhanced.hookkit.ThreeLayerGate
 import io.github.libxposed.api.XposedModule
 import org.json.JSONObject
@@ -19,6 +20,11 @@ import java.lang.ref.WeakReference
 /**
  * Xiaomi DeskClock settings preference injection + managed alarm banner plugin.
  * Preserves managed alarm external IDs 910401 (morning) and 910402 (noon).
+ *
+ * Non-blocking guarantees:
+ * - Config reads in hot callbacks use lock-free `HostConfigStore.getHostConfigSnapshot(..., allowBlockingColdLoad = false)`.
+ * - Status writes go through async debounced `HostStatusWriter` with `initCostMs`/`slowCalls`/`circuitBroken`.
+ * - Every intercept callback is protected by `SafeHookGuard.guardCall` (reentrancy + slow-call + circuit-breaker Fail-Open).
  */
 class DeskClockHookPlugin : FeatureHookPlugin {
     override val pluginId: String = PLUGIN_ID
@@ -28,8 +34,17 @@ class DeskClockHookPlugin : FeatureHookPlugin {
         val param = context.packageReadyParam ?: return
         if (!param.isFirstPackage || param.packageName != PKG_DESKCLOCK) return
 
+        val initStartNs = System.nanoTime()
+        SafeHookGuard.bindUnitStatus(
+            unitId = UNIT_ID,
+            packageName = PKG_DESKCLOCK,
+            statusWriter = context.statusWriter,
+            deviceProtected = false,
+            degradedState = HookHealthState.PARTIAL
+        )
+
         val classLoader = param.classLoader
-        val config = context.configStore.loadHostConfig(PKG_DESKCLOCK)
+        val config = context.configStore.preloadHostConfig(PKG_DESKCLOCK)
         val injectControlEnabled = ThreeLayerGate.isEnabled(
             config,
             KEY_MASTER,
@@ -42,11 +57,14 @@ class DeskClockHookPlugin : FeatureHookPlugin {
         )
         if (!injectControlEnabled && !showManagedHintEnabled) {
             logInfo(context.module, "DeskClock hooks disabled by config, skipping registration")
-            writeStatus(context, HookHealthState.OK, error = null)
+            val initCostMs = ((System.nanoTime() - initStartNs) / 1_000_000L).coerceAtLeast(0L)
+            SafeHookGuard.recordInitCost(UNIT_ID, initCostMs)
+            writeStatus(context, HookHealthState.OK, error = null, initCostMs = initCostMs)
             return
         }
 
         logInfo(context.module, "Installing HyperEnhanced hooks in $PKG_DESKCLOCK")
+        var attempted = 0
         var hookedCount = 0
         var lastErr: String? = null
         if (injectControlEnabled) {
@@ -55,29 +73,42 @@ class DeskClockHookPlugin : FeatureHookPlugin {
                 DESKCLOCK_ALARM_SETTINGS_ACTIVITY
             )
             for (actName in targetActivities) {
+                attempted++
                 runCatching {
                     val actClass = classLoader.loadClass(actName)
                     val onCreateMethod = actClass.getDeclaredMethod("onCreate", Bundle::class.java)
                     context.module.hook(onCreateMethod).intercept { chain ->
-                        val result = chain.proceed()
-                        val activity = chain.thisObject as? Activity
-                        if (activity != null) {
-                            val actRef = WeakReference(activity)
-                            Handler(Looper.getMainLooper()).postDelayed({
-                                val act = actRef.get() ?: return@postDelayed
-                                if (act.isFinishing || act.isDestroyed) return@postDelayed
-                                runCatching {
-                                    injectIntoDeskClockSettingsActivity(context, classLoader, act)
-                                }.onFailure { t ->
-                                    logError(
-                                        context.module,
-                                        "DeskClock settings injection failed ($actName): ${t.message}",
-                                        t
-                                    )
-                                }
-                            }, INJECT_DELAY_MS)
+                        SafeHookGuard.guardCall(
+                            unitId = UNIT_ID,
+                            tag = TAG,
+                            actionName = "DeskClockSettings.onCreate",
+                            bypass = { chain.proceed() }
+                        ) {
+                            val result = chain.proceed()
+                            val activity = chain.thisObject as? Activity
+                            if (activity != null) {
+                                val actRef = WeakReference(activity)
+                                Handler(Looper.getMainLooper()).postDelayed({
+                                    val act = actRef.get() ?: return@postDelayed
+                                    if (act.isFinishing || act.isDestroyed) return@postDelayed
+                                    SafeHookGuard.guardRun(
+                                        unitId = UNIT_ID,
+                                        tag = TAG,
+                                        actionName = "DeskClockSettings.injectPrefs",
+                                        onError = { t ->
+                                            logError(
+                                                context.module,
+                                                "DeskClock settings injection failed ($actName): ${t.message}",
+                                                t
+                                            )
+                                        }
+                                    ) {
+                                        injectIntoDeskClockSettingsActivity(context, classLoader, act)
+                                    }
+                                }, INJECT_DELAY_MS)
+                            }
+                            result
                         }
-                        result
                     }
                     hookedCount++
                     logInfo(context.module, "Hooked $actName.onCreate")
@@ -88,11 +119,15 @@ class DeskClockHookPlugin : FeatureHookPlugin {
             }
         }
         if (showManagedHintEnabled) {
+            attempted++
             val installedManaged = DeskClockManagedAlarmHook.install(
                 module = context.module,
                 classLoader = classLoader,
                 isFeatureEnabled = {
-                    val latest = context.configStore.loadHostConfig(PKG_DESKCLOCK)
+                    val latest = context.configStore.getHostConfigSnapshot(
+                        PKG_DESKCLOCK,
+                        allowBlockingColdLoad = false
+                    )
                     ThreeLayerGate.isEnabled(latest, KEY_MASTER, KEY_SHOW_MANAGED_HINT)
                 },
                 onOpenAlarmControl = { ctx ->
@@ -108,9 +143,17 @@ class DeskClockHookPlugin : FeatureHookPlugin {
             }
         }
 
-        val state = if (hookedCount > 0) HookHealthState.OK else HookHealthState.FAILED
-        val err = if (hookedCount == 0) lastErr ?: "No DeskClock hooks installed" else null
-        writeStatus(context, state, err)
+        val initCostMs = ((System.nanoTime() - initStartNs) / 1_000_000L).coerceAtLeast(0L)
+        SafeHookGuard.recordInitCost(UNIT_ID, initCostMs)
+
+        val state = when {
+            attempted == 0 -> HookHealthState.OK
+            hookedCount == 0 -> HookHealthState.FAILED
+            hookedCount < attempted -> HookHealthState.PARTIAL
+            else -> HookHealthState.OK
+        }
+        val err = if (state != HookHealthState.OK) lastErr ?: "No DeskClock hooks installed" else null
+        writeStatus(context, state, err, initCostMs = initCostMs)
     }
 
     private fun injectIntoDeskClockSettingsActivity(
@@ -118,7 +161,10 @@ class DeskClockHookPlugin : FeatureHookPlugin {
         classLoader: ClassLoader,
         activity: Activity
     ) {
-        val latest = context.configStore.loadHostConfig(PKG_DESKCLOCK)
+        val latest = context.configStore.getHostConfigSnapshot(
+            PKG_DESKCLOCK,
+            allowBlockingColdLoad = false
+        )
         val items = buildDeskClockPrefItems(latest)
         if (items.isEmpty()) return
         NativePreferenceInjector.injectNativePreferenceCategory(
@@ -133,19 +179,27 @@ class DeskClockHookPlugin : FeatureHookPlugin {
     private fun writeStatus(
         context: HookRuntimeContext,
         state: HookHealthState,
-        error: String?
+        error: String?,
+        initCostMs: Long
     ) {
+        val metrics = SafeHookGuard.getUnitMetrics(UNIT_ID)
         context.statusWriter.writeUnitStatus(
             packageName = PKG_DESKCLOCK,
             unitId = UNIT_ID,
             state = state,
-            error = error
+            error = error,
+            initCostMs = initCostMs,
+            slowCalls = metrics?.slowCalls ?: 0L,
+            circuitBroken = metrics?.circuitBroken ?: false
         )
         context.statusWriter.writeLegacyStatus(
             packageName = PKG_DESKCLOCK,
             ok = state != HookHealthState.FAILED,
             partial = state == HookHealthState.PARTIAL,
-            error = error
+            error = error,
+            initCostMs = initCostMs,
+            slowCalls = metrics?.slowCalls ?: 0L,
+            circuitBroken = metrics?.circuitBroken ?: false
         )
     }
 

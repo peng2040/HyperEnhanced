@@ -21,6 +21,7 @@ object XiaoAiFeatureManifest {
     const val SLOT_INJECTED_COURSE = "xiaoai_injected_course"
     const val SLOT_PENDING_CLOUD_IMPORT = "xiaoai_pending_cloud_import"
     const val SLOT_COURSE_DATA_XML = "xiaoai_course_data_xml"
+    const val SLOT_MUSIC_ROUTE_TRACE = "xiaoai_music_route_trace"
 
     const val PATH_INJECTED_COURSE =
         "/data/data/com.miui.voiceassist/files/hyper_enhanced_course_bean.json"
@@ -28,6 +29,8 @@ object XiaoAiFeatureManifest {
         "/data/data/com.miui.voiceassist/files/hyper_enhanced_pending_cloud_import.json"
     const val PATH_COURSE_DATA_XML =
         "/data/data/com.miui.voiceassist/shared_prefs/CourseData.xml"
+    const val PATH_MUSIC_ROUTE_TRACE =
+        "/data/data/com.miui.voiceassist/files/hyper_enhanced_xiaoai_music_trace.json"
 
     const val BROADCAST_UPDATE_COURSE_DATA = "xiaoai_update_course_data"
     const val BROADCAST_TIMETABLE_REFRESH = "xiaoai_timetable_refresh"
@@ -65,6 +68,15 @@ object XiaoAiFeatureManifest {
                 slotId = SLOT_COURSE_DATA_XML,
                 targetPackage = PKG_XIAOAI,
                 path = PATH_COURSE_DATA_XML,
+                allowWrite = false,
+                allowRead = true,
+                allowDelete = false,
+                deviceProtected = false
+            ),
+            RootFileSlotSpec(
+                slotId = SLOT_MUSIC_ROUTE_TRACE,
+                targetPackage = PKG_XIAOAI,
+                path = PATH_MUSIC_ROUTE_TRACE,
                 allowWrite = false,
                 allowRead = true,
                 allowDelete = false,

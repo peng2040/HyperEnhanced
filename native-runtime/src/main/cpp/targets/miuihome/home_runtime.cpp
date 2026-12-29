@@ -115,6 +115,7 @@ namespace mihelper {
             bool admitted = false;
             bool installed = false;
             unsigned resolve_attempts = 0;
+            unsigned metrics_retry_attempts = 0;
             const char *last_reason = nullptr;
             const char *last_install_error = nullptr;
             uint64_t revision = 0;
@@ -204,6 +205,7 @@ namespace mihelper {
                 uint32_t width = 0;
                 float density = 0.0f;
                 if (predictive_back_metrics(image, width, density) && width > 0 && density > 0.0f) {
+                    metrics_retry_attempts = 0;
                     if (width != last_width || density != last_density ||
                         cfg.predictive_back_distance_dp != last_distance_dp ||
                         cfg.predictive_back_curve_percent != last_curve_percent) {
@@ -233,8 +235,14 @@ namespace mihelper {
                     status_writer.write_if_changed(true, nullptr);
                 } else {
                     // Runtime DisplayMetrics may not be ready immediately after spawn.
+                    // Back off from fast retry to normal tick after repeated misses.
                     status_writer.write_if_changed(true, nullptr);
-                    wait_for_tick(kRetryTick);
+                    if (metrics_retry_attempts < 15) {
+                        ++metrics_retry_attempts;
+                        wait_for_tick(kRetryTick);
+                    } else {
+                        wait_for_tick(kNormalTick);
+                    }
                     continue;
                 }
                 wait_for_tick(kNormalTick);

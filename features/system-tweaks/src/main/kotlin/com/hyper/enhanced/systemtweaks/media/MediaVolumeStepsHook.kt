@@ -9,7 +9,12 @@
 package com.hyper.enhanced.systemtweaks.media
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
+import com.hyper.enhanced.systemtweaks.MediaVolumeStepsHookPlugin
+import com.hyper.enhanced.systemtweaks.common.SnapshotConfigBinder
+import com.hyper.enhanced.systemtweaks.common.SystemTweaksJsonParser
 
 import android.content.ComponentName
 import android.content.ContextWrapper
@@ -21,7 +26,6 @@ import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.WeakHashMap
-import java.util.concurrent.ConcurrentHashMap
 
 internal object MediaVolumeStepsSpec {
     const val DEFAULT_STEPS = 30
@@ -78,23 +82,21 @@ internal data class MediaVolumeStepsConfig(
         get() = isSystemEffective && syncControlCenter
 
     companion object {
-        private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
-        private val INT_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(-?\d+)""")
+        fun fromJsonObject(json: JSONObject): MediaVolumeStepsConfig = MediaVolumeStepsConfig(
+            globalEnabled = json.optBoolean("globalEnabled", true),
+            systemMasterEnabled = json.optBoolean("systemMasterEnabled", true),
+            enabled = json.optBoolean("systemMediaVolumeStepsEnabled", false),
+            steps = MediaVolumeStepsSpec.sanitizeSteps(
+                json.optInt("systemMediaVolumeSteps", MediaVolumeStepsSpec.DEFAULT_STEPS)
+            ),
+            syncControlCenter = json.optBoolean("systemMediaVolumeSyncControlCenter", true)
+        )
 
         fun parseFromJson(raw: String?): MediaVolumeStepsConfig {
             if (raw.isNullOrBlank()) return MediaVolumeStepsConfig()
-            val trimmed = raw.trim()
-            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return MediaVolumeStepsConfig()
-            val bools = HashMap<String, Boolean>()
-            for (match in BOOL_FIELD_REGEX.findAll(trimmed)) {
-                bools[match.groupValues[1]] = match.groupValues[2].toBooleanStrict()
-            }
-            val ints = HashMap<String, Int>()
-            for (match in INT_FIELD_REGEX.findAll(trimmed)) {
-                match.groupValues[2].toIntOrNull()?.let { value ->
-                    ints[match.groupValues[1]] = value
-                }
-            }
+            val bools = SystemTweaksJsonParser.parseBooleans(raw)
+            val ints = SystemTweaksJsonParser.parseInts(raw)
+            if (bools.isEmpty() && ints.isEmpty()) return MediaVolumeStepsConfig()
             return MediaVolumeStepsConfig(
                 globalEnabled = bools["globalEnabled"] ?: true,
                 systemMasterEnabled = bools["systemMasterEnabled"] ?: true,
@@ -110,22 +112,32 @@ internal data class MediaVolumeStepsConfig(
 
 internal class MediaVolumeStepsHook(
     private val module: XposedModule,
+    private val configStore: HostConfigStore = HostConfigStore(),
     private val statusWriter: HostStatusWriter = HostStatusWriter()
 ) {
 
-    private data class CachedConfig(
-        val path: String,
-        val exists: Boolean,
-        val mtime: Long,
-        val length: Long,
-        val config: MediaVolumeStepsConfig
+    private val systemConfigBinder = SnapshotConfigBinder(
+        defaultValue = MediaVolumeStepsConfig(),
+        mapper = MediaVolumeStepsConfig::fromJsonObject
     )
-
-    private val configCache = ConcurrentHashMap<String, CachedConfig>()
+    private val systemUiConfigBinder = SnapshotConfigBinder(
+        defaultValue = MediaVolumeStepsConfig(),
+        mapper = MediaVolumeStepsConfig::fromJsonObject
+    )
+    private val bypassingGetKeyStep = object : ThreadLocal<Boolean>() {
+        override fun initialValue(): Boolean = false
+    }
     private val hookedPluginLoaders = WeakHashMap<ClassLoader, Boolean>()
 
     fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
-        val config = loadConfig(CACHE_KEY_SYSTEM, listOf(SYSTEM_CONFIG_PATH))
+        val unitId = MediaVolumeStepsHookPlugin.UNIT_SYSTEM
+        SafeHookGuard.bindUnitStatus(
+            unitId = unitId,
+            packageName = "system",
+            statusWriter = statusWriter,
+            deviceProtected = false
+        )
+        val config = systemConfigBinder.preloadSystem(configStore)
         if (!config.isSystemEffective) {
             writeStatus(SYSTEM_STATUS_PATH, ok = true)
             return
@@ -145,16 +157,27 @@ internal class MediaVolumeStepsHook(
             }
             builder.intercept { chain ->
                 val originalResult = chain.proceed()
-                val originalStep = originalResult as? Int ?: return@intercept originalResult
-                val stream = chain.args.getOrNull(0) as? Int ?: return@intercept originalResult
-                if (stream != MediaVolumeStepsSpec.STREAM_MUSIC) return@intercept originalResult
-                val maxVolume = chain.args.getOrNull(2) as? Int ?: return@intercept originalResult
-                val latest = loadConfig(CACHE_KEY_SYSTEM, listOf(SYSTEM_CONFIG_PATH))
-                if (!latest.isSystemEffective) return@intercept originalResult
-                MediaVolumeStepsSpec.computeMusicVolumeStep(
-                    maxVolume = maxVolume,
-                    targetSteps = latest.effectiveSteps,
-                    originalStep = originalStep
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = "getMusicVolumeStep",
+                    statusWriter = statusWriter,
+                    packageName = "system",
+                    bypass = { originalResult },
+                    block = {
+                        val originalStep = originalResult as? Int ?: return@guardCall originalResult
+                        val stream = chain.args.getOrNull(0) as? Int ?: return@guardCall originalResult
+                        if (stream != MediaVolumeStepsSpec.STREAM_MUSIC) return@guardCall originalResult
+                        val maxVolume = chain.args.getOrNull(2) as? Int ?: return@guardCall originalResult
+                        // Hot path in system_server: lock-free snapshot + reference-identity cache.
+                        val latest = systemConfigBinder.snapshotSystem(configStore)
+                        if (!latest.isSystemEffective) return@guardCall originalResult
+                        MediaVolumeStepsSpec.computeMusicVolumeStep(
+                            maxVolume = maxVolume,
+                            targetSteps = latest.effectiveSteps,
+                            originalStep = originalStep
+                        )
+                    }
                 )
             }
             writeStatus(SYSTEM_STATUS_PATH, ok = true)
@@ -177,22 +200,24 @@ internal class MediaVolumeStepsHook(
         if (!param.isFirstPackage || param.packageName != PKG_SYSTEMUI) return
         if (processName.isNotBlank() && processName != PKG_SYSTEMUI) return
 
+        val unitId = MediaVolumeStepsHookPlugin.UNIT_SYSTEMUI
+        SafeHookGuard.bindUnitStatus(
+            unitId = unitId,
+            packageName = PKG_SYSTEMUI,
+            statusWriter = statusWriter,
+            deviceProtected = true
+        )
+
         val appInfo = param.applicationInfo
         val deDir = appInfo.deviceProtectedDataDir
         val ceDir = appInfo.dataDir
-        val configCandidates = buildList {
-            if (!deDir.isNullOrBlank()) add("$deDir/files/$CONFIG_FILENAME")
-            add(SYSTEMUI_DE_CONFIG_PATH)
-            if (!ceDir.isNullOrBlank()) add("$ceDir/files/$CONFIG_FILENAME")
-            add(SYSTEMUI_CE_CONFIG_PATH)
-        }.distinct()
         val statusPath = when {
             !deDir.isNullOrBlank() -> "$deDir/files/$SYSTEMUI_STATUS_FILENAME"
             !ceDir.isNullOrBlank() -> "$ceDir/files/$SYSTEMUI_STATUS_FILENAME"
             else -> SYSTEMUI_DE_STATUS_PATH
         }
 
-        val config = loadConfig(CACHE_KEY_SYSTEMUI, configCandidates)
+        val config = systemUiConfigBinder.preloadHost(configStore, PKG_SYSTEMUI, includeDeviceProtected = true)
         if (!config.isControlCenterEffective) {
             writeStatus(statusPath, ok = true)
             return
@@ -210,17 +235,28 @@ internal class MediaVolumeStepsHook(
             }
             builder.intercept { chain ->
                 val result = chain.proceed()
-                val wrapper = result as? ContextWrapper ?: return@intercept result
-                val factory = chain.thisObject ?: return@intercept result
-                val component = runCatching { componentField.get(factory) as? ComponentName }.getOrNull()
-                    ?: return@intercept result
-                if (component.packageName == PKG_SYSTEMUI_PLUGIN &&
-                    component.className in TARGET_PLUGIN_COMPONENTS
-                ) {
-                    val pluginLoader = wrapper.classLoader ?: return@intercept result
-                    installControlCenterPluginHooks(pluginLoader, configCandidates, statusPath)
-                }
-                result
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = "PluginFactory.createPluginContext",
+                    statusWriter = statusWriter,
+                    packageName = PKG_SYSTEMUI,
+                    deviceProtected = true,
+                    bypass = { result },
+                    block = {
+                        val wrapper = result as? ContextWrapper ?: return@guardCall result
+                        val factory = chain.thisObject ?: return@guardCall result
+                        val component = runCatching { componentField.get(factory) as? ComponentName }.getOrNull()
+                            ?: return@guardCall result
+                        if (component.packageName == PKG_SYSTEMUI_PLUGIN &&
+                            component.className in TARGET_PLUGIN_COMPONENTS
+                        ) {
+                            val pluginLoader = wrapper.classLoader ?: return@guardCall result
+                            installControlCenterPluginHooks(pluginLoader, statusPath)
+                        }
+                        result
+                    }
+                )
             }
             writeStatus(statusPath, ok = true)
             module.log(Log.INFO, TAG, "SystemUI PluginFactory hook installed for media volume sync")
@@ -233,7 +269,6 @@ internal class MediaVolumeStepsHook(
 
     private fun installControlCenterPluginHooks(
         pluginLoader: ClassLoader,
-        configCandidates: List<String>,
         statusPath: String
     ) {
         val shouldInstall = synchronized(hookedPluginLoaders) {
@@ -246,6 +281,7 @@ internal class MediaVolumeStepsHook(
         }
         if (!shouldInstall) return
 
+        val unitId = MediaVolumeStepsHookPlugin.UNIT_SYSTEMUI
         runCatching {
             val controllerClass = pluginLoader.loadClass(CLASS_VOLUME_SLIDER_CONTROLLER)
             val companionClass = pluginLoader.loadClass(CLASS_VOLUME_SLIDER_COMPANION)
@@ -270,11 +306,31 @@ internal class MediaVolumeStepsHook(
             }
             keyStepBuilder.intercept { chain ->
                 val original = chain.proceed()
-                val latest = loadConfig(CACHE_KEY_SYSTEMUI, configCandidates)
-                if (!latest.isControlCenterEffective || latest.effectiveSteps <= MediaVolumeStepsSpec.STOCK_STEPS) {
+                if (bypassingGetKeyStep.get() == true) {
                     return@intercept original
                 }
-                latest.effectiveSteps
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = "VolumeSliderController.getKeyStep",
+                    statusWriter = statusWriter,
+                    packageName = PKG_SYSTEMUI,
+                    deviceProtected = true,
+                    bypass = { original },
+                    block = {
+                        // Hot path in SystemUI: lock-free snapshot + reference-identity cache.
+                        val latest = systemUiConfigBinder.snapshotHost(
+                            configStore,
+                            PKG_SYSTEMUI,
+                            includeDeviceProtected = true
+                        )
+                        if (!latest.isControlCenterEffective || latest.effectiveSteps <= MediaVolumeStepsSpec.STOCK_STEPS) {
+                            original
+                        } else {
+                            latest.effectiveSteps
+                        }
+                    }
+                )
             }
 
             val changeVolBuilder = module.hook(changeVolumeMethod)
@@ -282,37 +338,53 @@ internal class MediaVolumeStepsHook(
                 changeVolBuilder.setId("systemui:cc_volume_change_volume")
             }
             changeVolBuilder.intercept { chain ->
-                val instance = chain.thisObject
-                if (instance != null) {
-                    runCatching {
-                        val sliderMax = sliderMaxField.getInt(instance)
-                        if (sliderMax > 0) {
-                            val latest = loadConfig(CACHE_KEY_SYSTEMUI, configCandidates)
-                            val fallbackSteps = if (!latest.isControlCenterEffective || latest.effectiveSteps <= MediaVolumeStepsSpec.STOCK_STEPS) {
-                                resolveOriginalKeyStep(
-                                    companionField = companionField,
-                                    getKeyStepMethod = getKeyStepMethod,
-                                    streamMaxField = streamMaxField,
-                                    instance = instance
-                                )
-                            } else {
-                                MediaVolumeStepsSpec.STOCK_STEPS
-                            }
-                            val nextStep = MediaVolumeStepsSpec.computeControlCenterSliderKeyStep(
-                                sliderMaxValue = sliderMax,
-                                targetSteps = latest.effectiveSteps,
-                                enabled = latest.isControlCenterEffective && latest.effectiveSteps > MediaVolumeStepsSpec.STOCK_STEPS,
-                                fallbackSteps = fallbackSteps
-                            )
-                            if (nextStep > 0) {
-                                sliderKeyStepField.setInt(instance, nextStep)
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = "VolumeSliderController.changeVolume",
+                    statusWriter = statusWriter,
+                    packageName = PKG_SYSTEMUI,
+                    deviceProtected = true,
+                    bypass = { chain.proceed() },
+                    block = {
+                        val instance = chain.thisObject
+                        if (instance != null) {
+                            runCatching {
+                                val sliderMax = sliderMaxField.getInt(instance)
+                                if (sliderMax > 0) {
+                                    // Hot path in SystemUI: lock-free snapshot + reference-identity cache.
+                                    val latest = systemUiConfigBinder.snapshotHost(
+                                        configStore,
+                                        PKG_SYSTEMUI,
+                                        includeDeviceProtected = true
+                                    )
+                                    val fallbackSteps = if (!latest.isControlCenterEffective || latest.effectiveSteps <= MediaVolumeStepsSpec.STOCK_STEPS) {
+                                        resolveOriginalKeyStep(
+                                            companionField = companionField,
+                                            getKeyStepMethod = getKeyStepMethod,
+                                            streamMaxField = streamMaxField,
+                                            instance = instance
+                                        )
+                                    } else {
+                                        MediaVolumeStepsSpec.STOCK_STEPS
+                                    }
+                                    val nextStep = MediaVolumeStepsSpec.computeControlCenterSliderKeyStep(
+                                        sliderMaxValue = sliderMax,
+                                        targetSteps = latest.effectiveSteps,
+                                        enabled = latest.isControlCenterEffective && latest.effectiveSteps > MediaVolumeStepsSpec.STOCK_STEPS,
+                                        fallbackSteps = fallbackSteps
+                                    )
+                                    if (nextStep > 0) {
+                                        sliderKeyStepField.setInt(instance, nextStep)
+                                    }
+                                }
+                            }.onFailure { t ->
+                                module.log(Log.WARN, TAG, "Failed to refresh Control Center sliderKeyStep: ${t.message}")
                             }
                         }
-                    }.onFailure { t ->
-                        module.log(Log.WARN, TAG, "Failed to refresh Control Center sliderKeyStep: ${t.message}")
+                        chain.proceed()
                     }
-                }
-                chain.proceed()
+                )
             }
             writeStatus(statusPath, ok = true)
             module.log(Log.INFO, TAG, "Control Center VolumeSliderController hooks installed")
@@ -335,7 +407,14 @@ internal class MediaVolumeStepsHook(
         return runCatching {
             val companion = companionField?.get(null) ?: return MediaVolumeStepsSpec.STOCK_STEPS
             val streamMax = streamMaxField?.getInt(instance) ?: return MediaVolumeStepsSpec.STOCK_STEPS
-            val resolved = getKeyStepMethod.invoke(companion, streamMax) as? Int
+            // Bypass our own getKeyStep hook to prevent reentrant recursion or false reentrantSkips.
+            val prev = bypassingGetKeyStep.get() == true
+            bypassingGetKeyStep.set(true)
+            val resolved = try {
+                getKeyStepMethod.invoke(companion, streamMax) as? Int
+            } finally {
+                bypassingGetKeyStep.set(prev)
+            }
             if (resolved != null && resolved > 0) resolved else MediaVolumeStepsSpec.STOCK_STEPS
         }.getOrDefault(MediaVolumeStepsSpec.STOCK_STEPS)
     }
@@ -350,28 +429,6 @@ internal class MediaVolumeStepsHook(
         return null
     }
 
-    private fun loadConfig(cacheKey: String, candidates: List<String>): MediaVolumeStepsConfig {
-        val existingFile = candidates.map { File(it) }.firstOrNull { it.exists() && it.canRead() }
-            ?: return MediaVolumeStepsConfig()
-        val path = existingFile.absolutePath
-        val mtime = existingFile.lastModified()
-        val length = existingFile.length()
-        val cached = configCache[cacheKey]
-        if (cached != null &&
-            cached.path == path &&
-            cached.exists &&
-            cached.mtime == mtime &&
-            cached.length == length
-        ) {
-            return cached.config
-        }
-        val parsed = runCatching {
-            MediaVolumeStepsConfig.parseFromJson(existingFile.readText(Charsets.UTF_8))
-        }.getOrDefault(MediaVolumeStepsConfig())
-        configCache[cacheKey] = CachedConfig(path, true, mtime, length, parsed)
-        return parsed
-    }
-
     private fun writeStatus(
         path: String,
         ok: Boolean,
@@ -379,7 +436,14 @@ internal class MediaVolumeStepsHook(
     ) {
         val state = if (ok) HookHealthState.OK else HookHealthState.FAILED
         val cleanError = error?.replace('\n', ' ')?.replace('\r', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+        val isSystem = path == SYSTEM_STATUS_PATH
+        val unitId = if (isSystem) {
+            MediaVolumeStepsHookPlugin.UNIT_SYSTEM
+        } else {
+            MediaVolumeStepsHookPlugin.UNIT_SYSTEMUI
+        }
         val payload = JSONObject()
+            .put("unitId", unitId)
             .put("ok", ok)
             .put("partial", false)
             .put("state", state.name)
@@ -388,18 +452,19 @@ internal class MediaVolumeStepsHook(
                 if (cleanError != null) put("error", cleanError)
             }
             .toString()
+        // Async debounced writes off host main / Binder threads.
         statusWriter.writeStatusFile(File(path), payload)
-        if (path == SYSTEM_STATUS_PATH) {
-            statusWriter.writeUnitStatus("system", "media_volume_steps_system", state, cleanError)
-        } else {
-            statusWriter.writeUnitStatus(PKG_SYSTEMUI, "media_volume_steps_systemui", state, cleanError, deviceProtected = true)
-        }
+        statusWriter.writeUnitStatus(
+            packageName = if (isSystem) "system" else PKG_SYSTEMUI,
+            unitId = unitId,
+            state = state,
+            error = cleanError,
+            deviceProtected = !isSystem
+        )
     }
 
     companion object {
         private const val TAG = "HyperEnhancedMediaVol"
-        private const val CACHE_KEY_SYSTEM = "system"
-        private const val CACHE_KEY_SYSTEMUI = "com.android.systemui"
         private const val CONFIG_FILENAME = "hyper_enhanced_hook_config.json"
         private const val SYSTEM_CONFIG_PATH = "/data/system/hyper_enhanced/$CONFIG_FILENAME"
         private const val SYSTEM_STATUS_PATH = "/data/system/hyper_enhanced/media_volume_steps_status.json"

@@ -48,23 +48,44 @@ class AdHooks(
      * one failure never short-circuits another.
      */
     fun installAll(enableAds: Boolean = true, enableUiPurify: Boolean = true) {
+        installReflectionHooks(enableAds = enableAds, enableUiPurify = enableUiPurify)
+        installDexKitHooks(enableAds = enableAds, enableUiPurify = enableUiPurify)
+    }
+
+    /**
+     * Lightweight reflection-only hooks safe to run during `onPackageReady` without loading DexKit.
+     */
+    fun installReflectionHooks(enableAds: Boolean = true, enableUiPurify: Boolean = true) {
         if (enableAds) {
             installReaderHooks()
             installTopViewHooks()
             installSeriesPauseHooks()
-            installPositionFilter()
+            installPositionFilterReflectionOnly()
             installReaderAdManagerHooks()
             installInspireAdHooks()
             installAudioAdHooks()
             installExperimentalSplashHook()
-            installShortSeriesAdHooks()
+            installShortSeriesReflectionHooks()
             installReaderShortSeriesBannerHook()
-            installSeriesGuideHook()
             installSplashAdHooks()
-            installFullScreenAdHooks()
+            installFullScreenDependGateHook()
         }
         if (enableUiPurify) {
             installVipEntranceHooks()
+        }
+    }
+
+    /**
+     * DexKit-backed hooks that MUST run off the host main thread.
+     */
+    fun installDexKitHooks(enableAds: Boolean = true, enableUiPurify: Boolean = true) {
+        if (enableAds) {
+            installFullScreenAdDexKitHooks()
+            installPositionFilterDexKitHooks()
+            installShortSeriesDexKitHooks()
+            installSeriesGuideHook()
+        }
+        if (enableUiPurify) {
             installUiPurifyHooks()
         }
     }
@@ -90,7 +111,7 @@ class AdHooks(
     //   boolean 方法签名一一对应、两次调用点计数一致）。
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun installFullScreenAdHooks() {
+    private fun installFullScreenDependGateHook() {
         // 依赖层闸门：命中时打一条日志，便于确认它确实是开屏路径上的公共判定点。
         hooks.install(
             id = "fullscreen-ad-depend-gate",
@@ -105,7 +126,9 @@ class AdHooks(
                 false
             },
         )
+    }
 
+    private fun installFullScreenAdDexKitHooks() {
         val iface = "com.dragon.read.ad.screen.IActivityScreenAdManager"
         val impls = resolver.findClassImplementingInterface(iface, "onScreenAdDialogShow")
         if (impls.isEmpty()) {
@@ -249,10 +272,12 @@ class AdHooks(
     //   fails to initialise (logged WARN) or no impl class can be located.
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun installPositionFilter() {
-        val nsAd = "com.dragon.read.component.biz.impl.NsAdImpl"
-        installPositionFilterOn(nsAd)
+    private fun installPositionFilterReflectionOnly() {
+        installPositionFilterOn("com.dragon.read.component.biz.impl.NsAdImpl")
+    }
 
+    private fun installPositionFilterDexKitHooks() {
+        val nsAd = "com.dragon.read.component.biz.impl.NsAdImpl"
         val impls = resolver.findClassImplementingInterface(
             interfaceName = "com.dragon.read.ad.manager.NsAdConfigManagerApi",
             methodName = "checkAdAvailable"
@@ -519,7 +544,7 @@ class AdHooks(
     //       NOTE: previously hardcoded `p0()` which does NOT exist in v7.3.5.32 (fixed to `p()`).
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun installShortSeriesAdHooks() {
+    private fun installShortSeriesReflectionHooks() {
         // 短剧 banner 广告（红果 / com.phoenix.read 侧）
         hooks.replaceBooleanFalse(
             id = "series-banner-enable",
@@ -547,6 +572,9 @@ class AdHooks(
             ),
             knownMissingOnMiss = true,
         )
+    }
+
+    private fun installShortSeriesDexKitHooks() {
         // 短剧广告总开关 + 横屏插入广告开关
         //
         // 两个开关原本硬编码为 `ExperimentUtil#p()` / `ExperimentUtil#q0()`，但混淆名宿主

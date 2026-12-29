@@ -18,17 +18,27 @@ namespace mihelper {
         uint64_t control_epoch = 0, applied_revision = 0;
 
         void progress(NativeContext &context, void *) {
+            // Reentrancy fail-open guard: never recurse or stall launcher gesture thread.
+            thread_local bool in_progress = false;
+            if (in_progress) return;
+            struct ScopedReset {
+                bool &flag;
+                explicit ScopedReset(bool &f) : flag(f) { flag = true; }
+                ~ScopedReset() { flag = false; }
+            } guard(in_progress);
+
             const uint64_t lease = deadline.load(std::memory_order_acquire);
             if (!lease) return;
             const uint64_t now = monotonic_ns();
             if (!now || now >= lease) return;
+            if (plan.distance_register >= 32 || plan.denominator_register >= 32) return;
             const auto threshold = std::bit_cast<float>(
                     threshold_bits.load(std::memory_order_acquire));
             const auto curve = std::bit_cast<float>(
                     curve_bits.load(std::memory_order_acquire));
             const float distance = context.s(plan.distance_register);
             if (deadline.load(std::memory_order_acquire) != lease || !std::isfinite(threshold) ||
-                threshold <= 0 || !std::isfinite(curve) || curve < 1.0f ||
+                threshold <= 0.0f || !std::isfinite(curve) || curve < 1.0f || curve > 3.0f ||
                 context.s(plan.denominator_register) != 100.0f ||
                 !std::isfinite(distance))
                 return;
@@ -39,7 +49,7 @@ namespace mihelper {
                 return;
             }
             const float t = std::clamp(distance / threshold, 0.0f, 1.0f);
-            const float p = 1.0f - std::pow(1.0f - t, curve);
+            const float p = (t <= 0.0f) ? 0.0f : (t >= 1.0f ? 1.0f : 1.0f - std::pow(1.0f - t, curve));
             if (!std::isfinite(p)) return;
             context.set_s(plan.distance_register, p);
             context.set_s(plan.denominator_register, 1.0f);
@@ -83,9 +93,10 @@ namespace mihelper {
     void update_predictive_back(bool enabled, uint32_t width, float density,
                                 float distance_dp, float curve,
                                 uint64_t epoch, uint64_t revision, uint64_t expires) {
-        disable_predictive_back();
+        // Ignore stale/out-of-order updates before touching the active lease.
         if (epoch < control_epoch || (epoch == control_epoch && revision < applied_revision))
             return;
+        disable_predictive_back();
         control_epoch = epoch;
         applied_revision = revision;
         if (!enabled || !width || width > 65536 || !std::isfinite(density) || density <= 0 ||

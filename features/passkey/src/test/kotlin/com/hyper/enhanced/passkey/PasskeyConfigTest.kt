@@ -1,5 +1,6 @@
 package com.hyper.enhanced.passkey
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +47,47 @@ class PasskeyConfigTest {
         """.trimIndent()
         val parsed = PasskeyHookConfig.parseFromJson(raw)
         assertEquals(PasskeyHookConfig(false, false, false, false), parsed)
+    }
+
+    @Test
+    fun parseFromJsonObjectRespectsThreeLayerGating() {
+        val globalOff = PasskeyHookConfig.parseFromJsonObject(
+            JSONObject().put("globalEnabled", false).put("passkeySettings", true)
+        )
+        assertEquals(PasskeyHookConfig(false, false, false, false), globalOff)
+
+        val masterOff = PasskeyHookConfig.parseFromJsonObject(
+            JSONObject().put("globalEnabled", true).put("passkeyMasterEnabled", false)
+        )
+        assertEquals(PasskeyHookConfig(false, false, false, false), masterOff)
+
+        val selective = PasskeyHookConfig.parseFromJsonObject(
+            JSONObject()
+                .put("globalEnabled", true)
+                .put("passkeyMasterEnabled", true)
+                .put("passkeySystemServer", false)
+                .put("passkeySettings", true)
+                .put("passkeySecurityCenter", false)
+                .put("passkeyScanner", true)
+        )
+        assertEquals(PasskeyHookConfig(false, true, false, true), selective)
+
+        assertEquals(
+            PasskeyHookConfig(true, true, true, true),
+            PasskeyHookConfig.parseFromJsonObject(null)
+        )
+    }
+
+    @Test
+    fun pluginUnitIdsRemainExclusive() {
+        val units = setOf(
+            PasskeyHookPlugin.UNIT_SYSTEM,
+            PasskeyHookPlugin.UNIT_SETTINGS,
+            PasskeyHookPlugin.UNIT_SECURITY_CENTER,
+            PasskeyHookPlugin.UNIT_SCANNER
+        )
+        assertEquals(4, units.size)
+        assertTrue(units.all { it.startsWith("passkey_") })
     }
 
     @Test

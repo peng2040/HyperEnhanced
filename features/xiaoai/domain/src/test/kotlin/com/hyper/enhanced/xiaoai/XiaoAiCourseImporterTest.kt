@@ -37,7 +37,11 @@ class XiaoAiCourseImporterTest {
         val policy = manifest.rootPolicy!!
         assertEquals(setOf(XiaoAiFeatureManifest.PKG_XIAOAI), policy.allowedHostPackages)
         assertEquals(setOf(XiaoAiFeatureManifest.PKG_XIAOAI), policy.forceStoppablePackages)
-        assertEquals(3, policy.allowedFileSlots.size)
+        assertEquals(4, policy.allowedFileSlots.size)
+        val traceSlot = policy.allowedFileSlots.first { it.slotId == XiaoAiFeatureManifest.SLOT_MUSIC_ROUTE_TRACE }
+        assertTrue(traceSlot.allowRead)
+        assertFalse(traceSlot.allowWrite)
+        assertFalse(traceSlot.allowDelete)
         assertEquals(3, policy.allowedBroadcasts.size)
         assertEquals(1, policy.healthProbes.size)
     }

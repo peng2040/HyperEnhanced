@@ -19,7 +19,12 @@
 package com.hyper.enhanced.systemtweaks.settings
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.hookkit.SafeHookGuard
+import com.hyper.enhanced.systemtweaks.SettingsGoogleHookPlugin
+import com.hyper.enhanced.systemtweaks.common.SnapshotConfigBinder
+import com.hyper.enhanced.systemtweaks.common.SystemTweaksJsonParser
 
 import android.util.Log
 import io.github.libxposed.api.XposedModule
@@ -27,7 +32,6 @@ import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.Method
-import java.util.concurrent.ConcurrentHashMap
 
 internal data class SettingsGoogleConfig(
     val globalEnabled: Boolean = true,
@@ -38,16 +42,15 @@ internal data class SettingsGoogleConfig(
         get() = globalEnabled && masterEnabled && showGoogleEntry
 
     companion object {
-        private val BOOL_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(true|false)""")
+        fun fromJsonObject(json: JSONObject): SettingsGoogleConfig = SettingsGoogleConfig(
+            globalEnabled = json.optBoolean("globalEnabled", true),
+            masterEnabled = json.optBoolean("settingsMasterEnabled", true),
+            showGoogleEntry = json.optBoolean("settingsShowGoogleEntry", false)
+        )
 
         fun parseFromJson(raw: String?): SettingsGoogleConfig {
-            if (raw.isNullOrBlank()) return SettingsGoogleConfig()
-            val trimmed = raw.trim()
-            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return SettingsGoogleConfig()
-            val values = HashMap<String, Boolean>()
-            for (match in BOOL_FIELD_REGEX.findAll(trimmed)) {
-                values[match.groupValues[1]] = match.groupValues[2].toBooleanStrict()
-            }
+            val values = SystemTweaksJsonParser.parseBooleans(raw)
+            if (values.isEmpty()) return SettingsGoogleConfig()
             return SettingsGoogleConfig(
                 globalEnabled = values["globalEnabled"] ?: true,
                 masterEnabled = values["settingsMasterEnabled"] ?: true,
@@ -59,21 +62,28 @@ internal data class SettingsGoogleConfig(
 
 internal class SettingsGoogleEntryHook(
     private val module: XposedModule,
+    private val configStore: HostConfigStore = HostConfigStore(),
     private val statusWriter: HostStatusWriter = HostStatusWriter()
 ) {
 
-    private data class CachedConfig(
-        val path: String,
-        val exists: Boolean,
-        val mtime: Long,
-        val length: Long,
-        val config: SettingsGoogleConfig
+    private val configBinder = SnapshotConfigBinder(
+        defaultValue = SettingsGoogleConfig(),
+        mapper = SettingsGoogleConfig::fromJsonObject
     )
 
-    private val configCache = ConcurrentHashMap<String, CachedConfig>()
+    @Volatile
+    private var cachedIsGlobalBuild: Boolean? = null
 
     fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (!param.isFirstPackage || param.packageName != PKG_SETTINGS) return
+
+        val unitId = SettingsGoogleHookPlugin.UNIT_ID
+        SafeHookGuard.bindUnitStatus(
+            unitId = unitId,
+            packageName = PKG_SETTINGS,
+            statusWriter = statusWriter,
+            deviceProtected = true
+        )
 
         val appInfo = param.applicationInfo
         val dataDir = appInfo.deviceProtectedDataDir ?: appInfo.dataDir ?: ""
@@ -83,7 +93,7 @@ internal class SettingsGoogleEntryHook(
             DE_STATUS_PATH
         }
 
-        val config = loadConfig(dataDir)
+        val config = configBinder.preloadHost(configStore, PKG_SETTINGS, includeDeviceProtected = true)
         if (!config.isEffective) {
             writeStatus(statusPath, ok = true)
             return
@@ -134,17 +144,31 @@ internal class SettingsGoogleEntryHook(
             }
             builder.intercept { chain ->
                 val result = chain.proceed()
-                if (!loadConfig(dataDir).isEffective || isGlobalBuild(classLoader)) {
-                    return@intercept result
-                }
-                val headerList = chain.getArg(0) as? MutableList<*> ?: return@intercept result
-                val target = chain.thisObject ?: return@intercept result
-                runCatching {
-                    addGoogleHeadersMethod.invoke(target, headerList)
-                }.onFailure { t ->
-                    module.log(Log.ERROR, TAG, "AddGoogleSettingsHeaders invocation failed", t)
-                }
-                result
+                SafeHookGuard.guardCall(
+                    unitId = unitId,
+                    tag = TAG,
+                    actionName = "MiuiSettings.updateHeaderList",
+                    statusWriter = statusWriter,
+                    packageName = PKG_SETTINGS,
+                    deviceProtected = true,
+                    bypass = { result },
+                    block = {
+                        // Hot path: lock-free snapshot + reference-identity cache + cached IS_GLOBAL_BUILD flag.
+                        if (!configBinder.snapshotHost(configStore, PKG_SETTINGS, includeDeviceProtected = true).isEffective ||
+                            isGlobalBuild(classLoader)
+                        ) {
+                            return@guardCall result
+                        }
+                        val headerList = chain.getArg(0) as? MutableList<*> ?: return@guardCall result
+                        val target = chain.thisObject ?: return@guardCall result
+                        runCatching {
+                            addGoogleHeadersMethod.invoke(target, headerList)
+                        }.onFailure { t ->
+                            module.log(Log.ERROR, TAG, "AddGoogleSettingsHeaders invocation failed", t)
+                        }
+                        result
+                    }
+                )
             }
             module.log(Log.INFO, TAG, "Hooked MiuiSettings#updateHeaderList for Google settings entry")
             writeStatus(statusPath, ok = true)
@@ -174,44 +198,22 @@ internal class SettingsGoogleEntryHook(
     }
 
     private fun isGlobalBuild(classLoader: ClassLoader): Boolean {
-        return runCatching {
+        cachedIsGlobalBuild?.let { return it }
+        val resolved = runCatching {
             val buildClass = classLoader.loadClass("miui.os.Build")
             val field = buildClass.getField("IS_GLOBAL_BUILD")
             field.getBoolean(null)
         }.getOrDefault(false)
-    }
-
-    private fun loadConfig(dataDir: String): SettingsGoogleConfig {
-        val candidates = buildList {
-            if (dataDir.isNotBlank()) add("$dataDir/files/$CONFIG_FILENAME")
-            add(DE_CONFIG_PATH)
-            add(CE_CONFIG_PATH)
-        }.distinct()
-        val existingFile = candidates.map { File(it) }.firstOrNull { it.exists() && it.canRead() }
-            ?: return SettingsGoogleConfig()
-        val path = existingFile.absolutePath
-        val mtime = existingFile.lastModified()
-        val length = existingFile.length()
-        val cached = configCache[PKG_SETTINGS]
-        if (cached != null &&
-            cached.path == path &&
-            cached.exists &&
-            cached.mtime == mtime &&
-            cached.length == length
-        ) {
-            return cached.config
-        }
-        val parsed = runCatching {
-            SettingsGoogleConfig.parseFromJson(existingFile.readText(Charsets.UTF_8))
-        }.getOrDefault(SettingsGoogleConfig())
-        configCache[PKG_SETTINGS] = CachedConfig(path, true, mtime, length, parsed)
-        return parsed
+        cachedIsGlobalBuild = resolved
+        return resolved
     }
 
     private fun writeStatus(path: String, ok: Boolean, error: String? = null) {
         val state = if (ok) HookHealthState.OK else HookHealthState.FAILED
         val cleanError = error?.replace('\n', ' ')?.replace('\r', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+        val unitId = SettingsGoogleHookPlugin.UNIT_ID
         val payload = JSONObject()
+            .put("unitId", unitId)
             .put("ok", ok)
             .put("partial", false)
             .put("state", state.name)
@@ -221,7 +223,13 @@ internal class SettingsGoogleEntryHook(
             }
             .toString()
         statusWriter.writeStatusFile(File(path), payload)
-        statusWriter.writeUnitStatus(PKG_SETTINGS, "settings_google_entry", state, cleanError, deviceProtected = true)
+        statusWriter.writeUnitStatus(
+            packageName = PKG_SETTINGS,
+            unitId = unitId,
+            state = state,
+            error = cleanError,
+            deviceProtected = true
+        )
     }
 
     companion object {

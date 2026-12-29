@@ -2,6 +2,7 @@ package com.hyper.enhanced.fanqie
 
 import dev.operit.fanqiehook.hooks.AdHooks
 import dev.operit.fanqiehook.hooks.AntiDetectHooks
+import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +50,30 @@ class FanqieConfigAndHooksTest {
         assertFalse(partial.effectiveUnlockLocalVip)
         assertTrue(partial.effectiveAntiDetect)
         assertTrue(partial.hasAnyActiveFeature)
+    }
+
+    @Test
+    fun parseJsonObjectAvoidsReparsingAndEnforcesGating() {
+        assertTrue(FanqieConfigParser.parseJson(null).hasAnyActiveFeature)
+
+        val jsonOff = JSONObject()
+            .put(FanqieConstants.KEY_GLOBAL_ENABLED, false)
+            .put(FanqieConstants.KEY_BLOCK_ADS, true)
+        assertFalse(FanqieConfigParser.parseJson(jsonOff).hasAnyActiveFeature)
+
+        val jsonPartial = JSONObject()
+            .put(FanqieConstants.KEY_GLOBAL_ENABLED, true)
+            .put(FanqieConstants.KEY_MASTER_ENABLED, true)
+            .put(FanqieConstants.KEY_BLOCK_ADS, true)
+            .put(FanqieConstants.KEY_PURIFY_UI, false)
+            .put(FanqieConstants.KEY_UNLOCK_LOCAL_VIP, false)
+            .put(FanqieConstants.KEY_ANTI_DETECT, false)
+        val parsed = FanqieConfigParser.parseJson(jsonPartial)
+        assertTrue(parsed.effectiveBlockAds)
+        assertFalse(parsed.effectivePurifyUi)
+        assertFalse(parsed.effectiveUnlockLocalVip)
+        assertFalse(parsed.effectiveAntiDetect)
+        assertTrue(parsed.hasAnyActiveFeature)
     }
 
     @Test

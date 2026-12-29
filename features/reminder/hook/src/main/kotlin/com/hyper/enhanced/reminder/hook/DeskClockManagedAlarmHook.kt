@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
@@ -23,14 +25,20 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.Switch
 import android.widget.TextView
+import com.hyper.enhanced.hookkit.SafeHookGuard
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.Calendar
 import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 internal data class ManagedAlarmSummaryItem(
     val id: Int,
@@ -64,6 +72,8 @@ internal object DeskClockManagedAlarmHook {
     private const val ALARM_ADAPTER_CLASS = "com.android.deskclock.alarm.AlarmAdapter"
     private const val ALARM_HELPER_CLASS = "com.android.deskclock.util.AlarmHelper"
     private const val TAG_BANNER = "he_managed_alarm_banner"
+    private const val TAG = "HyperEnhancedDeskClock"
+    private const val GUARD_UNIT_ID = DeskClockHookPlugin.UNIT_ID
 
     private const val TYPE_TITLE = 1
     private const val TYPE_NORMAL_ALARM = 3
@@ -87,10 +97,65 @@ internal object DeskClockManagedAlarmHook {
         var fragmentRef: WeakReference<Any> = WeakReference(null)
     )
 
+    private class MethodSlot(val method: Method?)
+    private class FieldSlot(val field: Field?)
+
+    private const val REFRESH_THROTTLE_MS = 1_500L
+
     private val fragmentStates = Collections.synchronizedMap(WeakHashMap<Any, FragmentState>())
     private val adapterStates = Collections.synchronizedMap(WeakHashMap<Any, AdapterState>())
-    private val managedExternalIdByAlarmId = ConcurrentHashMap<Int, Int>()
-    private val fieldCache = ConcurrentHashMap<String, Field>()
+    private val managedExternalIdSnapshot = AtomicReference<Map<Int, Int>>(emptyMap())
+    private val lastRefreshAtMs = AtomicLong(0L)
+    private val refreshInFlight = AtomicBoolean(false)
+    private val fieldCache = ConcurrentHashMap<String, FieldSlot>()
+    private val methodCache = ConcurrentHashMap<String, MethodSlot>()
+    private val resIdCache = ConcurrentHashMap<String, Int>()
+    private val reentrantGuard = ThreadLocal.withInitial { false }
+
+    @Volatile
+    private var cached24HourMethodResolved = false
+
+    @Volatile
+    private var cached24HourMethod: Method? = null
+
+    private val probeExecutor by lazy {
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "he-deskclock-alarm-probe").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
+    }
+
+    internal fun shouldSkipThrottledRefresh(
+        lastRefreshMs: Long,
+        nowMs: Long,
+        throttleMs: Long = REFRESH_THROTTLE_MS,
+        force: Boolean = false
+    ): Boolean {
+        if (force) return false
+        return lastRefreshMs > 0L && (nowMs - lastRefreshMs) < throttleMs
+    }
+
+    internal fun hasManagedIdsChanged(
+        previous: Map<Int, Int>,
+        next: Map<Int, Int>
+    ): Boolean = previous != next
+
+    internal fun <T> runWithReentrancyGuard(
+        fallback: () -> T,
+        block: () -> T
+    ): T {
+        if (reentrantGuard.get() == true) {
+            return fallback()
+        }
+        reentrantGuard.set(true)
+        return try {
+            block()
+        } finally {
+            reentrantGuard.remove()
+        }
+    }
 
     internal fun sortManagedAlarmItems(items: List<ManagedAlarmSummaryItem>): List<ManagedAlarmSummaryItem> {
         return items.sortedWith(
@@ -184,12 +249,31 @@ internal object DeskClockManagedAlarmHook {
             try {
                 val updateLayoutMethod = fragmentClass.getDeclaredMethod("updateLayout", View::class.java)
                 module.hook(updateLayoutMethod).intercept { chain ->
-                    val res = chain.proceed()
-                    val fragment = chain.thisObject
-                    if (fragment != null) {
-                        linkFragmentAndAdapter(fragment)
+                    SafeHookGuard.guardCall(
+                        unitId = GUARD_UNIT_ID,
+                        tag = TAG,
+                        actionName = "DeskClock.updateLayout",
+                        bypass = { chain.proceed() }
+                    ) {
+                        val res = chain.proceed()
+                        val fragment = chain.thisObject
+                        if (fragment != null) {
+                            linkFragmentAndAdapter(fragment)
+                            if (isFeatureEnabled()) {
+                                extractFragmentContext(fragment)?.let { ctx ->
+                                    scheduleManagedAlarmIdsRefresh(
+                                        context = ctx,
+                                        fragmentRef = WeakReference(fragment),
+                                        isFeatureEnabled = isFeatureEnabled,
+                                        classLoader = classLoader,
+                                        onOpenAlarmControl = onOpenAlarmControl,
+                                        logError = logError
+                                    )
+                                }
+                            }
+                        }
+                        res
                     }
-                    res
                 }
                 hookedCount++
                 logInfo("Hooked $ALARM_FRAGMENT_CLASS.updateLayout")
@@ -200,28 +284,44 @@ internal object DeskClockManagedAlarmHook {
             // Hook AlarmClockFragment.onAlarmLoaded(List)
             val onAlarmLoadedMethod = fragmentClass.getDeclaredMethod("onAlarmLoaded", List::class.java)
             module.hook(onAlarmLoadedMethod).intercept { chain ->
-                val fragment = chain.thisObject
-                if (fragment != null) {
-                    linkFragmentAndAdapter(fragment)
-                    if (isFeatureEnabled()) {
-                        extractFragmentContext(fragment)?.let(::refreshManagedAlarmIds)
+                SafeHookGuard.guardCall(
+                    unitId = GUARD_UNIT_ID,
+                    tag = TAG,
+                    actionName = "DeskClock.onAlarmLoaded",
+                    bypass = { chain.proceed() }
+                ) {
+                    val fragment = chain.thisObject
+                    if (fragment != null) {
+                        linkFragmentAndAdapter(fragment)
+                        if (isFeatureEnabled()) {
+                            extractFragmentContext(fragment)?.let { ctx ->
+                                scheduleManagedAlarmIdsRefresh(
+                                    context = ctx,
+                                    fragmentRef = WeakReference(fragment),
+                                    isFeatureEnabled = isFeatureEnabled,
+                                    classLoader = classLoader,
+                                    onOpenAlarmControl = onOpenAlarmControl,
+                                    logError = logError
+                                )
+                            }
+                        }
                     }
-                }
-                val res = chain.proceed()
-                if (fragment != null) {
-                    try {
-                        updateFragmentBanner(
-                            fragment = fragment,
-                            enabled = isFeatureEnabled(),
-                            classLoader = classLoader,
-                            onOpenAlarmControl = onOpenAlarmControl,
-                            logError = logError
-                        )
-                    } catch (t: Throwable) {
-                        logError("DeskClock banner update after onAlarmLoaded failed: ${t.message}", t)
+                    val res = chain.proceed()
+                    if (fragment != null) {
+                        try {
+                            updateFragmentBanner(
+                                fragment = fragment,
+                                enabled = isFeatureEnabled(),
+                                classLoader = classLoader,
+                                onOpenAlarmControl = onOpenAlarmControl,
+                                logError = logError
+                            )
+                        } catch (t: Throwable) {
+                            logError("DeskClock banner update after onAlarmLoaded failed: ${t.message}", t)
+                        }
                     }
+                    res
                 }
-                res
             }
             hookedCount++
             logInfo("Hooked $ALARM_FRAGMENT_CLASS.onAlarmLoaded")
@@ -232,28 +332,45 @@ internal object DeskClockManagedAlarmHook {
                 Boolean::class.javaObjectType
             )
             module.hook(onAlarmChangedMethod).intercept { chain ->
-                val fragment = chain.thisObject
-                if (fragment != null) {
-                    linkFragmentAndAdapter(fragment)
-                    if (isFeatureEnabled()) {
-                        extractFragmentContext(fragment)?.let(::refreshManagedAlarmIds)
+                SafeHookGuard.guardCall(
+                    unitId = GUARD_UNIT_ID,
+                    tag = TAG,
+                    actionName = "DeskClock.onAlarmChanged",
+                    bypass = { chain.proceed() }
+                ) {
+                    val fragment = chain.thisObject
+                    if (fragment != null) {
+                        linkFragmentAndAdapter(fragment)
+                        if (isFeatureEnabled()) {
+                            extractFragmentContext(fragment)?.let { ctx ->
+                                scheduleManagedAlarmIdsRefresh(
+                                    context = ctx,
+                                    fragmentRef = WeakReference(fragment),
+                                    force = true,
+                                    isFeatureEnabled = isFeatureEnabled,
+                                    classLoader = classLoader,
+                                    onOpenAlarmControl = onOpenAlarmControl,
+                                    logError = logError
+                                )
+                            }
+                        }
                     }
-                }
-                val res = chain.proceed()
-                if (fragment != null) {
-                    try {
-                        updateFragmentBanner(
-                            fragment = fragment,
-                            enabled = isFeatureEnabled(),
-                            classLoader = classLoader,
-                            onOpenAlarmControl = onOpenAlarmControl,
-                            logError = logError
-                        )
-                    } catch (t: Throwable) {
-                        logError("DeskClock banner update after onAlarmChanged failed: ${t.message}", t)
+                    val res = chain.proceed()
+                    if (fragment != null) {
+                        try {
+                            updateFragmentBanner(
+                                fragment = fragment,
+                                enabled = isFeatureEnabled(),
+                                classLoader = classLoader,
+                                onOpenAlarmControl = onOpenAlarmControl,
+                                logError = logError
+                            )
+                        } catch (t: Throwable) {
+                            logError("DeskClock banner update after onAlarmChanged failed: ${t.message}", t)
+                        }
                     }
+                    res
                 }
-                res
             }
             hookedCount++
             logInfo("Hooked $ALARM_FRAGMENT_CLASS.onAlarmChanged")
@@ -261,15 +378,22 @@ internal object DeskClockManagedAlarmHook {
             // Hook AlarmClockFragment.updateBlankPage()
             val updateBlankPageMethod = fragmentClass.getDeclaredMethod("updateBlankPage")
             module.hook(updateBlankPageMethod).intercept { chain ->
-                val res = chain.proceed()
-                val fragment = chain.thisObject
-                if (fragment != null && isFeatureEnabled()) {
-                    val state = fragmentStates[fragment]
-                    if (state != null && state.managedItems.isNotEmpty()) {
-                        forceHideBlankPage(fragment)
+                SafeHookGuard.guardCall(
+                    unitId = GUARD_UNIT_ID,
+                    tag = TAG,
+                    actionName = "DeskClock.updateBlankPage",
+                    bypass = { chain.proceed() }
+                ) {
+                    val res = chain.proceed()
+                    val fragment = chain.thisObject
+                    if (fragment != null && isFeatureEnabled()) {
+                        val state = fragmentStates[fragment]
+                        if (state != null && state.managedItems.isNotEmpty()) {
+                            forceHideBlankPage(fragment)
+                        }
                     }
+                    res
                 }
-                res
             }
             hookedCount++
             logInfo("Hooked $ALARM_FRAGMENT_CLASS.updateBlankPage")
@@ -277,41 +401,56 @@ internal object DeskClockManagedAlarmHook {
             // Hook AlarmAdapter.initData(List)
             val initDataMethod = adapterClass.getDeclaredMethod("initData", List::class.java)
             module.hook(initDataMethod).intercept { chain ->
-                val adapter = chain.thisObject
-                val rawArg = chain.args.firstOrNull() as? List<*>
-                if (adapter == null || rawArg == null || !isFeatureEnabled()) {
-                    return@intercept chain.proceed()
-                }
-                val rawBeans = rawArg.filterNotNull()
-                val adapterState = synchronized(adapterStates) {
-                    adapterStates.getOrPut(adapter) { AdapterState() }
-                }
-                val fragment = adapterState.fragmentRef.get()
-                val context = readFieldValue(adapter, "mContext") as? Context
-                    ?: fragment?.let(::extractFragmentContext)
-                if (context != null) {
-                    refreshManagedAlarmIds(context)
-                }
-
-                val (managedItems, rawAlarmsById) = extractManagedItemsAndRawAlarms(rawBeans)
-                if (fragment != null) {
-                    val fragState = getFragmentState(fragment)
-                    fragState.rawBeans = rawBeans
-                    fragState.managedItems = managedItems
-                    fragState.rawAlarmsById = rawAlarmsById
-                }
-
-                val filtered = filterManagedAlarmItems(
-                    items = rawBeans,
-                    typeOf = { readIntField(it, "type", -999) },
-                    idOf = { readIntField(it, "id", 0) },
-                    isManaged = { bean ->
-                        val alarm = readFieldValue(bean, "alarm") ?: return@filterManagedAlarmItems false
-                        val alarmId = readIntField(alarm, "id", -1)
-                        managedExternalIdByAlarmId.containsKey(alarmId)
+                SafeHookGuard.guardCall(
+                    unitId = GUARD_UNIT_ID,
+                    tag = TAG,
+                    actionName = "DeskClock.initData",
+                    bypass = { chain.proceed() }
+                ) {
+                    val adapter = chain.thisObject
+                    val rawArg = chain.args.firstOrNull() as? List<*>
+                    if (adapter == null || rawArg == null || !isFeatureEnabled()) {
+                        return@guardCall chain.proceed()
                     }
-                )
-                chain.proceed(arrayOf<Any?>(filtered))
+                    val rawBeans = rawArg.filterNotNull()
+                    val adapterState = synchronized(adapterStates) {
+                        adapterStates.getOrPut(adapter) { AdapterState() }
+                    }
+                    val fragment = adapterState.fragmentRef.get()
+                    val context = readFieldValue(adapter, "mContext") as? Context
+                        ?: fragment?.let(::extractFragmentContext)
+                    if (context != null) {
+                        scheduleManagedAlarmIdsRefresh(
+                            context = context,
+                            fragmentRef = if (fragment != null) WeakReference(fragment) else null,
+                            isFeatureEnabled = isFeatureEnabled,
+                            classLoader = classLoader,
+                            onOpenAlarmControl = onOpenAlarmControl,
+                            logError = logError
+                        )
+                    }
+
+                    val snapshotIds = managedExternalIdSnapshot.get()
+                    val (managedItems, rawAlarmsById) = extractManagedItemsAndRawAlarms(rawBeans, snapshotIds)
+                    if (fragment != null) {
+                        val fragState = getFragmentState(fragment)
+                        fragState.rawBeans = rawBeans
+                        fragState.managedItems = managedItems
+                        fragState.rawAlarmsById = rawAlarmsById
+                    }
+
+                    val filtered = filterManagedAlarmItems(
+                        items = rawBeans,
+                        typeOf = { readIntField(it, "type", -999) },
+                        idOf = { readIntField(it, "id", 0) },
+                        isManaged = { bean ->
+                            val alarm = readFieldValue(bean, "alarm") ?: return@filterManagedAlarmItems false
+                            val alarmId = readIntField(alarm, "id", -1)
+                            snapshotIds.containsKey(alarmId)
+                        }
+                    )
+                    chain.proceed(arrayOf<Any?>(filtered))
+                }
             }
             hookedCount++
             logInfo("Hooked $ALARM_ADAPTER_CLASS.initData")
@@ -338,18 +477,113 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun extractFragmentContext(fragment: Any): Context? {
-        try {
-            val getContext = fragment.javaClass.getMethod("getContext")
-            val ctx = getContext.invoke(fragment) as? Context
+        val getContext = findMethod(fragment.javaClass, "getContext")
+        if (getContext != null) {
+            val ctx = runCatching { getContext.invoke(fragment) as? Context }.getOrNull()
             if (ctx != null) return ctx
-        } catch (_: Throwable) {
-            // Fall through to mActivity
         }
         return readFieldValue(fragment, "mActivity") as? Context
     }
 
-    private fun refreshManagedAlarmIds(context: Context) {
-        try {
+    private fun scheduleManagedAlarmIdsRefresh(
+        context: Context,
+        fragmentRef: WeakReference<Any>?,
+        force: Boolean = false,
+        isFeatureEnabled: () -> Boolean,
+        classLoader: ClassLoader,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        val now = System.currentTimeMillis()
+        if (shouldSkipThrottledRefresh(lastRefreshAtMs.get(), now, REFRESH_THROTTLE_MS, force)) {
+            return
+        }
+        if (!refreshInFlight.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext ?: context
+        runCatching {
+            probeExecutor.execute {
+                try {
+                    val next = queryManagedAlarmIds(appCtx)
+                    lastRefreshAtMs.set(System.currentTimeMillis())
+                    if (next != null) {
+                        val prev = managedExternalIdSnapshot.getAndSet(next)
+                        if (hasManagedIdsChanged(prev, next)) {
+                            val targetFragment = fragmentRef?.get()
+                            if (targetFragment != null) {
+                                Handler(Looper.getMainLooper()).post {
+                                    reapplyAfterAsyncRefresh(
+                                        fragment = targetFragment,
+                                        isFeatureEnabled = isFeatureEnabled,
+                                        classLoader = classLoader,
+                                        onOpenAlarmControl = onOpenAlarmControl,
+                                        logError = logError
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Fail-Open: keep existing snapshot on transient provider error
+                } finally {
+                    refreshInFlight.set(false)
+                }
+            }
+        }.onFailure {
+            refreshInFlight.set(false)
+        }
+    }
+
+    private fun reapplyAfterAsyncRefresh(
+        fragment: Any,
+        isFeatureEnabled: () -> Boolean,
+        classLoader: ClassLoader,
+        onOpenAlarmControl: (Context) -> Unit,
+        logError: (String, Throwable?) -> Unit
+    ) {
+        runWithReentrancyGuard(fallback = { Unit }) {
+            runCatching {
+                val enabled = isFeatureEnabled()
+                val fragState = getFragmentState(fragment)
+                val rawBeans = fragState.rawBeans
+                if (enabled && rawBeans.isNotEmpty()) {
+                    val snapshotIds = managedExternalIdSnapshot.get()
+                    val (managedItems, rawAlarmsById) = extractManagedItemsAndRawAlarms(rawBeans, snapshotIds)
+                    fragState.managedItems = managedItems
+                    fragState.rawAlarmsById = rawAlarmsById
+                    val adapter = readFieldValue(fragment, "mAlarmAdapter")
+                    if (adapter != null) {
+                        val filtered = filterManagedAlarmItems(
+                            items = rawBeans,
+                            typeOf = { readIntField(it, "type", -999) },
+                            idOf = { readIntField(it, "id", 0) },
+                            isManaged = { bean ->
+                                val alarm = readFieldValue(bean, "alarm") ?: return@filterManagedAlarmItems false
+                                val alarmId = readIntField(alarm, "id", -1)
+                                snapshotIds.containsKey(alarmId)
+                            }
+                        )
+                        findMethod(adapter.javaClass, "initData", List::class.java)?.invoke(adapter, filtered)
+                        findMethod(adapter.javaClass, "notifyDataSetChanged")?.invoke(adapter)
+                    }
+                    if (managedItems.isNotEmpty()) {
+                        forceHideBlankPage(fragment)
+                    }
+                }
+                updateFragmentBanner(
+                    fragment = fragment,
+                    enabled = enabled,
+                    classLoader = classLoader,
+                    onOpenAlarmControl = onOpenAlarmControl,
+                    logError = logError
+                )
+            }.onFailure { t ->
+                logError("DeskClock async managed alarm reapply failed: ${t.message}", t)
+            }
+        }
+    }
+
+    private fun queryManagedAlarmIds(context: Context): Map<Int, Int>? {
+        return try {
             val uri = Uri.parse(ALARM_URI_STRING)
             val projection = arrayOf("_id", "external_id")
             val selection = "external_id IN ($EXTERNAL_ID_MORNING, $EXTERNAL_ID_NOON)"
@@ -368,24 +602,24 @@ internal object DeskClockManagedAlarmHook {
                     }
                 }
             }
-            managedExternalIdByAlarmId.clear()
-            managedExternalIdByAlarmId.putAll(next)
+            next
         } catch (_: Throwable) {
-            // Keep existing cached IDs if provider query fails transiently
+            null
         }
     }
 
     private fun extractManagedItemsAndRawAlarms(
-        rawBeans: List<Any>
+        rawBeans: List<Any>,
+        managedIds: Map<Int, Int>
     ): Pair<List<ManagedAlarmSummaryItem>, Map<Int, Any>> {
-        if (managedExternalIdByAlarmId.isEmpty()) return emptyList<ManagedAlarmSummaryItem>() to emptyMap()
+        if (managedIds.isEmpty()) return emptyList<ManagedAlarmSummaryItem>() to emptyMap()
         val items = ArrayList<ManagedAlarmSummaryItem>()
         val rawMap = HashMap<Int, Any>()
         for (bean in rawBeans) {
             if (readIntField(bean, "type", -999) != TYPE_NORMAL_ALARM) continue
             val alarm = readFieldValue(bean, "alarm") ?: continue
             val alarmId = readIntField(alarm, "id", -1)
-            val extId = managedExternalIdByAlarmId[alarmId] ?: continue
+            val extId = managedIds[alarmId] ?: continue
             val hour = readIntField(alarm, "hour", 0)
             val minutes = readIntField(alarm, "minutes", 0)
             val enabled = readBooleanField(alarm, "enabled", false)
@@ -454,11 +688,7 @@ internal object DeskClockManagedAlarmHook {
     private fun findHeaderWrapper(fragment: Any, context: Context): ViewGroup? {
         val rootView = readFieldValue(fragment, "mRootView") as? View
         if (rootView != null) {
-            val wrapperId = context.resources.getIdentifier(
-                "alarm_header_wrapper",
-                "id",
-                context.packageName
-            )
+            val wrapperId = resolveResId(context, "alarm_header_wrapper", "id")
             if (wrapperId != 0) {
                 val found = rootView.findViewById<View>(wrapperId) as? ViewGroup
                 if (found != null) return found
@@ -1050,7 +1280,7 @@ internal object DeskClockManagedAlarmHook {
         onRowClick: () -> Unit
     ): View? {
         return try {
-            val layoutId = context.resources.getIdentifier("alarm_time", "layout", context.packageName)
+            val layoutId = resolveResId(context, "alarm_time", "layout")
             if (layoutId == 0) return null
             val row = LayoutInflater.from(context).inflate(layoutId, parent, false)
             row.background = null
@@ -1064,13 +1294,13 @@ internal object DeskClockManagedAlarmHook {
             row.isFocusable = true
             row.setOnClickListener { onRowClick() }
 
-            val timeId = context.resources.getIdentifier("time_display", "id", context.packageName)
-            val amPmId = context.resources.getIdentifier("am_pm", "id", context.packageName)
-            val daysId = context.resources.getIdentifier("days_of_week", "id", context.packageName)
-            val lineId = context.resources.getIdentifier("days_of_week_right_line", "id", context.packageName)
-            val labelId = context.resources.getIdentifier("label", "id", context.packageName)
-            val futureId = context.resources.getIdentifier("alarm_in_future", "id", context.packageName)
-            val switchId = context.resources.getIdentifier("clock_onoff", "id", context.packageName)
+            val timeId = resolveResId(context, "time_display", "id")
+            val amPmId = resolveResId(context, "am_pm", "id")
+            val daysId = resolveResId(context, "days_of_week", "id")
+            val lineId = resolveResId(context, "days_of_week_right_line", "id")
+            val labelId = resolveResId(context, "label", "id")
+            val futureId = resolveResId(context, "alarm_in_future", "id")
+            val switchId = resolveResId(context, "clock_onoff", "id")
 
             val timeTv = if (timeId != 0) row.findViewById<TextView>(timeId) else null
             val amPmTv = if (amPmId != 0) row.findViewById<TextView>(amPmId) else null
@@ -1195,14 +1425,11 @@ internal object DeskClockManagedAlarmHook {
         onToggle: (Boolean) -> Unit
     ) {
         switchView.setOnCheckedChangeListener(null)
-        val performMethod = try {
-            switchView.javaClass.getMethod(
-                "setOnPerformCheckedChangeListener",
-                CompoundButton.OnCheckedChangeListener::class.java
-            )
-        } catch (_: Throwable) {
-            null
-        }
+        val performMethod = findMethod(
+            switchView.javaClass,
+            "setOnPerformCheckedChangeListener",
+            CompoundButton.OnCheckedChangeListener::class.java
+        )
         try {
             performMethod?.invoke(switchView, null)
         } catch (_: Throwable) {
@@ -1232,23 +1459,20 @@ internal object DeskClockManagedAlarmHook {
     ) {
         val rawAlarm = state.rawAlarmsById[item.id] ?: return
         try {
-            val updateMethod = try {
-                fragment.javaClass.getMethod(
-                    "updateAlarm",
-                    Boolean::class.javaPrimitiveType,
-                    rawAlarm.javaClass
-                )
-            } catch (_: NoSuchMethodException) {
-                fragment.javaClass.declaredMethods.firstOrNull { m ->
-                    m.name == "updateAlarm" &&
-                        m.parameterCount == 2 &&
-                        m.parameterTypes[0] == Boolean::class.javaPrimitiveType
-                }?.also { it.isAccessible = true }
-            } ?: return
+            val updateMethod = findMethod(
+                fragment.javaClass,
+                "updateAlarm",
+                Boolean::class.javaPrimitiveType!!,
+                rawAlarm.javaClass
+            ) ?: fragment.javaClass.declaredMethods.firstOrNull { m ->
+                m.name == "updateAlarm" &&
+                    m.parameterCount == 2 &&
+                    m.parameterTypes[0] == Boolean::class.javaPrimitiveType
+            }?.also { it.isAccessible = true } ?: return
             updateMethod.invoke(fragment, checked, rawAlarm)
 
             try {
-                fragment.javaClass.getMethod("setNextAlertTime").invoke(fragment)
+                findMethod(fragment.javaClass, "setNextAlertTime")?.invoke(fragment)
             } catch (_: Throwable) {
                 // Non-fatal
             }
@@ -1283,13 +1507,18 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun queryIs24HourMode(context: Context, classLoader: ClassLoader): Boolean {
-        return try {
-            val helper = classLoader.loadClass(ALARM_HELPER_CLASS)
-            val result = helper.getMethod("get24HourMode").invoke(null) as? Boolean
-            result ?: DateFormat.is24HourFormat(context)
-        } catch (_: Throwable) {
-            DateFormat.is24HourFormat(context)
+        if (!cached24HourMethodResolved) {
+            cached24HourMethod = runCatching {
+                classLoader.loadClass(ALARM_HELPER_CLASS).getMethod("get24HourMode")
+            }.getOrNull()
+            cached24HourMethodResolved = true
         }
+        val method = cached24HourMethod
+        if (method != null) {
+            val result = runCatching { method.invoke(null) as? Boolean }.getOrNull()
+            if (result != null) return result
+        }
+        return DateFormat.is24HourFormat(context)
     }
 
     private fun syncCardHorizontalMargins(fragment: Any, card: View, context: Context) {
@@ -1308,7 +1537,7 @@ internal object DeskClockManagedAlarmHook {
     private fun requestAdsorberEvaluate(fragment: Any) {
         val adsorber = readFieldValue(fragment, "mAdsorber") ?: return
         try {
-            adsorber.javaClass.getMethod("requestEvaluate").invoke(adsorber)
+            findMethod(adsorber.javaClass, "requestEvaluate")?.invoke(adsorber)
         } catch (_: Throwable) {
             // Non-fatal
         }
@@ -1335,7 +1564,7 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun createCardBackground(context: Context, night: Boolean): Drawable {
-        val bgId = context.resources.getIdentifier("alarm_item_background", "drawable", context.packageName)
+        val bgId = resolveResId(context, "alarm_item_background", "drawable")
         if (bgId != 0) {
             try {
                 val drawable = context.getDrawable(bgId)
@@ -1359,12 +1588,21 @@ internal object DeskClockManagedAlarmHook {
     }
 
     private fun resolveColor(context: Context, name: String, fallback: Int): Int {
-        val id = context.resources.getIdentifier(name, "color", context.packageName)
+        val id = resolveResId(context, name, "color")
         if (id == 0) return fallback
         return try {
             context.getColor(id)
         } catch (_: Throwable) {
             fallback
+        }
+    }
+
+    private fun resolveResId(context: Context, name: String, defType: String): Int {
+        val key = "${context.packageName}:$defType:$name"
+        return resIdCache.computeIfAbsent(key) {
+            runCatching {
+                context.resources.getIdentifier(name, defType, context.packageName)
+            }.getOrDefault(0)
         }
     }
 
@@ -1381,20 +1619,54 @@ internal object DeskClockManagedAlarmHook {
         ).toInt()
     }
 
+    private fun findMethod(
+        clazz: Class<*>,
+        name: String,
+        vararg paramTypes: Class<*>
+    ): Method? {
+        val key = buildString(64) {
+            append(clazz.name).append('#').append(name)
+            for (pt in paramTypes) {
+                append(':').append(pt.name)
+            }
+        }
+        methodCache[key]?.let { return it.method }
+        val resolved = runCatching {
+            clazz.getMethod(name, *paramTypes).apply { isAccessible = true }
+        }.getOrNull() ?: run {
+            var cur: Class<*>? = clazz
+            var found: Method? = null
+            while (cur != null && cur != Any::class.java) {
+                val m = runCatching {
+                    cur.getDeclaredMethod(name, *paramTypes).apply { isAccessible = true }
+                }.getOrNull()
+                if (m != null) {
+                    found = m
+                    break
+                }
+                cur = cur.superclass
+            }
+            found
+        }
+        methodCache[key] = MethodSlot(resolved)
+        return resolved
+    }
+
     private fun findField(clazz: Class<*>, name: String): Field? {
         val key = "${clazz.name}#$name"
-        fieldCache[key]?.let { return it }
+        fieldCache[key]?.let { return it.field }
         var cur: Class<*>? = clazz
         while (cur != null && cur != Any::class.java) {
             try {
                 val field = cur.getDeclaredField(name)
                 field.isAccessible = true
-                fieldCache[key] = field
+                fieldCache[key] = FieldSlot(field)
                 return field
             } catch (_: NoSuchFieldException) {
                 cur = cur.superclass
             }
         }
+        fieldCache[key] = FieldSlot(null)
         return null
     }
 
