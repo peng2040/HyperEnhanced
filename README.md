@@ -141,3 +141,7 @@ HyperEnhanced/
 - [第一期设计文档（2026-12-23）](docs/superpowers/specs/2026-12-23-hyper-enhanced-phase1-design.md)
 - [第一期实施计划（2026-12-23）](docs/superpowers/plans/2026-12-23-hyper-enhanced-phase1.md)
 - [第二期 A 设计文档（2026-12-23）](docs/superpowers/specs/2026-12-23-hyper-enhanced-phase2a-design.md)
+
+## 贡献者（Contributors）
+
+- **Gemini** — AI 协作开发与工程治理贡献者（提交记录统一附带 `Co-authored-by: Gemini <gemini@google.com>`）
