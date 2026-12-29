@@ -144,4 +144,4 @@ HyperEnhanced/
 
 ## 贡献者（Contributors）
 
-- **Gemini** — AI 协作开发与工程治理贡献者（提交记录统一附带 `Co-authored-by: Gemini <gemini@google.com>`）
+- **Gemini**（[`gemini-code-assist[bot]`](https://github.com/apps/gemini-code-assist)）— AI 协作开发与工程治理贡献者（提交记录统一附带 `Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>`）
