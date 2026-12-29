@@ -151,8 +151,12 @@ jobs:
             :ui:shell:testDebugUnitTest \
             :ui:debug:testDebugUnitTest \
             :entry-xposed:testDebugUnitTest \
+            :entry-xposed-public:testDebugUnitTest \
             :app:testDebugUnitTest \
             --no-daemon
+
+      - name: Run PC-first hectl CLI unit tests
+        run: python3 -m unittest discover -s tools/hectl/tests -v
 
       - name: Run feature module JVM unit tests
         run: |
@@ -190,17 +194,17 @@ jobs:
             ./gradlew :app:processPublicStableManifest :app:minifyPublicStableWithR8 :app:lintVitalPublicStable :app-ui:assembleRelease --no-daemon
           fi
 
-      - name: Verify publicStable manifest omits DebugCommandProvider
+      - name: Verify publicStable manifest omits DebugCommandProvider and third-party queries
         shell: bash
         run: |
           set -euo pipefail
           MERGED_MANIFEST="app/build/intermediates/merged_manifest/publicStable/processPublicStableMainManifest/AndroidManifest.xml"
           test -f "${MERGED_MANIFEST}"
-          if grep -q "DebugCommandProvider" "${MERGED_MANIFEST}"; then
-            echo "::error::publicStable merged manifest must NOT contain DebugCommandProvider!"
+          if grep -qE "(DebugCommandProvider|com\.dragon\.read|com\.coolapk\.market|tv\.danmaku\.bili|com\.miui\.player)" "${MERGED_MANIFEST}"; then
+            echo "::error::publicStable merged manifest contains forbidden entry (DebugCommandProvider or third-party/music package)!"
             exit 1
           fi
-          echo "Verified: publicStable merged manifest omits DebugCommandProvider."
+          echo "Verified: publicStable merged manifest omits DebugCommandProvider and third-party/music queries."
 
       - name: Build Zygisk publicStable package
         shell: bash

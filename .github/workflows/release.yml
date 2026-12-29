@@ -147,14 +147,25 @@ jobs:
           set -euo pipefail
           (cd he-zygisk && ./gradlew :packageZygiskPublicStable --no-daemon)
 
-      - name: Verify release invariants (no DebugCommandProvider, pure app-ui)
+      - name: Verify release invariants (first-party publicStable, no DebugCommandProvider, pure app-ui)
         shell: bash
         run: |
           set -euo pipefail
           MERGED_MANIFEST="app/build/intermediates/merged_manifest/publicStable/processPublicStableMainManifest/AndroidManifest.xml"
           test -f "${MERGED_MANIFEST}"
-          if grep -q "DebugCommandProvider" "${MERGED_MANIFEST}"; then
-            echo "::error::publicStable merged manifest must NOT contain DebugCommandProvider!"
+          if grep -qE "(DebugCommandProvider|com\.dragon\.read|com\.coolapk\.market|tv\.danmaku\.bili|com\.miui\.player)" "${MERGED_MANIFEST}"; then
+            echo "::error::publicStable merged manifest contains forbidden entry (DebugCommandProvider or third-party/music package)!"
+            exit 1
+          fi
+          PUBLIC_APK="APKS/HyperEnhanced-public-stable.apk"
+          test -f "${PUBLIC_APK}"
+          SCOPE_COUNT=$(unzip -p "${PUBLIC_APK}" META-INF/xposed/scope.list | awk 'NF' | wc -l | tr -d ' ')
+          if [ "${SCOPE_COUNT}" != "10" ]; then
+            echo "::error::publicStable scope.list must contain exactly 10 first-party scopes, found ${SCOPE_COUNT}!"
+            exit 1
+          fi
+          if unzip -Z1 "${PUBLIC_APK}" | grep -q "^assets/coolapk_target_manifest\.json$"; then
+            echo "::error::publicStable APK must NOT contain assets/coolapk_target_manifest.json!"
             exit 1
           fi
           APP_UI_APK="app-ui/build/outputs/apk/release/app-ui-release.apk"
