@@ -224,6 +224,9 @@ fun HyperEnhancedRoot(
                                                         haptics.tick()
                                                         actions.onUpdatePrefs(prefs.copy(globalEnabled = enabled))
                                                     },
+                                                    onOpenSystemFeature = { featureId ->
+                                                        navBackStack.pushUnique(HyperRoute.SystemFeature(featureId))
+                                                    },
                                                     onOpenHostApp = { pkg ->
                                                         navBackStack.pushUnique(HyperRoute.HostApp(pkg))
                                                     },
@@ -300,6 +303,51 @@ fun HyperEnhancedRoot(
                                         modifier = Modifier.align(Alignment.BottomCenter)
                                     )
                                 }
+                            }
+                            entry<HyperRoute.SystemFeature>(swipeDismiss = swipeBackDirection) { route ->
+                                SystemFeatureDetailScreen(
+                                    featureId = route.featureId,
+                                    env = env,
+                                    prefs = prefs,
+                                    onProbeSuperLyric = actions::onProbeSuperLyric,
+                                    onBack = { navBackStack.popSafe() },
+                                    onRefreshEnv = {
+                                        haptics.tap()
+                                        actions.onRefreshEnv()
+                                    },
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onRebootDevice = {
+                                        haptics.confirm()
+                                        actions.onRebootDevice()
+                                    },
+                                    onRestartSystemUi = {
+                                        haptics.confirm()
+                                        actions.onRestartSystemUi()
+                                    },
+                                    onOpenDeveloperLogs = { tag ->
+                                        haptics.tap()
+                                        navBackStack.pushUnique(
+                                            HyperRoute.DeveloperOptions(
+                                                initialTag = tag,
+                                                initialSection = 0
+                                            )
+                                        )
+                                    },
+                                    onOpenXiaoAiMusicSources = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
+                                    },
+                                    onNavigateToRoute = { targetRoute ->
+                                        haptics.tap()
+                                        navBackStack.navigateToPackage(targetRoute)
+                                    },
+                                    isFirstPartyOnly = buildInfo.isFirstPartyOnly,
+                                    onConfirmRestartApp = { pkg, name ->
+                                        haptics.confirm()
+                                        actions.onRestartHostApp(pkg, name)
+                                    }
+                                )
                             }
                             entry<HyperRoute.HostApp>(swipeDismiss = swipeBackDirection) { route ->
                                 HostAppDetailScreen(

@@ -91,6 +91,18 @@ fun hostLogTagForPackage(packageName: String): String = when (packageName) {
     else -> "HyperEnhanced"
 }
 
+fun hostLogTagForFeature(featureId: String): String = when (featureId) {
+    SystemFeatureIds.SYSTEM_UI_ICONS -> "SystemUI"
+    SystemFeatureIds.HOME_GESTURE -> "Native"
+    SystemFeatureIds.SYSTEM_TWEAKS -> "SystemTweaks"
+    SystemFeatureIds.INTENT_RESOLVER -> "HyperEnhanced"
+    SystemFeatureIds.PASSKEY -> "Passkey"
+    SystemFeatureIds.SYSTEM_PURIFY -> "SystemTweaks"
+    SystemFeatureIds.SCHEDULE_REMINDER -> "Calendar"
+    SystemFeatureIds.SUPER_LYRIC -> "SuperLyric"
+    else -> "HyperEnhanced"
+}
+
 fun scopeDisplayName(pkg: String): String = when (pkg) {
     HostCatalogRegistry.PKG_SYSTEM -> "系统框架"
     HostCatalogRegistry.PKG_SYSTEMUI -> "系统界面"
@@ -293,57 +305,9 @@ fun computeEnabledFeatureCount(
     env: HostEnvironmentSnapshot?
 ): Int {
     if (!prefs.globalEnabled) return 0
-    val sys = if (prefs.systemMasterEnabled) {
-        listOf(
-            prefs.passkeySystemServer,
-            prefs.superLyricSystemServiceEnabled,
-            prefs.systemMediaVolumeStepsEnabled
-        ).count { it }
-    } else 0
-    val sysUi = if (prefs.systemUiIcons.systemUiMasterEnabled) {
-        prefs.systemUiIcons.activeGroupCount()
-    } else 0
-    val settings = if (prefs.settingsMasterEnabled && (env == null || env.settingsVersion.isNotBlank())) {
-        listOf(
-            prefs.passkeySettings,
-            prefs.settingsShowGoogleEntry
-        ).count { it }
-    } else 0
-    val home = if (prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack && (env == null || env.miuiHomeVersion.isNotBlank())) 1 else 0
-    val cal = if (prefs.calendarMasterEnabled && env?.calendarInstalled != false) {
-        listOf(
-            prefs.calendarInjectIcsImport,
-            prefs.calendarInjectPresets,
-            prefs.calendarInjectExport
-        ).count { it }
-    } else 0
-    val xiaoAi = if (prefs.xiaoAiMasterEnabled && env?.xiaoAiInstalled != false) {
-        listOf(
-            prefs.xiaoAiReviveAcademicImport,
-            prefs.xiaoAiTakeoverCourseReminder,
-            prefs.xiaoAiHideMusicAds,
-            prefs.xiaoAiCustomMusicSources
-        ).count { it }
-    } else 0
-    val clock = if (prefs.deskClockMasterEnabled && env?.deskClockInstalled != false) {
-        listOf(
-            prefs.deskClockInjectAlarmControl,
-            prefs.deskClockShowManagedAlarmHint
-        ).count { it }
-    } else 0
-    val sec = if (prefs.securityCenterMasterEnabled && (env == null || env.securityCenterVersion.isNotBlank())) {
-        listOf(
-            prefs.passkeySecurityCenter,
-            prefs.securityCenterRestoreNetworkAssistant
-        ).count { it }
-    } else 0
-    val scanner = if (prefs.scannerMasterEnabled && prefs.passkeyScanner && (env == null || env.scannerVersion.isNotBlank())) 1 else 0
-    val contacts = if (prefs.contactsMasterEnabled && (env == null || env.contactsVersion.isNotBlank())) {
-        listOf(
-            prefs.contactsBlockBusinessHallAds,
-            prefs.contactsDisableOfflineConfig
-        ).count { it }
-    } else 0
+    val systemFeaturesTotal = SystemFeatureIds.ALL.sumOf { id ->
+        countSystemFeatureActive(id, prefs, env)
+    }
     val fanqie = if (prefs.fanqieMasterEnabled && env?.fanqieInstalled == true) {
         listOf(
             prefs.fanqieBlockAds,
@@ -360,5 +324,5 @@ fun computeEnabledFeatureCount(
     } else 0
     val music = env?.installedSuperLyricMusicVersions?.keys.orEmpty()
         .count { it !in prefs.superLyricDisabledApps }
-    return sys + sysUi + settings + home + cal + xiaoAi + clock + sec + scanner + contacts + fanqie + coolapk + bilibili + music
+    return systemFeaturesTotal + fanqie + coolapk + bilibili + music
 }

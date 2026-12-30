@@ -31,6 +31,11 @@ object HostConfigJsonCodec {
 
     fun buildHookConfigJsonObject(updated: ModulePreferences): JSONObject {
         val systemOk = updated.globalEnabled && updated.systemMasterEnabled
+        val tweaksOk = updated.globalEnabled && updated.systemTweaksMasterEnabled
+        val purifyOk = updated.globalEnabled && updated.systemPurifyMasterEnabled
+        val scheduleOk = updated.globalEnabled && updated.scheduleMasterEnabled
+        val passkeyOk = updated.globalEnabled && updated.passkeyMasterEnabled
+        val superLyricOk = updated.globalEnabled && updated.superLyricMasterEnabled
         val calOk = updated.globalEnabled && updated.calendarMasterEnabled
         val xiaoAiOk = updated.globalEnabled && updated.xiaoAiMasterEnabled
         val clockOk = updated.globalEnabled && updated.deskClockMasterEnabled
@@ -40,12 +45,12 @@ object HostConfigJsonCodec {
         val scannerOk = updated.globalEnabled && updated.scannerMasterEnabled
         val contactsOk = updated.globalEnabled && updated.contactsMasterEnabled
         val fanqieOk = updated.globalEnabled && updated.fanqieMasterEnabled
-        val effPasskeySystem = systemOk && updated.passkeySystemServer
-        val effPasskeySettings = settingsOk && updated.passkeySettings
-        val effPasskeySecurity = secOk && updated.passkeySecurityCenter
-        val effPasskeyScanner = scannerOk && updated.passkeyScanner
+        val effPasskeySystem = systemOk && passkeyOk && updated.passkeySystemServer
+        val effPasskeySettings = settingsOk && passkeyOk && updated.passkeySettings
+        val effPasskeySecurity = secOk && passkeyOk && updated.passkeySecurityCenter
+        val effPasskeyScanner = scannerOk && passkeyOk && updated.passkeyScanner
         val anyPasskeyActive = effPasskeySystem || effPasskeySettings || effPasskeySecurity || effPasskeyScanner
-        val effSuperLyricSystem = systemOk && updated.superLyricSystemServiceEnabled
+        val effSuperLyricSystem = systemOk && superLyricOk && updated.superLyricSystemServiceEnabled
         val anyMusicActive = updated.globalEnabled && HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGES.any {
             it !in updated.superLyricDisabledApps
         }
@@ -55,11 +60,11 @@ object HostConfigJsonCodec {
         val obj = JSONObject()
             .put(HookJsonKeys.GLOBAL_ENABLED, updated.globalEnabled)
             .put(HookJsonKeys.SYSTEM_MASTER_ENABLED, updated.systemMasterEnabled)
-            .put(HookJsonKeys.SYSTEM_MEDIA_VOLUME_STEPS_ENABLED, systemOk && updated.systemMediaVolumeStepsEnabled)
+            .put(HookJsonKeys.SYSTEM_MEDIA_VOLUME_STEPS_ENABLED, systemOk && tweaksOk && updated.systemMediaVolumeStepsEnabled)
             .put(HookJsonKeys.SYSTEM_MEDIA_VOLUME_STEPS, sanitizedMediaVolumeSteps)
             .put(
                 HookJsonKeys.SYSTEM_MEDIA_VOLUME_SYNC_CONTROL_CENTER,
-                systemOk && updated.systemMediaVolumeStepsEnabled && updated.systemMediaVolumeSyncControlCenter
+                systemOk && tweaksOk && updated.systemMediaVolumeStepsEnabled && updated.systemMediaVolumeSyncControlCenter
             )
             .put(HookJsonKeys.CALENDAR_MASTER_ENABLED, updated.calendarMasterEnabled)
             .put(HookJsonKeys.XIAOAI_MASTER_ENABLED, updated.xiaoAiMasterEnabled)
@@ -71,7 +76,7 @@ object HostConfigJsonCodec {
             .put(HookJsonKeys.SUPERLYRIC_LOG_LEVEL, updated.superLyricLogLevel.coerceIn(0, 3))
             .put(HookJsonKeys.SUPERLYRIC_DEXKIT_CACHE_VERSION, updated.superLyricDexKitCacheVersion.coerceAtLeast(0))
             .put(HookJsonKeys.SETTINGS_MASTER_ENABLED, updated.settingsMasterEnabled)
-            .put(HookJsonKeys.SETTINGS_SHOW_GOOGLE_ENTRY, settingsOk && updated.settingsShowGoogleEntry)
+            .put(HookJsonKeys.SETTINGS_SHOW_GOOGLE_ENTRY, settingsOk && tweaksOk && updated.settingsShowGoogleEntry)
             .put(HookJsonKeys.MIUI_HOME_MASTER_ENABLED, updated.miuiHomeMasterEnabled)
             .put(HookJsonKeys.MIUI_HOME_FIX_PREDICTIVE_BACK, homeOk && updated.miuiHomeFixPredictiveBack)
             .put(
@@ -85,23 +90,23 @@ object HostConfigJsonCodec {
             .put(HookJsonKeys.SECURITY_CENTER_MASTER_ENABLED, updated.securityCenterMasterEnabled)
             .put(
                 HookJsonKeys.SECURITY_CENTER_RESTORE_NETWORK_ASSISTANT,
-                secOk && updated.securityCenterRestoreNetworkAssistant
+                secOk && purifyOk && updated.securityCenterRestoreNetworkAssistant
             )
             .put(HookJsonKeys.CONTACTS_MASTER_ENABLED, updated.contactsMasterEnabled)
-            .put(HookJsonKeys.CONTACTS_BLOCK_BUSINESS_HALL_ADS, contactsOk && updated.contactsBlockBusinessHallAds)
-            .put(HookJsonKeys.CONTACTS_DISABLE_OFFLINE_CONFIG, contactsOk && updated.contactsDisableOfflineConfig)
+            .put(HookJsonKeys.CONTACTS_BLOCK_BUSINESS_HALL_ADS, contactsOk && purifyOk && updated.contactsBlockBusinessHallAds)
+            .put(HookJsonKeys.CONTACTS_DISABLE_OFFLINE_CONFIG, contactsOk && purifyOk && updated.contactsDisableOfflineConfig)
             .put(HookJsonKeys.FANQIE_MASTER_ENABLED, updated.fanqieMasterEnabled)
             .put(HookJsonKeys.FANQIE_BLOCK_ADS, fanqieOk && updated.fanqieBlockAds)
             .put(HookJsonKeys.FANQIE_PURIFY_UI, fanqieOk && updated.fanqiePurifyUi)
             .put(HookJsonKeys.FANQIE_UNLOCK_LOCAL_VIP, fanqieOk && updated.fanqieUnlockLocalVip)
             .put(HookJsonKeys.FANQIE_ANTI_DETECT, fanqieOk && updated.fanqieAntiDetect)
-            .put(HookJsonKeys.CALENDAR_INJECT_ICS_IMPORT, calOk && updated.calendarInjectIcsImport)
-            .put(HookJsonKeys.CALENDAR_INJECT_PRESETS, calOk && updated.calendarInjectPresets)
-            .put(HookJsonKeys.CALENDAR_INJECT_EXPORT, calOk && updated.calendarInjectExport)
-            .put(HookJsonKeys.XIAOAI_REVIVE_ACADEMIC_IMPORT, xiaoAiOk && updated.xiaoAiReviveAcademicImport)
-            .put(HookJsonKeys.XIAOAI_TAKEOVER_COURSE_REMINDER, xiaoAiOk && updated.xiaoAiTakeoverCourseReminder)
-            .put(HookJsonKeys.XIAOAI_HIDE_MUSIC_ADS, xiaoAiOk && updated.xiaoAiHideMusicAds)
-            .put(HookJsonKeys.XIAOAI_CUSTOM_MUSIC_SOURCES, xiaoAiOk && updated.xiaoAiCustomMusicSources)
+            .put(HookJsonKeys.CALENDAR_INJECT_ICS_IMPORT, calOk && scheduleOk && updated.calendarInjectIcsImport)
+            .put(HookJsonKeys.CALENDAR_INJECT_PRESETS, calOk && scheduleOk && updated.calendarInjectPresets)
+            .put(HookJsonKeys.CALENDAR_INJECT_EXPORT, calOk && scheduleOk && updated.calendarInjectExport)
+            .put(HookJsonKeys.XIAOAI_REVIVE_ACADEMIC_IMPORT, xiaoAiOk && scheduleOk && updated.xiaoAiReviveAcademicImport)
+            .put(HookJsonKeys.XIAOAI_TAKEOVER_COURSE_REMINDER, xiaoAiOk && scheduleOk && updated.xiaoAiTakeoverCourseReminder)
+            .put(HookJsonKeys.XIAOAI_HIDE_MUSIC_ADS, xiaoAiOk && purifyOk && updated.xiaoAiHideMusicAds)
+            .put(HookJsonKeys.XIAOAI_CUSTOM_MUSIC_SOURCES, xiaoAiOk && purifyOk && updated.xiaoAiCustomMusicSources)
             .put(
                 HookJsonKeys.XIAOAI_MUSIC_INCLUDE_PACKAGES,
                 JSONArray(updated.xiaoAiMusicIncludePackages.sorted())
@@ -110,8 +115,8 @@ object HostConfigJsonCodec {
                 HookJsonKeys.XIAOAI_MUSIC_EXCLUDE_PACKAGES,
                 JSONArray(updated.xiaoAiMusicExcludePackages.sorted())
             )
-            .put(HookJsonKeys.DESKCLOCK_INJECT_ALARM_CONTROL, clockOk && updated.deskClockInjectAlarmControl)
-            .put(HookJsonKeys.DESKCLOCK_SHOW_MANAGED_ALARM_HINT, clockOk && updated.deskClockShowManagedAlarmHint)
+            .put(HookJsonKeys.DESKCLOCK_INJECT_ALARM_CONTROL, clockOk && scheduleOk && updated.deskClockInjectAlarmControl)
+            .put(HookJsonKeys.DESKCLOCK_SHOW_MANAGED_ALARM_HINT, clockOk && scheduleOk && updated.deskClockShowManagedAlarmHint)
             .put(HookJsonKeys.PASSKEY_SYSTEM_SERVER, effPasskeySystem)
             .put(HookJsonKeys.PASSKEY_SETTINGS, effPasskeySettings)
             .put(HookJsonKeys.PASSKEY_SECURITY_CENTER, effPasskeySecurity)
@@ -364,6 +369,10 @@ object HostConfigJsonCodec {
             old.hostVerboseLogExpiresAtMs != new.hostVerboseLogExpiresAtMs ||
             old.systemUiIcons != new.systemUiIcons ||
             old.coolapk != new.coolapk ||
-            old.bilibili != new.bilibili
+            old.bilibili != new.bilibili ||
+            old.systemTweaksMasterEnabled != new.systemTweaksMasterEnabled ||
+            old.systemPurifyMasterEnabled != new.systemPurifyMasterEnabled ||
+            old.scheduleMasterEnabled != new.scheduleMasterEnabled ||
+            old.intentResolverMasterEnabled != new.intentResolverMasterEnabled
     }
 }

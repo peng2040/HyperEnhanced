@@ -363,4 +363,70 @@ class HostConfigJsonCodecTest {
         )
         assertTrue(JSONObject(HostConfigJsonCodec.buildHookConfigJson(oneMusicLeft)).getBoolean("superLyricMasterEnabled"))
     }
+
+    @Test
+    fun featureLevelMasterSwitches_doNotInterfereOnSharedHostPackages() {
+        val passkeyOff = ModulePreferences(
+            passkeyMasterEnabled = false,
+            systemMediaVolumeStepsEnabled = true,
+            settingsShowGoogleEntry = true,
+            securityCenterRestoreNetworkAssistant = true,
+            superLyricSystemServiceEnabled = true
+        )
+        val passkeyOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(passkeyOff))
+        assertFalse(passkeyOffJson.getBoolean("passkeyMasterEnabled"))
+        assertFalse(passkeyOffJson.getBoolean("passkeySystemServer"))
+        assertFalse(passkeyOffJson.getBoolean("passkeySettings"))
+        assertFalse(passkeyOffJson.getBoolean("passkeySecurityCenter"))
+        assertFalse(passkeyOffJson.getBoolean("passkeyScanner"))
+        assertTrue(passkeyOffJson.getBoolean("systemMediaVolumeStepsEnabled"))
+        assertTrue(passkeyOffJson.getBoolean("settingsShowGoogleEntry"))
+        assertTrue(passkeyOffJson.getBoolean("securityCenterRestoreNetworkAssistant"))
+        assertTrue(passkeyOffJson.getBoolean("superLyricSystemServiceEnabled"))
+
+        val tweaksOff = ModulePreferences(
+            systemTweaksMasterEnabled = false,
+            systemMediaVolumeStepsEnabled = true,
+            settingsShowGoogleEntry = true,
+            passkeySystemServer = true,
+            passkeySettings = true
+        )
+        val tweaksOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(tweaksOff))
+        assertFalse(tweaksOffJson.getBoolean("systemMediaVolumeStepsEnabled"))
+        assertFalse(tweaksOffJson.getBoolean("settingsShowGoogleEntry"))
+        assertTrue(tweaksOffJson.getBoolean("passkeySystemServer"))
+        assertTrue(tweaksOffJson.getBoolean("passkeySettings"))
+
+        val purifyOff = ModulePreferences(
+            systemPurifyMasterEnabled = false,
+            securityCenterRestoreNetworkAssistant = true,
+            contactsBlockBusinessHallAds = true,
+            xiaoAiHideMusicAds = true,
+            xiaoAiCustomMusicSources = true,
+            xiaoAiReviveAcademicImport = true,
+            xiaoAiTakeoverCourseReminder = true
+        )
+        val purifyOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(purifyOff))
+        assertFalse(purifyOffJson.getBoolean("securityCenterRestoreNetworkAssistant"))
+        assertFalse(purifyOffJson.getBoolean("contactsBlockBusinessHallAds"))
+        assertFalse(purifyOffJson.getBoolean("xiaoAiHideMusicAds"))
+        assertFalse(purifyOffJson.getBoolean("xiaoAiCustomMusicSources"))
+        assertTrue(purifyOffJson.getBoolean("xiaoAiReviveAcademicImport"))
+        assertTrue(purifyOffJson.getBoolean("xiaoAiTakeoverCourseReminder"))
+
+        val scheduleOff = ModulePreferences(
+            scheduleMasterEnabled = false,
+            calendarInjectIcsImport = true,
+            xiaoAiReviveAcademicImport = true,
+            deskClockInjectAlarmControl = true,
+            xiaoAiHideMusicAds = true,
+            xiaoAiCustomMusicSources = true
+        )
+        val scheduleOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(scheduleOff))
+        assertFalse(scheduleOffJson.getBoolean("calendarInjectIcsImport"))
+        assertFalse(scheduleOffJson.getBoolean("xiaoAiReviveAcademicImport"))
+        assertFalse(scheduleOffJson.getBoolean("deskClockInjectAlarmControl"))
+        assertTrue(scheduleOffJson.getBoolean("xiaoAiHideMusicAds"))
+        assertTrue(scheduleOffJson.getBoolean("xiaoAiCustomMusicSources"))
+    }
 }

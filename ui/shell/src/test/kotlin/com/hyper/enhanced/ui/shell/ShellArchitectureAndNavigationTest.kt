@@ -11,11 +11,17 @@ import com.hyper.enhanced.ui.shell.model.DEVELOPER_LOG_TAGS
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HyperRoute
+import com.hyper.enhanced.ui.shell.model.SystemFeatureGroup
+import com.hyper.enhanced.ui.shell.model.SystemFeatureIds
+import com.hyper.enhanced.ui.shell.model.buildRelatedFeatureLinks
 import com.hyper.enhanced.ui.shell.model.buildRelatedSettings
+import com.hyper.enhanced.ui.shell.model.buildSystemFeatureEntries
 import com.hyper.enhanced.ui.shell.model.computeEnabledFeatureCount
 import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
+import com.hyper.enhanced.ui.shell.model.countSystemFeatureActive
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
+import com.hyper.enhanced.ui.shell.model.hostLogTagForFeature
 import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
@@ -50,6 +56,8 @@ class ShellArchitectureAndNavigationTest {
         val routes: List<HyperRoute> = listOf(
             HyperRoute.Main,
             HyperRoute.HostApp(HostCatalogRegistry.PKG_SETTINGS),
+            HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_UI_ICONS),
+            HyperRoute.SystemFeature(SystemFeatureIds.INTENT_RESOLVER),
             HyperRoute.ThemeSettings,
             HyperRoute.XiaoAiMusicSources,
             HyperRoute.DeveloperOptions(),
@@ -278,5 +286,76 @@ class ShellArchitectureAndNavigationTest {
             }
             assertFalse("${file.name} must use HyperSwitchPreference", bareSwitchRegex.containsMatchIn(content))
         }
+    }
+
+    @Test
+    fun systemFeatureCatalogCoversAllGroupsAndPlaceholderStaysDisabled() {
+        val env = HostEnvironmentSnapshot(
+            sdkInt = 37,
+            hyperOsVersion = "HyperOS 4.0",
+            lsposedActive = true,
+            xiaoAiInstalled = true,
+            calendarInstalled = true,
+            deskClockInstalled = true,
+            settingsVersion = "17",
+            miuiHomeVersion = "8.01",
+            securityCenterVersion = "11.0",
+            scannerVersion = "14.0",
+            contactsVersion = "17.0",
+            lsposedScopes = setOf(
+                "android",
+                HostCatalogRegistry.PKG_SYSTEMUI,
+                HostCatalogRegistry.PKG_MIUI_HOME,
+                HostCatalogRegistry.PKG_SETTINGS,
+                HostCatalogRegistry.PKG_SECURITY_CENTER,
+                HostCatalogRegistry.PKG_XIAOMI_SCANNER,
+                HostCatalogRegistry.PKG_CONTACTS,
+                HostCatalogRegistry.PKG_CALENDAR,
+                HostCatalogRegistry.PKG_XIAOAI,
+                HostCatalogRegistry.PKG_DESKCLOCK
+            )
+        )
+        val entries = buildSystemFeatureEntries(env, ModulePreferences())
+        assertEquals(8, entries.size)
+        assertEquals(
+            setOf(
+                SystemFeatureGroup.VISUAL_INTERACTION,
+                SystemFeatureGroup.SYSTEM_SECURITY,
+                SystemFeatureGroup.PRODUCTIVITY_EXT
+            ),
+            entries.map { it.group }.toSet()
+        )
+
+        val intentEntry = entries.first { it.featureId == SystemFeatureIds.INTENT_RESOLVER }
+        assertTrue(intentEntry.isPlaceholder)
+        assertEquals(HookBadgeState.DISABLED, intentEntry.badgeState)
+        assertEquals("待接入", intentEntry.badgeText)
+        assertEquals(0, countSystemFeatureActive(SystemFeatureIds.INTENT_RESOLVER, ModulePreferences(intentResolverMasterEnabled = true), env))
+
+        assertEquals("SystemUI", hostLogTagForFeature(SystemFeatureIds.SYSTEM_UI_ICONS))
+        assertEquals("Passkey", hostLogTagForFeature(SystemFeatureIds.PASSKEY))
+        assertEquals("SuperLyric", hostLogTagForFeature(SystemFeatureIds.SUPER_LYRIC))
+
+        val passkeyOffPrefs = ModulePreferences(
+            passkeyMasterEnabled = false,
+            systemMediaVolumeStepsEnabled = true,
+            settingsShowGoogleEntry = true
+        )
+        assertEquals(0, countSystemFeatureActive(SystemFeatureIds.PASSKEY, passkeyOffPrefs, env))
+        assertEquals(2, countSystemFeatureActive(SystemFeatureIds.SYSTEM_TWEAKS, passkeyOffPrefs, env))
+
+        val musicLinks = buildRelatedFeatureLinks(
+            featureId = SystemFeatureIds.SUPER_LYRIC,
+            installedMusicPackages = setOf("com.miui.player", "com.netease.cloudmusic"),
+            isFirstPartyOnly = false
+        )
+        assertEquals(2, musicLinks.size)
+        assertTrue(
+            buildRelatedFeatureLinks(
+                featureId = SystemFeatureIds.SUPER_LYRIC,
+                installedMusicPackages = setOf("com.miui.player"),
+                isFirstPartyOnly = true
+            ).isEmpty()
+        )
     }
 }

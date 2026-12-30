@@ -23,6 +23,8 @@ data class GlobalPrefs(
 
 data class SystemTweaksPrefs(
     val systemMasterEnabled: Boolean = true,
+    val systemTweaksMasterEnabled: Boolean = true,
+    val systemPurifyMasterEnabled: Boolean = true,
     val systemMediaVolumeStepsEnabled: Boolean = false,
     val systemMediaVolumeSteps: Int = DEFAULT_MEDIA_VOLUME_STEPS,
     val systemMediaVolumeSyncControlCenter: Boolean = true,
@@ -36,7 +38,12 @@ data class SystemTweaksPrefs(
     val contactsDisableOfflineConfig: Boolean = true
 )
 
+data class IntentResolverPrefs(
+    val intentResolverMasterEnabled: Boolean = false
+)
+
 data class SchedulePrefs(
+    val scheduleMasterEnabled: Boolean = true,
     val calendarMasterEnabled: Boolean = true,
     val xiaoAiMasterEnabled: Boolean = true,
     val deskClockMasterEnabled: Boolean = true,
@@ -216,7 +223,11 @@ data class ModulePreferences(
     val hostVerboseLogExpiresAtMs: Long = 0L,
     val systemUiIcons: SystemUiIconsPrefs = SystemUiIconsPrefs(),
     val coolapk: CoolApkPrefs = CoolApkPrefs(),
-    val bilibili: BilibiliPrefs = BilibiliPrefs()
+    val bilibili: BilibiliPrefs = BilibiliPrefs(),
+    val systemTweaksMasterEnabled: Boolean = true,
+    val systemPurifyMasterEnabled: Boolean = true,
+    val scheduleMasterEnabled: Boolean = true,
+    val intentResolverMasterEnabled: Boolean = false
 ) {
     val global: GlobalPrefs
         get() = GlobalPrefs(globalEnabled = globalEnabled)
@@ -224,6 +235,8 @@ data class ModulePreferences(
     val systemTweaks: SystemTweaksPrefs
         get() = SystemTweaksPrefs(
             systemMasterEnabled = systemMasterEnabled,
+            systemTweaksMasterEnabled = systemTweaksMasterEnabled,
+            systemPurifyMasterEnabled = systemPurifyMasterEnabled,
             systemMediaVolumeStepsEnabled = systemMediaVolumeStepsEnabled,
             systemMediaVolumeSteps = systemMediaVolumeSteps,
             systemMediaVolumeSyncControlCenter = systemMediaVolumeSyncControlCenter,
@@ -237,8 +250,12 @@ data class ModulePreferences(
             contactsDisableOfflineConfig = contactsDisableOfflineConfig
         )
 
+    val intentResolver: IntentResolverPrefs
+        get() = IntentResolverPrefs(intentResolverMasterEnabled = intentResolverMasterEnabled)
+
     val schedule: SchedulePrefs
         get() = SchedulePrefs(
+            scheduleMasterEnabled = scheduleMasterEnabled,
             calendarMasterEnabled = calendarMasterEnabled,
             xiaoAiMasterEnabled = xiaoAiMasterEnabled,
             deskClockMasterEnabled = deskClockMasterEnabled,
@@ -331,6 +348,8 @@ data class ModulePreferences(
 
     fun withSystemTweaks(slice: SystemTweaksPrefs): ModulePreferences = copy(
         systemMasterEnabled = slice.systemMasterEnabled,
+        systemTweaksMasterEnabled = slice.systemTweaksMasterEnabled,
+        systemPurifyMasterEnabled = slice.systemPurifyMasterEnabled,
         systemMediaVolumeStepsEnabled = slice.systemMediaVolumeStepsEnabled,
         systemMediaVolumeSteps = slice.systemMediaVolumeSteps,
         systemMediaVolumeSyncControlCenter = slice.systemMediaVolumeSyncControlCenter,
@@ -344,7 +363,12 @@ data class ModulePreferences(
         contactsDisableOfflineConfig = slice.contactsDisableOfflineConfig
     )
 
+    fun withIntentResolver(slice: IntentResolverPrefs): ModulePreferences = copy(
+        intentResolverMasterEnabled = slice.intentResolverMasterEnabled
+    )
+
     fun withSchedule(slice: SchedulePrefs): ModulePreferences = copy(
+        scheduleMasterEnabled = slice.scheduleMasterEnabled,
         calendarMasterEnabled = slice.calendarMasterEnabled,
         xiaoAiMasterEnabled = slice.xiaoAiMasterEnabled,
         deskClockMasterEnabled = slice.deskClockMasterEnabled,
@@ -450,7 +474,8 @@ data class ModulePreferences(
             developer: DeveloperPrefs = DeveloperPrefs(),
             systemUiIcons: SystemUiIconsPrefs = SystemUiIconsPrefs(),
             coolapk: CoolApkPrefs = CoolApkPrefs(),
-            bilibili: BilibiliPrefs = BilibiliPrefs()
+            bilibili: BilibiliPrefs = BilibiliPrefs(),
+            intentResolver: IntentResolverPrefs = IntentResolverPrefs()
         ): ModulePreferences = ModulePreferences()
             .withGlobal(global)
             .withSystemTweaks(systemTweaks)
@@ -465,5 +490,6 @@ data class ModulePreferences(
             .withSystemUiIcons(systemUiIcons)
             .withCoolApk(coolapk)
             .withBilibili(bilibili)
+            .withIntentResolver(intentResolver)
     }
 }

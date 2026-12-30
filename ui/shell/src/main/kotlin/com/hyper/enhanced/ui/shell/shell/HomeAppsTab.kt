@@ -27,8 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,9 @@ import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HostAppEntry
 import com.hyper.enhanced.ui.shell.model.ScopeDiagnostic
+import com.hyper.enhanced.ui.shell.model.SystemFeatureEntry
+import com.hyper.enhanced.ui.shell.model.SystemFeatureGroup
+import com.hyper.enhanced.ui.shell.model.buildSystemFeatureEntries
 import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
@@ -67,12 +72,12 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Key
-import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -82,6 +87,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private val CompactSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
+private val HOME_SEGMENTS = listOf("系统功能", "第三方应用")
 
 @Composable
 internal fun HyperSmallTitle(text: String) {
@@ -129,9 +135,11 @@ internal fun HomeAppsTab(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     bottomNavPadding: Dp,
-    listState: LazyListState = rememberLazyListState(),
+    systemListState: LazyListState = rememberLazyListState(),
+    thirdPartyListState: LazyListState = rememberLazyListState(),
     onRefreshEnv: () -> Unit,
     onToggleGlobalEnabled: (Boolean) -> Unit,
+    onOpenSystemFeature: (String) -> Unit,
     onOpenHostApp: (String) -> Unit,
     onRestartRegularScopes: () -> Unit,
     onRestartSystemUi: () -> Unit,
@@ -141,6 +149,11 @@ internal fun HomeAppsTab(
     val scrollBehavior = MiuixScrollBehavior()
     val focusManager = LocalFocusManager.current
     var pendingPowerAction by remember { mutableStateOf<PowerMenuAction?>(null) }
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
+    val effectiveSegment = if (isFirstPartyOnly) 0 else selectedSegment.coerceIn(0, 1)
+    val isSearching = searchQuery.trim().isNotEmpty()
+    val activeListState = if (effectiveSegment == 1 && !isSearching) thirdPartyListState else systemListState
+
     val powerMenuEntry = remember {
         DropdownEntry(
             items = PowerMenuAction.entries.map { action ->
@@ -238,96 +251,13 @@ internal fun HomeAppsTab(
         label = "heroWatermarkAlpha"
     )
 
-    val systemActive = if (globalEnabled && prefs.systemMasterEnabled) {
-        listOf(
-            prefs.passkeySystemServer,
-            prefs.superLyricSystemServiceEnabled,
-            prefs.systemMediaVolumeStepsEnabled
-        ).count { it }
-    } else 0
-    val systemUiActive = if (globalEnabled && prefs.systemUiIcons.systemUiMasterEnabled) {
-        prefs.systemUiIcons.activeGroupCount()
-    } else 0
-    val systemUiTargets = remember(prefs.globalEnabled, prefs.systemUiIcons, systemUiActive) {
-        if (!prefs.globalEnabled || !prefs.systemUiIcons.systemUiMasterEnabled || systemUiActive == 0) emptyList()
-        else listOf(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH))
+    val systemFeatures = remember(env, prefs) {
+        buildSystemFeatureEntries(env, prefs)
     }
-    val systemTargets = remember(prefs) {
-        if (!prefs.globalEnabled || !prefs.systemMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.passkeySystemServer) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.PKG_SYSTEM))
-            }
-            if (prefs.superLyricSystemServiceEnabled) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH))
-            }
-            if (prefs.systemMediaVolumeStepsEnabled) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH))
-                if (prefs.systemMediaVolumeSyncControlCenter) {
-                    add(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH))
-                }
-            }
-        }
+
+    val superLyricInstalledVersions = remember(env) {
+        env?.installedSuperLyricMusicVersions.orEmpty()
     }
-    val settingsTargets = remember(prefs) {
-        if (!prefs.globalEnabled || !prefs.settingsMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.passkeySettings) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SETTINGS, HostCatalogRegistry.PKG_SETTINGS))
-            }
-            if (prefs.settingsShowGoogleEntry) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SETTINGS, HostCatalogRegistry.KEY_SETTINGS_HEALTH))
-            }
-        }
-    }
-    val settingsActive = settingsTargets.size
-    val homeActive = if (globalEnabled && prefs.miuiHomeMasterEnabled && prefs.miuiHomeFixPredictiveBack) 1 else 0
-    val calActive = if (globalEnabled && prefs.calendarMasterEnabled) {
-        listOf(
-            prefs.calendarInjectIcsImport,
-            prefs.calendarInjectPresets,
-            prefs.calendarInjectExport
-        ).count { it }
-    } else 0
-    val xiaoAiActive = if (globalEnabled && prefs.xiaoAiMasterEnabled) {
-        listOf(
-            prefs.xiaoAiReviveAcademicImport,
-            prefs.xiaoAiTakeoverCourseReminder,
-            prefs.xiaoAiHideMusicAds,
-            prefs.xiaoAiCustomMusicSources
-        ).count { it }
-    } else 0
-    val clockActive = if (globalEnabled && prefs.deskClockMasterEnabled) {
-        listOf(
-            prefs.deskClockInjectAlarmControl,
-            prefs.deskClockShowManagedAlarmHint
-        ).count { it }
-    } else 0
-    val secTargets = remember(prefs) {
-        if (!prefs.globalEnabled || !prefs.securityCenterMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.passkeySecurityCenter) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SECURITY_CENTER, HostCatalogRegistry.PKG_SECURITY_CENTER))
-            }
-            if (prefs.securityCenterRestoreNetworkAssistant) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_SECURITY_CENTER, HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH))
-            }
-        }
-    }
-    val secActive = secTargets.size
-    val scannerActive = if (globalEnabled && prefs.scannerMasterEnabled && prefs.passkeyScanner) 1 else 0
-    val contactsTargets = remember(prefs) {
-        if (!prefs.globalEnabled || !prefs.contactsMasterEnabled) emptyList()
-        else buildList {
-            if (prefs.contactsBlockBusinessHallAds) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.PKG_CONTACTS))
-            }
-            if (prefs.contactsDisableOfflineConfig) {
-                add(HealthCheckTarget(HostCatalogRegistry.PKG_CONTACTS, HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH))
-            }
-        }
-    }
-    val contactsActive = contactsTargets.size
     val fanqieActive = if (globalEnabled && prefs.fanqieMasterEnabled) {
         listOf(
             prefs.fanqieBlockAds,
@@ -342,232 +272,33 @@ internal fun HomeAppsTab(
     val bilibiliActive = if (globalEnabled && prefs.bilibili.bilibiliMasterEnabled) {
         countBilibiliActiveFeatures(prefs.bilibili)
     } else 0
-    val superLyricInstalledVersions = remember(env) {
-        env?.installedSuperLyricMusicVersions.orEmpty()
-    }
 
-    val (systemApps, thirdPartyApps) = remember(
+    val (thirdPartyPurifyApps, thirdPartyMusicApps) = remember(
         env,
         globalEnabled,
+        isFirstPartyOnly,
         prefs.superLyricDisabledApps,
-        systemActive,
-        systemTargets,
-        systemUiActive,
-        systemUiTargets,
-        settingsActive,
-        settingsTargets,
-        homeActive,
-        calActive,
-        xiaoAiActive,
-        clockActive,
-        secActive,
-        secTargets,
-        scannerActive,
-        contactsActive,
-        contactsTargets,
         fanqieActive,
         coolapkActive,
         bilibiliActive,
         superLyricInstalledVersions
     ) {
-        val systemDiag = diagnoseAppScopes(env, systemActive, systemTargets)
-        val systemUiDiag = diagnoseAppScopes(env, systemUiActive, systemUiTargets)
-        val settingsDiag = diagnoseAppScopes(env, settingsActive, settingsTargets)
-        val homeDiag = diagnoseAppScopes(env, homeActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_MIUI_HOME)))
-        val calDiag = diagnoseAppScopes(env, calActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_CALENDAR)))
-        val xiaoAiDiag = diagnoseAppScopes(env, xiaoAiActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_XIAOAI)))
-        val clockDiag = diagnoseAppScopes(env, clockActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_DESKCLOCK)))
-        val secDiag = diagnoseAppScopes(env, secActive, secTargets)
-        val scannerDiag = diagnoseAppScopes(env, scannerActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_XIAOMI_SCANNER)))
-        val contactsDiag = diagnoseAppScopes(env, contactsActive, contactsTargets)
-        val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_FANQIE)))
-        val coolapkDiag = diagnoseAppScopes(env, coolapkActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_COOLAPK)))
-        val bilibiliDiag = diagnoseAppScopes(env, bilibiliActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_BILIBILI)))
+        if (isFirstPartyOnly) return@remember emptyList<HostAppEntry>() to emptyList<HostAppEntry>()
 
         fun ScopeDiagnostic.toRowBadgeState(): HookBadgeState =
             if (badgeState == HookBadgeState.FAILED && isPartial) HookBadgeState.PARTIAL else badgeState
 
-        val miuiPlayerPkg = "com.miui.player"
-        fun musicAppEntry(pkg: String): HostAppEntry? {
-            val installedVer = superLyricInstalledVersions[pkg] ?: return null
-            val spec = HostCatalogRegistry.findMusicApp(pkg) ?: return null
-            val active = if (globalEnabled && pkg !in prefs.superLyricDisabledApps) 1 else 0
-            val diag = diagnoseAppScopes(env, active, listOf(HealthCheckTarget(pkg)))
-            return HostAppEntry(
-                packageName = pkg,
-                displayName = spec.displayName,
-                subtitle = pkg,
-                verifiedVersion = "SuperLyric 4.2",
-                installedVersion = installedVer,
-                installed = true,
-                keywords = "${spec.displayName} $pkg 超级歌词 superlyric 歌词 ${spec.acquireMode.label}",
-                badgeText = "$active/1",
-                badgeState = diag.toRowBadgeState(),
-                failureSummary = diag.shortSummary
-            )
-        }
+        val fanqieDiag = diagnoseAppScopes(env, fanqieActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_FANQIE)))
+        val coolapkDiag = diagnoseAppScopes(env, coolapkActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_COOLAPK)))
+        val bilibiliDiag = diagnoseAppScopes(env, bilibiliActive, listOf(HealthCheckTarget(HostCatalogRegistry.PKG_BILIBILI)))
 
-        val sysList = buildList {
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_SYSTEM,
-                    displayName = "系统框架",
-                    subtitle = HostCatalogRegistry.PKG_SYSTEM,
-                    verifiedVersion = "HyperOS 4 / Android 17",
-                    installedVersion = env?.let {
-                        "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
-                    } ?: "检测中",
-                    installed = true,
-                    keywords = "系统框架 system system_server 通行密钥 passkey fido gms 超级歌词 superlyric 歌词 超级岛 hyperlyric 媒体音量 音量阶数 volume steps 控制中心",
-                    badgeText = "$systemActive/3",
-                    badgeState = systemDiag.toRowBadgeState(),
-                    failureSummary = systemDiag.shortSummary,
-                    customSymbol = MiuixIcons.Symbol.Layers
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_SYSTEMUI,
-                    displayName = "系统界面",
-                    subtitle = HostCatalogRegistry.PKG_SYSTEMUI,
-                    verifiedVersion = "HyperOS 4 / Android 17",
-                    installedVersion = env?.let {
-                        "Android ${it.androidVersion.ifBlank { "?" }} / ${it.hyperOsVersion.ifBlank { "HyperOS" }}"
-                    } ?: "检测中",
-                    installed = true,
-                    keywords = "系统界面 systemui 状态栏 图标 图标调整 图标美化 双排信号 自定义wifi 电池 组合图标 左侧容器 hyper helper",
-                    badgeText = "$systemUiActive/3",
-                    badgeState = systemUiDiag.toRowBadgeState(),
-                    failureSummary = systemUiDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_SETTINGS,
-                    displayName = "设置",
-                    verifiedVersion = "HyperOS 4",
-                    installedVersion = env?.settingsVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.settingsVersion?.isNotBlank() ?: true,
-                    keywords = "设置 系统设置 settings google gms 谷歌 显示 google 设置 hyper helper 通行密钥 passkey 自动填充",
-                    badgeText = "$settingsActive/2",
-                    badgeState = settingsDiag.toRowBadgeState(),
-                    failureSummary = settingsDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_MIUI_HOME,
-                    displayName = "系统桌面",
-                    verifiedVersion = "HyperOS 4 (8.01.02.9262)",
-                    installedVersion = env?.miuiHomeVersion.orEmpty().ifBlank { "未安装" },
-                    installed = env?.miuiHomeVersion?.isNotBlank() ?: true,
-                    keywords = "系统桌面 桌面 miuihome launcher 预测性返回 返回手势 predictive back 手势 hyper helper",
-                    badgeText = "$homeActive/1",
-                    badgeState = homeDiag.toRowBadgeState(),
-                    failureSummary = homeDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_CALENDAR,
-                    displayName = "日历",
-                    verifiedVersion = "18.0.1.36",
-                    installedVersion = env?.calendarVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.calendarInstalled ?: true,
-                    keywords = "日历 calendar ics 导入 导出 预设 合订集 历史上的今天 农历 节假日",
-                    badgeText = "$calActive/3",
-                    badgeState = calDiag.toRowBadgeState(),
-                    failureSummary = calDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_XIAOAI,
-                    displayName = "超级小爱",
-                    verifiedVersion = "HyperOS 4",
-                    installedVersion = env?.xiaoAiVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.xiaoAiInstalled ?: true,
-                    keywords = "超级小爱 小爱 课程表 教务 教务网站导入 课程提醒 voiceassist ics 闹钟 倒计时 音乐 音乐播放源 播放源 去广告 推广 md3music 本地音乐",
-                    badgeText = "$xiaoAiActive/4",
-                    badgeState = xiaoAiDiag.toRowBadgeState(),
-                    failureSummary = xiaoAiDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_DESKCLOCK,
-                    displayName = "时钟",
-                    verifiedVersion = "18.28.0",
-                    installedVersion = env?.deskClockVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.deskClockInstalled ?: true,
-                    keywords = "时钟 闹钟 deskclock 早八 课表联动 倒计时 防呆 托管闹钟 折叠 收纳 徽标",
-                    badgeText = "$clockActive/2",
-                    badgeState = clockDiag.toRowBadgeState(),
-                    failureSummary = clockDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_SECURITY_CENTER,
-                    displayName = "手机管家",
-                    verifiedVersion = "HyperOS 4",
-                    installedVersion = env?.securityCenterVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.securityCenterVersion?.isNotBlank() ?: true,
-                    keywords = "手机管家 安全中心 securitycenter 网络助手 流量 自动校正 剩余流量 控制中心 运营商 通行密钥 passkey 防重置 自动填充 凭据管理",
-                    badgeText = "$secActive/2",
-                    badgeState = secDiag.toRowBadgeState(),
-                    failureSummary = secDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_XIAOMI_SCANNER,
-                    displayName = "扫一扫",
-                    verifiedVersion = "HyperOS 4",
-                    installedVersion = env?.scannerVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.scannerVersion?.isNotBlank() ?: true,
-                    keywords = "扫一扫 扫码 scanner 通行密钥 passkey fido 二维码",
-                    badgeText = "$scannerActive/1",
-                    badgeState = scannerDiag.toRowBadgeState(),
-                    failureSummary = scannerDiag.shortSummary
-                )
-            )
-            add(
-                HostAppEntry(
-                    packageName = HostCatalogRegistry.PKG_CONTACTS,
-                    displayName = "通讯录与拨号",
-                    verifiedVersion = "HyperOS 4",
-                    installedVersion = env?.contactsVersion.orEmpty().ifBlank { "未知" },
-                    installed = env?.contactsVersion?.isNotBlank() ?: true,
-                    keywords = "通讯录 拨号 电话 小米营业厅 营业厅 广告 去广告 充话费 更多服务 0元领副卡 离线 下线 红色提示 套餐查询 话费提醒 余额 流量 contacts businesshall hyperceiler",
-                    badgeText = "$contactsActive/2",
-                    badgeState = contactsDiag.toRowBadgeState(),
-                    failureSummary = contactsDiag.shortSummary
-                )
-            )
-            if (!isFirstPartyOnly) {
-                musicAppEntry(miuiPlayerPkg)?.let(::add)
-            }
-        }
-
-        val thirdPartyMusic = if (isFirstPartyOnly) {
-            emptyList()
-        } else {
-            HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS
-                .filter { it.packageName != miuiPlayerPkg && it.packageName in superLyricInstalledVersions }
-                .sortedBy { it.displayName.lowercase() }
-                .mapNotNull { musicAppEntry(it.packageName) }
-        }
-
-        val thirdList = if (isFirstPartyOnly) {
-            emptyList()
-        } else {
-            buildList {
+        val purifyList = buildList {
             if (env == null || env.fanqieInstalled) {
                 add(
                     HostAppEntry(
                         packageName = HostCatalogRegistry.PKG_FANQIE,
                         displayName = "番茄小说",
+                        subtitle = HostCatalogRegistry.PKG_FANQIE,
                         verifiedVersion = "7.4.3.32",
                         installedVersion = env?.fanqieVersion.orEmpty().ifBlank { "未知" },
                         installed = env?.fanqieInstalled ?: true,
@@ -583,6 +314,7 @@ internal fun HomeAppsTab(
                     HostAppEntry(
                         packageName = HostCatalogRegistry.PKG_COOLAPK,
                         displayName = "酷安",
+                        subtitle = HostCatalogRegistry.PKG_COOLAPK,
                         verifiedVersion = "16.6.1 ~ 16.7.5",
                         installedVersion = env?.coolapkVersion.orEmpty().ifBlank { "未知" },
                         installed = env?.coolapkInstalled ?: true,
@@ -598,6 +330,7 @@ internal fun HomeAppsTab(
                     HostAppEntry(
                         packageName = HostCatalogRegistry.PKG_BILIBILI,
                         displayName = "哔哩哔哩",
+                        subtitle = HostCatalogRegistry.PKG_BILIBILI,
                         verifiedVersion = "7.x ~ 8.x",
                         installedVersion = env?.bilibiliVersion.orEmpty().ifBlank { "未知" },
                         installed = env?.bilibiliInstalled ?: true,
@@ -608,30 +341,66 @@ internal fun HomeAppsTab(
                     )
                 )
             }
-                addAll(thirdPartyMusic)
-            }
         }
-        sysList to thirdList
+
+        val musicList = HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS
+            .filter { it.packageName in superLyricInstalledVersions }
+            .sortedBy { it.displayName.lowercase() }
+            .mapNotNull { spec ->
+                val installedVer = superLyricInstalledVersions[spec.packageName] ?: return@mapNotNull null
+                val active = if (globalEnabled && spec.packageName !in prefs.superLyricDisabledApps) 1 else 0
+                val diag = diagnoseAppScopes(env, active, listOf(HealthCheckTarget(spec.packageName)))
+                HostAppEntry(
+                    packageName = spec.packageName,
+                    displayName = spec.displayName,
+                    subtitle = spec.packageName,
+                    verifiedVersion = "SuperLyric 4.2",
+                    installedVersion = installedVer,
+                    installed = true,
+                    keywords = "${spec.displayName} ${spec.packageName} 超级歌词 superlyric 歌词 ${spec.acquireMode.label}",
+                    badgeText = "$active/1",
+                    badgeState = diag.toRowBadgeState(),
+                    failureSummary = diag.shortSummary
+                )
+            }
+
+        purifyList to musicList
     }
 
-    val filteredSystemApps = remember(systemApps, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) systemApps
-        else systemApps.filter {
-            it.displayName.lowercase().contains(q) ||
-                it.packageName.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.keywords.lowercase().contains(q)
+    val normalizedQuery = searchQuery.trim().lowercase()
+    val filteredSystemFeatures = remember(systemFeatures, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) systemFeatures
+        else systemFeatures.filter { entry ->
+            entry.displayName.lowercase().contains(normalizedQuery) ||
+                entry.subtitle.lowercase().contains(normalizedQuery) ||
+                entry.group.title.lowercase().contains(normalizedQuery) ||
+                entry.keywords.lowercase().contains(normalizedQuery) ||
+                entry.scopePackages.any { it.lowercase().contains(normalizedQuery) }
         }
     }
-    val filteredThirdPartyApps = remember(thirdPartyApps, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) thirdPartyApps
-        else thirdPartyApps.filter {
-            it.displayName.lowercase().contains(q) ||
-                it.packageName.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.keywords.lowercase().contains(q)
+    val filteredPurifyApps = remember(thirdPartyPurifyApps, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) thirdPartyPurifyApps
+        else thirdPartyPurifyApps.filter { app ->
+            app.displayName.lowercase().contains(normalizedQuery) ||
+                app.packageName.lowercase().contains(normalizedQuery) ||
+                app.subtitle.lowercase().contains(normalizedQuery) ||
+                app.keywords.lowercase().contains(normalizedQuery)
+        }
+    }
+    val filteredMusicApps = remember(thirdPartyMusicApps, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) thirdPartyMusicApps
+        else thirdPartyMusicApps.filter { app ->
+            app.displayName.lowercase().contains(normalizedQuery) ||
+                app.packageName.lowercase().contains(normalizedQuery) ||
+                app.subtitle.lowercase().contains(normalizedQuery) ||
+                app.keywords.lowercase().contains(normalizedQuery)
+        }
+    }
+
+    val groupedSystemFeatures = remember(filteredSystemFeatures) {
+        SystemFeatureGroup.entries.mapNotNull { group ->
+            val items = filteredSystemFeatures.filter { it.group == group }
+            if (items.isEmpty()) null else group to items
         }
     }
 
@@ -665,7 +434,7 @@ internal fun HomeAppsTab(
             }
         ) { innerPadding ->
             LazyColumn(
-                state = listState,
+                state = activeListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -675,7 +444,7 @@ internal fun HomeAppsTab(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
+                item(key = "home_hero_card") {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -761,66 +530,177 @@ internal fun HomeAppsTab(
                     }
                 }
 
-                item {
+                item(key = "home_search_field") {
                     InputField(
                         query = searchQuery,
                         onQueryChange = onSearchQueryChange,
                         onSearch = { focusManager.clearFocus() },
                         expanded = false,
                         onExpandedChange = {},
-                        label = "搜索应用名、包名或增强功能",
+                        label = if (isFirstPartyOnly) {
+                            "搜索功能名称、包名或关键字"
+                        } else {
+                            "搜索系统功能、应用名或包名"
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
                     )
                 }
 
-                if (filteredSystemApps.isEmpty() && filteredThirdPartyApps.isEmpty()) {
-                    item {
-                        HyperCeilerCard(
+                if (!isFirstPartyOnly && !isSearching) {
+                    item(key = "home_segment_tabs") {
+                        TabRowWithContour(
+                            tabs = HOME_SEGMENTS,
+                            selectedTabIndex = effectiveSegment,
+                            onTabSelected = { selectedSegment = it },
+                            maxWidth = 280.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = "未找到匹配的应用",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                                .padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+
+                if (isSearching) {
+                    if (groupedSystemFeatures.isEmpty() && filteredPurifyApps.isEmpty() && filteredMusicApps.isEmpty()) {
+                        item(key = "home_search_empty") {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Text(
+                                    text = "未找到匹配的功能或应用",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                        }
+                    } else {
+                        groupedSystemFeatures.forEach { (group, items) ->
+                            item(key = "search_sys_title_${group.name}") {
+                                HyperSmallTitle(text = group.title)
+                            }
+                            item(key = "search_sys_card_${group.name}") {
+                                HyperCeilerCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    items.forEach { feature ->
+                                        SystemFeatureRow(
+                                            entry = feature,
+                                            onClick = { onOpenSystemFeature(feature.featureId) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (filteredPurifyApps.isNotEmpty()) {
+                            item(key = "search_purify_title") { HyperSmallTitle(text = "应用净化") }
+                            item(key = "search_purify_card") {
+                                HyperCeilerCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    filteredPurifyApps.forEach { app ->
+                                        HostAppRow(
+                                            entry = app,
+                                            onClick = { onOpenHostApp(app.packageName) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (filteredMusicApps.isNotEmpty()) {
+                            item(key = "search_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
+                            item(key = "search_music_card") {
+                                HyperCeilerCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    filteredMusicApps.forEach { app ->
+                                        HostAppRow(
+                                            entry = app,
+                                            onClick = { onOpenHostApp(app.packageName) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                } else {
-                    if (filteredSystemApps.isNotEmpty()) {
-                        item { HyperSmallTitle(text = "系统应用与框架") }
-                        item {
+                } else if (effectiveSegment == 0) {
+                    groupedSystemFeatures.forEach { (group, items) ->
+                        item(key = "sys_title_${group.name}") {
+                            HyperSmallTitle(text = group.title)
+                        }
+                        item(key = "sys_card_${group.name}") {
                             HyperCeilerCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
                             ) {
-                                filteredSystemApps.forEach { app ->
-                                    HostAppRow(
-                                        entry = app,
-                                        onClick = { onOpenHostApp(app.packageName) }
+                                items.forEach { feature ->
+                                    SystemFeatureRow(
+                                        entry = feature,
+                                        onClick = { onOpenSystemFeature(feature.featureId) }
                                     )
                                 }
                             }
                         }
                     }
-                    if (filteredThirdPartyApps.isNotEmpty()) {
-                        item { HyperSmallTitle(text = "第三方应用") }
-                        item {
+                } else {
+                    if (thirdPartyPurifyApps.isEmpty() && thirdPartyMusicApps.isEmpty()) {
+                        item(key = "third_party_empty") {
                             HyperCeilerCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
                             ) {
-                                filteredThirdPartyApps.forEach { app ->
-                                    HostAppRow(
-                                        entry = app,
-                                        onClick = { onOpenHostApp(app.packageName) }
-                                    )
+                                Text(
+                                    text = "未检测到已适配的第三方应用或音乐播放器",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                        }
+                    } else {
+                        if (thirdPartyPurifyApps.isNotEmpty()) {
+                            item(key = "third_purify_title") { HyperSmallTitle(text = "应用净化") }
+                            item(key = "third_purify_card") {
+                                HyperCeilerCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    thirdPartyPurifyApps.forEach { app ->
+                                        HostAppRow(
+                                            entry = app,
+                                            onClick = { onOpenHostApp(app.packageName) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (thirdPartyMusicApps.isNotEmpty()) {
+                            item(key = "third_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
+                            item(key = "third_music_card") {
+                                HyperCeilerCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    thirdPartyMusicApps.forEach { app ->
+                                        HostAppRow(
+                                            entry = app,
+                                            onClick = { onOpenHostApp(app.packageName) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -870,6 +750,71 @@ internal fun HomeAppsTab(
 }
 
 @Composable
+private fun SystemFeatureRow(
+    entry: SystemFeatureEntry,
+    onClick: () -> Unit
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+
+    val isWarningOrFailed = (entry.badgeState == HookBadgeState.FAILED || entry.badgeState == HookBadgeState.PARTIAL) &&
+        !entry.failureSummary.isNullOrBlank()
+    val summaryText = if (isWarningOrFailed) entry.failureSummary.orEmpty() else entry.subtitle
+    val summaryColor = when (entry.badgeState) {
+        HookBadgeState.FAILED -> if (isWarningOrFailed) {
+            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828))
+        } else {
+            BasicComponentDefaults.summaryColor()
+        }
+        HookBadgeState.PARTIAL -> if (isWarningOrFailed) {
+            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309))
+        } else {
+            BasicComponentDefaults.summaryColor()
+        }
+        else -> BasicComponentDefaults.summaryColor()
+    }
+
+    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, isDark)
+    val iconTint = if (entry.isPlaceholder) {
+        MiuixTheme.colorScheme.onSurfaceVariantSummary
+    } else {
+        MiuixTheme.colorScheme.primary
+    }
+
+    ArrowPreference(
+        title = entry.displayName,
+        summary = summaryText,
+        summaryColor = summaryColor,
+        startAction = {
+            Box(
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(neutralBadgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Symbol(
+                    symbol = entry.symbol,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        },
+        endActions = {
+            HyperStatusBadge(
+                text = entry.badgeText,
+                containerColor = badgeBg,
+                contentColor = badgeFg,
+                modifier = Modifier.widthIn(min = 42.dp)
+            )
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
 private fun HostAppRow(
     entry: HostAppEntry,
     onClick: () -> Unit
@@ -895,28 +840,7 @@ private fun HostAppRow(
         else -> BasicComponentDefaults.summaryColor()
     }
 
-    val (badgeBg, badgeFg) = when (entry.badgeState) {
-        HookBadgeState.ACTIVE -> if (isDark) {
-            Color(0xFF1D3D27) to Color(0xFF4ADE80)
-        } else {
-            Color(0xFFE6F4EA) to Color(0xFF1E7E34)
-        }
-        HookBadgeState.PARTIAL -> if (isDark) {
-            Color(0xFF362814) to Color(0xFFF5B94C)
-        } else {
-            Color(0xFFFFF4E2) to Color(0xFFB45309)
-        }
-        HookBadgeState.DISABLED -> if (isDark) {
-            Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
-        } else {
-            Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
-        }
-        HookBadgeState.FAILED -> if (isDark) {
-            Color(0xFF3F1D21) to Color(0xFFFF8A90)
-        } else {
-            Color(0xFFFDECEE) to Color(0xFFC62828)
-        }
-    }
+    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, isDark)
 
     ArrowPreference(
         title = entry.displayName,
@@ -960,4 +884,27 @@ private fun HostAppRow(
         },
         onClick = onClick
     )
+}
+
+private fun badgeColors(state: HookBadgeState, isDark: Boolean): Pair<Color, Color> = when (state) {
+    HookBadgeState.ACTIVE -> if (isDark) {
+        Color(0xFF1D3D27) to Color(0xFF4ADE80)
+    } else {
+        Color(0xFFE6F4EA) to Color(0xFF1E7E34)
+    }
+    HookBadgeState.PARTIAL -> if (isDark) {
+        Color(0xFF362814) to Color(0xFFF5B94C)
+    } else {
+        Color(0xFFFFF4E2) to Color(0xFFB45309)
+    }
+    HookBadgeState.DISABLED -> if (isDark) {
+        Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
+    } else {
+        Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+    }
+    HookBadgeState.FAILED -> if (isDark) {
+        Color(0xFF3F1D21) to Color(0xFFFF8A90)
+    } else {
+        Color(0xFFFDECEE) to Color(0xFFC62828)
+    }
 }

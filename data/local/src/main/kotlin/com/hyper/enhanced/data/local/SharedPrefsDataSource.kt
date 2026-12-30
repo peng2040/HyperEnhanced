@@ -227,6 +227,10 @@ class SharedPrefsDataSource(
             .putBoolean("bilibili_remove_feed_ads", updated.bilibili.bilibiliRemoveFeedAds)
             .putBoolean("bilibili_remove_dynamic_search_ads", updated.bilibili.bilibiliRemoveDynamicSearchAds)
             .putBoolean("bilibili_remove_player_detail_ads", updated.bilibili.bilibiliRemovePlayerDetailAds)
+            .putBoolean("feature_system_tweaks_master_enabled", updated.systemTweaksMasterEnabled)
+            .putBoolean("feature_system_purify_master_enabled", updated.systemPurifyMasterEnabled)
+            .putBoolean("feature_schedule_master_enabled", updated.scheduleMasterEnabled)
+            .putBoolean("feature_intent_resolver_master_enabled", updated.intentResolverMasterEnabled)
             .apply()
 
         _preferences.value = updated.copy(
@@ -372,7 +376,11 @@ class SharedPrefsDataSource(
                 bilibiliRemoveFeedAds = prefs.getBoolean("bilibili_remove_feed_ads", true),
                 bilibiliRemoveDynamicSearchAds = prefs.getBoolean("bilibili_remove_dynamic_search_ads", true),
                 bilibiliRemovePlayerDetailAds = prefs.getBoolean("bilibili_remove_player_detail_ads", true)
-            )
+            ),
+            systemTweaksMasterEnabled = prefs.getBoolean("feature_system_tweaks_master_enabled", true),
+            systemPurifyMasterEnabled = prefs.getBoolean("feature_system_purify_master_enabled", true),
+            scheduleMasterEnabled = prefs.getBoolean("feature_schedule_master_enabled", true),
+            intentResolverMasterEnabled = prefs.getBoolean("feature_intent_resolver_master_enabled", false)
         )
     }
 

@@ -14,6 +14,9 @@ sealed interface HyperRoute : NavKey {
     data class HostApp(val packageName: String) : HyperRoute
 
     @Serializable
+    data class SystemFeature(val featureId: String) : HyperRoute
+
+    @Serializable
     data object ThemeSettings : HyperRoute
 
     @Serializable
@@ -54,6 +57,90 @@ data class RelatedSettingLink(
     val title: String,
     val summary: String
 )
+
+data class RelatedFeatureLink(
+    val route: HyperRoute,
+    val title: String,
+    val summary: String
+)
+
+fun buildRelatedFeatureLinks(
+    featureId: String,
+    installedMusicPackages: Set<String>,
+    isFirstPartyOnly: Boolean = false
+): List<RelatedFeatureLink> = when (featureId) {
+    SystemFeatureIds.SYSTEM_UI_ICONS -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_TWEAKS),
+            title = "系统交互与微调",
+            summary = "管理媒体音量阶数及控制中心同步步长"
+        )
+    )
+    SystemFeatureIds.SYSTEM_TWEAKS -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_UI_ICONS),
+            title = "系统图标美化",
+            summary = "调整状态栏图标、双排信号与自定义 Wi-Fi"
+        ),
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.PASSKEY),
+            title = "通行密钥增强",
+            summary = "管理共享 system / settings 作用域的通行密钥修复"
+        )
+    )
+    SystemFeatureIds.PASSKEY -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_TWEAKS),
+            title = "系统交互与微调",
+            summary = "管理共享 system / settings 作用域的音量阶数与 Google 入口"
+        ),
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_PURIFY),
+            title = "系统应用净化与恢复",
+            summary = "管理手机管家网络助手与通讯录营业厅恢复"
+        )
+    )
+    SystemFeatureIds.SYSTEM_PURIFY -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SCHEDULE_REMINDER),
+            title = "课程表与提醒联动",
+            summary = "管理超级小爱课程表导入与课程提醒接管"
+        ),
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.PASSKEY),
+            title = "通行密钥增强",
+            summary = "管理手机管家防重置与通行密钥修复"
+        )
+    )
+    SystemFeatureIds.SCHEDULE_REMINDER -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_PURIFY),
+            title = "系统应用净化与恢复",
+            summary = "管理超级小爱音乐播放源去广告与本地扩展"
+        )
+    )
+    SystemFeatureIds.INTENT_RESOLVER -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_TWEAKS),
+            title = "系统交互与微调",
+            summary = "其他系统框架与设置微调选项"
+        )
+    )
+    SystemFeatureIds.SUPER_LYRIC -> {
+        if (isFirstPartyOnly) emptyList()
+        else HostCatalogRegistry.SUPERLYRIC_MUSIC_APPS
+            .filter { it.packageName in installedMusicPackages }
+            .sortedBy { it.displayName.lowercase() }
+            .map { spec ->
+                RelatedFeatureLink(
+                    route = HyperRoute.HostApp(spec.packageName),
+                    title = "${spec.displayName} · 超级歌词适配",
+                    summary = "管理该音乐应用的歌词提取开关"
+                )
+            }
+    }
+    else -> emptyList()
+}
 
 fun buildRelatedSettings(
     currentPackage: String,
