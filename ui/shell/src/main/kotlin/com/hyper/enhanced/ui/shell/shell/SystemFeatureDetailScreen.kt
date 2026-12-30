@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.DEFAULT_MEDIA_VOLUME_STEPS
@@ -76,7 +82,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -239,7 +244,7 @@ internal fun SystemFeatureDetailScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(44.dp)
                                         .clip(CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -464,41 +469,52 @@ internal fun SystemFeatureDetailScreen(
                                                 color = valueColor
                                             )
                                         }
+                                        val curveIsModified = previewCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT ||
+                                            prefs.miuiHomePredictiveBackCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+                                        val curveText = String.format(Locale.US, "%.1f×", previewCurvePercent / 100f)
                                         Row(
                                             modifier = Modifier
+                                                .heightIn(min = 44.dp)
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable(enabled = sliderEnabled) {
-                                                    if (previewCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT ||
-                                                        prefs.miuiHomePredictiveBackCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                                    ) {
-                                                        haptics.tick()
-                                                        previewCurvePercent = DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                                        onUpdatePrefs(
-                                                            prefs.copy(
-                                                                miuiHomePredictiveBackCurvePercent =
-                                                                    DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                                            )
+                                                .clickable(enabled = sliderEnabled && curveIsModified) {
+                                                    haptics.tick()
+                                                    previewCurvePercent = DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
+                                                    onUpdatePrefs(
+                                                        prefs.copy(
+                                                            miuiHomePredictiveBackCurvePercent =
+                                                                DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
                                                         )
+                                                    )
+                                                }
+                                                .semantics(mergeDescendants = true) {
+                                                    if (curveIsModified) {
+                                                        role = Role.Button
+                                                        contentDescription = "当前 $curveText，点击重置为 1.8×"
+                                                    } else {
+                                                        contentDescription = "当前 $curveText（默认值）"
                                                     }
                                                 }
-                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = String.format(Locale.US, "%.1f×", previewCurvePercent / 100f),
+                                                text = curveText,
                                                 style = MiuixTheme.textStyles.body2,
                                                 fontWeight = FontWeight.Medium,
                                                 color = valueColor
                                             )
-                                            Symbol(
-                                                symbol = MiuixIcons.Symbol.Next,
-                                                contentDescription = "重置为 1.8×",
-                                                tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            if (curveIsModified) {
+                                                Symbol(
+                                                    symbol = MiuixIcons.Symbol.Refresh,
+                                                    contentDescription = null,
+                                                    tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                     }
+                                    val curveLabel = String.format(Locale.US, "%.1f 倍", previewCurvePercent / 100f)
                                     Slider(
                                         value = previewCurvePercent.toFloat(),
                                         onValueChange = { raw ->
@@ -516,7 +532,12 @@ internal fun SystemFeatureDetailScreen(
                                                 )
                                             }
                                         },
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .semantics {
+                                                contentDescription = "非线性曲线强度"
+                                                stateDescription = curveLabel
+                                            }
                                     )
                                 }
                                 Column(
@@ -545,39 +566,49 @@ internal fun SystemFeatureDetailScreen(
                                                 color = valueColor
                                             )
                                         }
+                                        val distanceIsModified = previewDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP ||
+                                            prefs.miuiHomePredictiveBackDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+                                        val distanceText = "$previewDistanceDp dp"
                                         Row(
                                             modifier = Modifier
+                                                .heightIn(min = 44.dp)
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable(enabled = sliderEnabled) {
-                                                    if (previewDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP ||
-                                                        prefs.miuiHomePredictiveBackDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                                    ) {
-                                                        haptics.tick()
-                                                        previewDistanceDp = DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                                        onUpdatePrefs(
-                                                            prefs.copy(
-                                                                miuiHomePredictiveBackDistanceDp =
-                                                                    DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                                            )
+                                                .clickable(enabled = sliderEnabled && distanceIsModified) {
+                                                    haptics.tick()
+                                                    previewDistanceDp = DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
+                                                    onUpdatePrefs(
+                                                        prefs.copy(
+                                                            miuiHomePredictiveBackDistanceDp =
+                                                                DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
                                                         )
+                                                    )
+                                                }
+                                                .semantics(mergeDescendants = true) {
+                                                    if (distanceIsModified) {
+                                                        role = Role.Button
+                                                        contentDescription = "当前 $distanceText，点击重置为 280 dp"
+                                                    } else {
+                                                        contentDescription = "当前 $distanceText（默认值）"
                                                     }
                                                 }
-                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = "$previewDistanceDp dp",
+                                                text = distanceText,
                                                 style = MiuixTheme.textStyles.body2,
                                                 fontWeight = FontWeight.Medium,
                                                 color = valueColor
                                             )
-                                            Symbol(
-                                                symbol = MiuixIcons.Symbol.Next,
-                                                contentDescription = "重置为 280 dp",
-                                                tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            if (distanceIsModified) {
+                                                Symbol(
+                                                    symbol = MiuixIcons.Symbol.Refresh,
+                                                    contentDescription = null,
+                                                    tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Slider(
@@ -597,7 +628,12 @@ internal fun SystemFeatureDetailScreen(
                                                 )
                                             }
                                         },
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .semantics {
+                                                contentDescription = "满进度滑动距离"
+                                                stateDescription = "$previewDistanceDp dp"
+                                            }
                                     )
                                 }
                             }

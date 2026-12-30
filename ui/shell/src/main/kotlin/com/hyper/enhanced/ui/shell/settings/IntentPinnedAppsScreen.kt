@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +36,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -201,16 +207,22 @@ fun IntentPinnedAppsScreen(
                                     color = MiuixTheme.colorScheme.onSurface
                                 )
                                 if (pinnedList.isNotEmpty()) {
-                                    Text(
-                                        text = "清空",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MiuixTheme.colorScheme.primary,
+                                    Box(
                                         modifier = Modifier
+                                            .heightIn(min = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable { showClearDialog = true }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                            .semantics(mergeDescendants = true) { role = Role.Button }
+                                            .padding(horizontal = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "清空",
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MiuixTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                             Text(
@@ -275,11 +287,13 @@ fun IntentPinnedAppsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SmallOrderActionButton(
                                     text = "↑",
+                                    accessibilityLabel = "上移 $label",
                                     enabled = index > 0,
                                     bg = neutralBadgeBg,
+                                    isDark = isDark,
                                     onClick = {
                                         haptics.tick()
                                         val next = pinnedList.toMutableList()
@@ -290,8 +304,10 @@ fun IntentPinnedAppsScreen(
                                 )
                                 SmallOrderActionButton(
                                     text = "↓",
+                                    accessibilityLabel = "下移 $label",
                                     enabled = index < pinnedList.lastIndex,
                                     bg = neutralBadgeBg,
+                                    isDark = isDark,
                                     onClick = {
                                         haptics.tick()
                                         val next = pinnedList.toMutableList()
@@ -302,8 +318,11 @@ fun IntentPinnedAppsScreen(
                                 )
                                 SmallOrderActionButton(
                                     text = "移除",
+                                    accessibilityLabel = "移除 $label",
                                     enabled = true,
                                     bg = neutralBadgeBg,
+                                    isDark = isDark,
+                                    isDestructive = true,
                                     onClick = {
                                         haptics.tick()
                                         updatePinned(pinnedList.filterNot { it == pkg })
@@ -509,27 +528,47 @@ private fun AppIconBadge(
 @Composable
 private fun SmallOrderActionButton(
     text: String,
+    accessibilityLabel: String,
     enabled: Boolean,
     bg: Color,
+    isDark: Boolean,
+    isDestructive: Boolean = false,
     onClick: () -> Unit
 ) {
+    val containerColor = when {
+        !enabled -> bg.copy(alpha = 0.06f)
+        isDestructive -> if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+        else -> bg
+    }
+    val textColor = when {
+        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+        isDestructive -> if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+        else -> MiuixTheme.colorScheme.onSurface
+    }
     Box(
         modifier = Modifier
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) bg else bg.copy(alpha = 0.04f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = accessibilityLabel
+            },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) {
-                MiuixTheme.colorScheme.onSurface
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f)
-            }
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(containerColor)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = textColor
+            )
+        }
     }
 }

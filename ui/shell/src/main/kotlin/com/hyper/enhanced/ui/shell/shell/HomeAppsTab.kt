@@ -570,7 +570,7 @@ internal fun HomeAppsTab(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1070,7 +1070,7 @@ private fun SearchActionCapsule(
     ) {
         Row(
             modifier = Modifier
-                .height(45.dp)
+                .heightIn(min = 45.dp)
                 .widthIn(min = 45.dp)
                 .animateContentSize()
                 .padding(horizontal = if (isActive) 12.dp else 0.dp),

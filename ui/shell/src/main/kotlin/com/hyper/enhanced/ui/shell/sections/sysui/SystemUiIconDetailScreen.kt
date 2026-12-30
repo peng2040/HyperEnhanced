@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -57,7 +63,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -1094,16 +1099,26 @@ private fun LiveIntSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor, modifier = Modifier.weight(1f))
+            val isModified = clamped != defaultValue
             Row(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled) {
+                    .clickable(enabled = enabled && isModified) {
                         haptics.tick()
                         onCommit(defaultValue)
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .semantics(mergeDescendants = true) {
+                        if (isModified) {
+                            role = Role.Button
+                            contentDescription = "当前 $clamped，点击重置为默认值 $defaultValue"
+                        } else {
+                            contentDescription = "当前 $clamped（默认值）"
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = clamped.toString(),
@@ -1111,12 +1126,14 @@ private fun LiveIntSliderRow(
                     fontWeight = FontWeight.Medium,
                     color = valueColor
                 )
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Next,
-                    contentDescription = "恢复默认",
-                    tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
-                    modifier = Modifier.size(14.dp)
-                )
+                if (isModified) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = null,
+                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
         Slider(
@@ -1127,7 +1144,12 @@ private fun LiveIntSliderRow(
             valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
             enabled = enabled,
             onValueChangeFinished = { onCommit(clamped) },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = title
+                    stateDescription = clamped.toString()
+                }
         )
     }
 }
@@ -1286,31 +1308,45 @@ private fun LiveFloatSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor, modifier = Modifier.weight(1f))
+            val isModified = kotlin.math.abs(clamped - defaultValue) > 0.05f
+            val valueText = String.format(Locale.US, "%.1f%s", clamped, if (unit.isNotEmpty()) " $unit" else "")
             Row(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled) {
+                    .clickable(enabled = enabled && isModified) {
                         haptics.tick()
                         onCommit(defaultValue)
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .semantics(mergeDescendants = true) {
+                        if (isModified) {
+                            role = Role.Button
+                            contentDescription = "当前 $valueText，点击重置为默认值"
+                        } else {
+                            contentDescription = "当前 $valueText（默认值）"
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = String.format(Locale.US, "%.1f%s", clamped, if (unit.isNotEmpty()) " $unit" else ""),
+                    text = valueText,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
                     color = valueColor
                 )
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Next,
-                    contentDescription = "恢复默认",
-                    tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
-                    modifier = Modifier.size(14.dp)
-                )
+                if (isModified) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = null,
+                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
+        val sliderStateText = String.format(Locale.US, "%.1f%s", clamped, if (unit.isNotEmpty()) " $unit" else "")
         Slider(
             value = clamped,
             onValueChange = { raw ->
@@ -1320,7 +1356,12 @@ private fun LiveFloatSliderRow(
             valueRange = valueRange,
             enabled = enabled,
             onValueChangeFinished = { onCommit(clamped) },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = title
+                    stateDescription = sliderStateText
+                }
         )
     }
 }
@@ -1353,31 +1394,45 @@ private fun LiveWidthSliderRow(
                 Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor)
                 Text(text = "最左端恢复自适应宽度", style = MiuixTheme.textStyles.footnote1, color = valueColor)
             }
+            val isModified = sliderVal >= 8f
+            val valueText = if (!isModified) "自动" else String.format(Locale.US, "%.1f dp", sliderVal)
             Row(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled) {
+                    .clickable(enabled = enabled && isModified) {
                         haptics.tick()
                         onCommit(-1.0f)
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .semantics(mergeDescendants = true) {
+                        if (isModified) {
+                            role = Role.Button
+                            contentDescription = "当前 $valueText，点击恢复自动宽度"
+                        } else {
+                            contentDescription = "当前自动宽度（默认值）"
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = if (sliderVal < 8f) "自动" else String.format(Locale.US, "%.1f dp", sliderVal),
+                    text = valueText,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
                     color = valueColor
                 )
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Next,
-                    contentDescription = "恢复自动宽度",
-                    tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
-                    modifier = Modifier.size(14.dp)
-                )
+                if (isModified) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = null,
+                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
+        val widthStateText = if (sliderVal < 8f) "自动" else String.format(Locale.US, "%.1f dp", sliderVal)
         Slider(
             value = sliderVal,
             onValueChange = { raw ->
@@ -1390,7 +1445,12 @@ private fun LiveWidthSliderRow(
                 val target = if (sliderVal < 8f) -1.0f else sliderVal
                 onCommit(target)
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = title
+                    stateDescription = widthStateText
+                }
         )
     }
 }

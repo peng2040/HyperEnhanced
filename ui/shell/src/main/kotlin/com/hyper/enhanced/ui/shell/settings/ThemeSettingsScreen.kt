@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.AppThemeMode
@@ -53,7 +59,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -278,19 +284,27 @@ fun ThemeSettingsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
+                            val scaleIsModified = previewScale != 100 || prefs.uiScalePercent != 100
                             Row(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (previewScale != 100 || prefs.uiScalePercent != 100) {
-                                            haptics.tick()
-                                            previewScale = 100
-                                            onUpdatePrefs(prefs.copy(uiScalePercent = 100))
+                                    .clickable(enabled = scaleIsModified) {
+                                        haptics.tick()
+                                        previewScale = 100
+                                        onUpdatePrefs(prefs.copy(uiScalePercent = 100))
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        if (scaleIsModified) {
+                                            role = Role.Button
+                                            contentDescription = "当前 $previewScale%，点击重置为 100%"
+                                        } else {
+                                            contentDescription = "当前 $previewScale%（默认值）"
                                         }
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "$previewScale%",
@@ -298,12 +312,14 @@ fun ThemeSettingsScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Next,
-                                    contentDescription = "重置为 100%",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                if (scaleIsModified) {
+                                    Symbol(
+                                        symbol = MiuixIcons.Symbol.Refresh,
+                                        contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -328,7 +344,12 @@ fun ThemeSettingsScreen(
                                     onUpdatePrefs(prefs.copy(uiScalePercent = previewScale))
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "界面缩放"
+                                    stateDescription = "$previewScale%"
+                                }
                         )
                     }
                 }
@@ -375,19 +396,27 @@ fun ThemeSettingsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
+                            val opacityIsModified = previewLogoOpacity != 85 || prefs.dynamicLogoOpacityPercent != 85
                             Row(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (previewLogoOpacity != 85 || prefs.dynamicLogoOpacityPercent != 85) {
-                                            haptics.tick()
-                                            previewLogoOpacity = 85
-                                            onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = 85))
+                                    .clickable(enabled = opacityIsModified) {
+                                        haptics.tick()
+                                        previewLogoOpacity = 85
+                                        onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = 85))
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        if (opacityIsModified) {
+                                            role = Role.Button
+                                            contentDescription = "当前 $previewLogoOpacity%，点击重置为 85%"
+                                        } else {
+                                            contentDescription = "当前 $previewLogoOpacity%（默认值）"
                                         }
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "$previewLogoOpacity%",
@@ -395,12 +424,14 @@ fun ThemeSettingsScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Next,
-                                    contentDescription = "重置为 85%",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                if (opacityIsModified) {
+                                    Symbol(
+                                        symbol = MiuixIcons.Symbol.Refresh,
+                                        contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
 

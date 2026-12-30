@@ -5,11 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,10 +32,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +83,7 @@ data class IcsSchedulePreviewSummary(
     val sectionCount: Int
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IcsImportBottomSheet(
     mode: String, // "chooser" | "calendar_import" | "xiaoai_import"
@@ -146,29 +157,42 @@ fun IcsImportBottomSheet(
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CalendarPalette.COLLECTION_PALETTE.forEach { (_, colorInt) ->
+                        CalendarPalette.COLLECTION_PALETTE.forEach { (colorName, colorInt) ->
                             val selected = selectedColor == colorInt
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .springPressClickable(scaleDown = 0.9f) {
-                                        haptics.tick()
-                                        selectedColor = colorInt
-                                    }
+                                    .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(Color(colorInt))
-                                    .then(
-                                        if (selected) Modifier.border(
-                                            2.5.dp,
-                                            MiuixTheme.colorScheme.onBackground,
-                                            CircleShape
-                                        ) else Modifier
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            haptics.tick()
+                                            selectedColor = colorInt
+                                        }
                                     )
-                            )
+                                    .semantics { contentDescription = colorName },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(colorInt))
+                                        .then(
+                                            if (selected) Modifier.border(
+                                                2.5.dp,
+                                                MiuixTheme.colorScheme.onBackground,
+                                                CircleShape
+                                            ) else Modifier
+                                        )
+                                )
+                            }
                         }
                     }
                 }
@@ -341,23 +365,30 @@ fun CalendarPresetsBottomSheet(
                             }
                             Box(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
                                     .springPressClickable(scaleDown = 0.9f) {
                                         if (busyKey == null) {
                                             haptics.tap()
                                             pendingDeleteCollection = col
                                         }
                                     }
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(warningBg)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "删除合订集 ${col.displayName}"
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(warningBg)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Symbol(
                                         symbol = MiuixIcons.Symbol.Delete,
-                                        contentDescription = "删除合订集",
+                                        contentDescription = null,
                                         tint = warningFg,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -413,30 +444,38 @@ fun CalendarPresetsBottomSheet(
                         }
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .springPressClickable(scaleDown = 0.92f) {
                                     if (busyKey == null) {
                                         haptics.confirm()
                                         onImportPreset(preset)
                                     }
                                 }
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (installed) MiuixTheme.colorScheme.secondaryContainer
-                                    else MiuixTheme.colorScheme.primary
-                                )
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .semantics(mergeDescendants = true) { role = Role.Button },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = when {
-                                    isBusy -> "处理中"
-                                    installed -> "更新"
-                                    else -> "导入"
-                                },
-                                style = MiuixTheme.textStyles.footnote2,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (installed) MiuixTheme.colorScheme.onSecondaryContainer
-                                else MiuixTheme.colorScheme.onPrimary
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (installed) MiuixTheme.colorScheme.secondaryContainer
+                                        else MiuixTheme.colorScheme.primary
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when {
+                                        isBusy -> "处理中"
+                                        installed -> "更新"
+                                        else -> "导入"
+                                    },
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (installed) MiuixTheme.colorScheme.onSecondaryContainer
+                                    else MiuixTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -935,23 +974,41 @@ private fun LeadMinutesStepperRow(
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val canDecrease = minutes > min
+            val canIncrease = minutes < max
             Box(
                 modifier = Modifier
-                    .springPressClickable(scaleDown = 0.9f) {
-                        if (minutes > min) onChange((minutes - 5).coerceAtLeast(min))
-                    }
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
+                    .alpha(if (canDecrease) 1f else 0.38f)
+                    .then(
+                        if (canDecrease) {
+                            Modifier.springPressClickable(scaleDown = 0.9f) {
+                                onChange((minutes - 5).coerceAtLeast(min))
+                            }
+                        } else Modifier
+                    )
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "$label 减少 5 分钟"
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "-5",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSecondaryContainer
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MiuixTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "-5",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
             Text(
                 text = "$minutes 分钟",
@@ -960,19 +1017,35 @@ private fun LeadMinutesStepperRow(
             )
             Box(
                 modifier = Modifier
-                    .springPressClickable(scaleDown = 0.9f) {
-                        if (minutes < max) onChange((minutes + 5).coerceAtMost(max))
-                    }
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
+                    .alpha(if (canIncrease) 1f else 0.38f)
+                    .then(
+                        if (canIncrease) {
+                            Modifier.springPressClickable(scaleDown = 0.9f) {
+                                onChange((minutes + 5).coerceAtMost(max))
+                            }
+                        } else Modifier
+                    )
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "$label 增加 5 分钟"
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "+5",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSecondaryContainer
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MiuixTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+5",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
         }
     }

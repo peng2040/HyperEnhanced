@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,6 +41,10 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -330,42 +335,66 @@ fun SystemUiIconPositionScreen(
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Box(
                                         modifier = Modifier
+                                            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (index > 0) chipBg else chipBg.copy(alpha = 0.04f))
                                             .clickable(enabled = index > 0) {
                                                 haptics.tick()
                                                 val moved = localSlots.removeAt(index)
                                                 localSlots.add(index - 1, moved)
                                             }
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "上移 ${item.label}"
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = "↑",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = if (index > 0) MiuixTheme.colorScheme.onSurface
-                                            else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (index > 0) chipBg else chipBg.copy(alpha = 0.06f))
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "↑",
+                                                style = MiuixTheme.textStyles.footnote1,
+                                                color = if (index > 0) MiuixTheme.colorScheme.onSurface
+                                                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                            )
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
+                                            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (index < localSlots.lastIndex) chipBg else chipBg.copy(alpha = 0.04f))
                                             .clickable(enabled = index < localSlots.lastIndex) {
                                                 haptics.tick()
                                                 val moved = localSlots.removeAt(index)
                                                 localSlots.add(index + 1, moved)
                                             }
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "下移 ${item.label}"
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = "↓",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = if (index < localSlots.lastIndex) MiuixTheme.colorScheme.onSurface
-                                            else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (index < localSlots.lastIndex) chipBg else chipBg.copy(alpha = 0.06f))
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "↓",
+                                                style = MiuixTheme.textStyles.footnote1,
+                                                color = if (index < localSlots.lastIndex) MiuixTheme.colorScheme.onSurface
+                                                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                            )
+                                        }
                                     }
                                 }
                             }
