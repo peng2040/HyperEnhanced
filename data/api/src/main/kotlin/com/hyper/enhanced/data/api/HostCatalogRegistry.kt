@@ -43,6 +43,7 @@ object HostCatalogRegistry {
     const val PKG_SECURITY_CENTER = "com.miui.securitycenter"
     const val PKG_XIAOMI_SCANNER = "com.xiaomi.scanner"
     const val PKG_CONTACTS = "com.android.contacts"
+    const val PKG_INTENT_RESOLVER = "com.android.intentresolver"
     const val PKG_FANQIE = "com.dragon.read"
     const val PKG_COOLAPK = "com.coolapk.market"
     const val PKG_BILIBILI = "tv.danmaku.bili"
@@ -67,6 +68,8 @@ object HostCatalogRegistry {
     const val KEY_SETTINGS_HEALTH = "settings:google"
     const val KEY_SECURITY_CENTER_TRAFFIC_HEALTH = "securitycenter:traffic"
     const val KEY_CONTACTS_OFFLINE_HEALTH = "contacts:offline"
+    const val KEY_INTENT_RESOLVER_SYSTEM_HEALTH = "intentresolver:system"
+    const val KEY_INTENT_RESOLVER_UI_HEALTH = "intentresolver:ui"
 
     // Config & status filenames (delegated to :core:contract)
     const val HOOK_CONFIG_FILENAME = HookConfigKeys.HOOK_CONFIG_FILENAME
@@ -222,6 +225,12 @@ object HostCatalogRegistry {
             relatedGroups = setOf(RelatedGroupId.SECURITY_CONTACTS)
         ),
         HostCatalogEntry(
+            packageName = PKG_INTENT_RESOLVER,
+            displayName = "IntentResolver",
+            keywords = listOf("intentresolver", "分享", "打开方式", "scheme", "chooser", "resolver"),
+            deConfigSupported = false
+        ),
+        HostCatalogEntry(
             packageName = PKG_FANQIE,
             displayName = "番茄免费小说",
             keywords = listOf("fanqie", "番茄", "广告", "净化", "会员"),
@@ -264,6 +273,7 @@ object HostCatalogRegistry {
         PKG_SECURITY_CENTER,
         PKG_XIAOMI_SCANNER,
         PKG_CONTACTS,
+        PKG_INTENT_RESOLVER,
         PKG_FANQIE,
         PKG_COOLAPK,
         PKG_BILIBILI
@@ -281,7 +291,8 @@ object HostCatalogRegistry {
         PKG_SETTINGS,
         PKG_SECURITY_CENTER,
         PKG_XIAOMI_SCANNER,
-        PKG_CONTACTS
+        PKG_CONTACTS,
+        PKG_INTENT_RESOLVER
     )
 
     val FIRST_PARTY_HOSTS: List<HostCatalogEntry> = CORE_HOSTS.filter { it.packageName in FIRST_PARTY_PACKAGE_SET }
@@ -294,7 +305,8 @@ object HostCatalogRegistry {
         PKG_SETTINGS,
         PKG_SECURITY_CENTER,
         PKG_XIAOMI_SCANNER,
-        PKG_CONTACTS
+        PKG_CONTACTS,
+        PKG_INTENT_RESOLVER
     )
 
     val FIRST_PARTY_SYNC_TARGET_PACKAGES: List<String> = listOf(PKG_SYSTEMUI) + FIRST_PARTY_REGULAR_RESTART_PACKAGES
@@ -510,5 +522,16 @@ object HostCatalogRegistry {
         const val BILIBILI_REMOVE_FEED_ADS = "bilibiliRemoveFeedAds"
         const val BILIBILI_REMOVE_DYNAMIC_SEARCH_ADS = "bilibiliRemoveDynamicSearchAds"
         const val BILIBILI_REMOVE_PLAYER_DETAIL_ADS = "bilibiliRemovePlayerDetailAds"
+
+        // IntentResolver & Scheme manager (`:features:intentresolver`)
+        const val INTENT_RESOLVER_MASTER_ENABLED = "intentResolverMasterEnabled"
+        const val INTENT_RESOLVER_BYPASS_APP_LINK_VERIFY = "intentResolverBypassAppLinkVerify"
+        const val INTENT_RESOLVER_BYPASS_FORCE_MI_APP_STORE = "intentResolverBypassForceMiAppStore"
+        const val INTENT_RESOLVER_STRIP_TRACKING_PARAMS = "intentResolverStripTrackingParams"
+        const val INTENT_RESOLVER_BYPASS_WAKE_PATH = "intentResolverBypassWakePath"
+        const val INTENT_RESOLVER_HIDDEN_SHARE_PACKAGES = "intentResolverHiddenSharePackages"
+        const val INTENT_RESOLVER_HIDDEN_OPEN_PACKAGES = "intentResolverHiddenOpenPackages"
+        const val INTENT_RESOLVER_ALLOW_PROTECTED_SCHEMES = "intentResolverAllowProtectedSchemes"
+        const val INTENT_RESOLVER_SCHEME_RULES = "intentResolverSchemeRules"
     }
 }

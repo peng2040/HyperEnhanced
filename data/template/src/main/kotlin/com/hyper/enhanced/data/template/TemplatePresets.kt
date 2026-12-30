@@ -9,12 +9,16 @@ import com.hyper.enhanced.data.api.CalendarAccountItem
 import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.CalendarPalette
 import com.hyper.enhanced.data.api.CountdownPreviewModel
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostConfigSyncItemView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.IntentResolverPrefs
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
+import com.hyper.enhanced.data.api.RegisteredSchemeTarget
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
@@ -64,6 +68,7 @@ internal object TemplatePresets {
         HostCatalogRegistry.PKG_SECURITY_CENTER,
         HostCatalogRegistry.PKG_XIAOMI_SCANNER,
         HostCatalogRegistry.PKG_CONTACTS,
+        HostCatalogRegistry.PKG_INTENT_RESOLVER,
         HostCatalogRegistry.PKG_FANQIE,
         HostCatalogRegistry.PKG_COOLAPK,
         HostCatalogRegistry.PKG_BILIBILI
@@ -151,6 +156,7 @@ internal object TemplatePresets {
         securityCenterVersion = "11.2.4-261120",
         scannerVersion = "14.8.2 (140802)",
         contactsVersion = "16.0.8 (160008)",
+        intentResolverVersion = "17 (37)",
         fanqieInstalled = true,
         fanqieVersion = "6.5.9.32 (74532)",
         coolapkInstalled = true,
@@ -185,6 +191,9 @@ internal object TemplatePresets {
         put(HostCatalogRegistry.PKG_XIAOMI_SCANNER, true)
         put(HostCatalogRegistry.PKG_CONTACTS, true)
         put(HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH, true)
+        put(HostCatalogRegistry.PKG_INTENT_RESOLVER, true)
+        put(HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH, true)
+        put(HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH, true)
         put(HostCatalogRegistry.PKG_FANQIE, true)
         put(HostCatalogRegistry.PKG_COOLAPK, true)
         put(HostCatalogRegistry.PKG_BILIBILI, true)
@@ -768,4 +777,134 @@ internal object TemplatePresets {
         countdownSummary = "上课前 30 分钟触发实况倒计时卡片",
         warnings = emptyList()
     )
+
+    fun sampleRegisteredSchemes(): List<RegisteredSchemeItem> = listOf(
+        RegisteredSchemeItem(
+            scheme = "bilibili",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("tv.danmaku.bili", "哔哩哔哩", "tv.danmaku.bili.MainActivityV2")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "taobao",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.taobao.taobao", "淘宝", "com.taobao.tao.TBMainActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "market",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.xiaomi.market", "小米应用商店", "com.xiaomi.market.ui.JoinActivity", isSystemApp = true),
+                RegisteredSchemeTarget("com.coolapk.market", "酷安", "com.coolapk.market.view.main.MainActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "mimarket",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.xiaomi.market", "小米应用商店", "com.xiaomi.market.ui.JoinActivity", isSystemApp = true)
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "weixin",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.tencent.mm", "微信", "com.tencent.mm.ui.LauncherUI")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "alipays",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.eg.android.AlipayGphone", "支付宝", "com.alipay.mobile.quinox.LauncherActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "zhihu",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.zhihu.android", "知乎", "com.zhihu.android.app.ui.activity.LauncherActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "coolmarket",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.coolapk.market", "酷安", "com.coolapk.market.view.main.MainActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "https",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.browser", "浏览器", "com.android.browser.BrowserActivity", isSystemApp = true),
+                RegisteredSchemeTarget("org.mozilla.firefox", "Firefox", "org.mozilla.fenix.IntentReceiverActivity"),
+                RegisteredSchemeTarget("tv.danmaku.bili", "哔哩哔哩", "tv.danmaku.bili.MainActivityV2")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "http",
+            isProtectedSystem = false,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.browser", "浏览器", "com.android.browser.BrowserActivity", isSystemApp = true),
+                RegisteredSchemeTarget("org.mozilla.firefox", "Firefox", "org.mozilla.fenix.IntentReceiverActivity")
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "tel",
+            isProtectedSystem = true,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.contacts", "通讯录与拨号", "com.android.contacts.activities.DialtactsActivity", isSystemApp = true)
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "mailto",
+            isProtectedSystem = true,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.email", "电子邮件", "com.android.email.activity.MessageCompose", isSystemApp = true)
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "content",
+            isProtectedSystem = true,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.gallery3d", "相册", "com.miui.gallery.activity.HomePageActivity", isSystemApp = true)
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "file",
+            isProtectedSystem = true,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.fileexplorer", "文件管理", "com.android.fileexplorer.FileExplorerTabActivity", isSystemApp = true)
+            )
+        ),
+        RegisteredSchemeItem(
+            scheme = "package",
+            isProtectedSystem = true,
+            targets = listOf(
+                RegisteredSchemeTarget("com.android.packageinstaller", "应用包安装程序", "com.android.packageinstaller.PackageInstallerActivity", isSystemApp = true)
+            )
+        )
+    ).sortedWith(compareBy<RegisteredSchemeItem> { it.isProtectedSystem }.thenBy { it.scheme })
+
+    fun sampleFilterableApps(): List<FilterableAppItem> = listOf(
+        FilterableAppItem("com.miui.mishare.connectivity", "小米互传", isSystemApp = true),
+        FilterableAppItem("com.android.printspooler", "打印处理服务", isSystemApp = true),
+        FilterableAppItem("com.xiaomi.market", "小米应用商店", isSystemApp = true),
+        FilterableAppItem("com.android.browser", "浏览器", isSystemApp = true),
+        FilterableAppItem("com.android.contacts", "通讯录与拨号", isSystemApp = true),
+        FilterableAppItem("com.tencent.mm", "微信", isSystemApp = false),
+        FilterableAppItem("com.tencent.mobileqq", "QQ", isSystemApp = false),
+        FilterableAppItem("tv.danmaku.bili", "哔哩哔哩", isSystemApp = false),
+        FilterableAppItem("com.coolapk.market", "酷安", isSystemApp = false),
+        FilterableAppItem("com.taobao.taobao", "淘宝", isSystemApp = false),
+        FilterableAppItem("com.eg.android.AlipayGphone", "支付宝", isSystemApp = false),
+        FilterableAppItem("com.zhihu.android", "知乎", isSystemApp = false),
+        FilterableAppItem("com.dragon.read", "番茄小说", isSystemApp = false),
+        FilterableAppItem("org.mozilla.firefox", "Firefox", isSystemApp = false),
+        FilterableAppItem("com.netease.cloudmusic", "网易云音乐", isSystemApp = false)
+    ).sortedBy { it.label.lowercase() }
 }

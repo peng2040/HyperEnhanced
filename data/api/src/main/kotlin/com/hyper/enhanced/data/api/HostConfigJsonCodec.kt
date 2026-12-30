@@ -135,6 +135,8 @@ object HostConfigJsonCodec {
         val coolapkOk = updated.globalEnabled && coolapk.coolapkMasterEnabled
         val bili = updated.bilibili
         val biliOk = updated.globalEnabled && bili.bilibiliMasterEnabled
+        val ir = updated.intentResolver
+        val irOk = updated.globalEnabled && ir.intentResolverMasterEnabled
         writeSystemUiIconsInto(obj, updated.systemUiIcons, effectiveEnabled = sysUiOk)
         obj
             .put(HookJsonKeys.COOLAPK_MASTER_ENABLED, coolapk.coolapkMasterEnabled)
@@ -158,6 +160,24 @@ object HostConfigJsonCodec {
             .put(HookJsonKeys.BILIBILI_REMOVE_FEED_ADS, biliOk && bili.bilibiliRemoveFeedAds)
             .put(HookJsonKeys.BILIBILI_REMOVE_DYNAMIC_SEARCH_ADS, biliOk && bili.bilibiliRemoveDynamicSearchAds)
             .put(HookJsonKeys.BILIBILI_REMOVE_PLAYER_DETAIL_ADS, biliOk && bili.bilibiliRemovePlayerDetailAds)
+            .put(HookJsonKeys.INTENT_RESOLVER_MASTER_ENABLED, ir.intentResolverMasterEnabled)
+            .put(HookJsonKeys.INTENT_RESOLVER_BYPASS_APP_LINK_VERIFY, irOk && ir.bypassAppLinkVerify)
+            .put(HookJsonKeys.INTENT_RESOLVER_BYPASS_FORCE_MI_APP_STORE, irOk && ir.bypassForceMiAppStore)
+            .put(HookJsonKeys.INTENT_RESOLVER_STRIP_TRACKING_PARAMS, irOk && ir.stripTrackingParams)
+            .put(HookJsonKeys.INTENT_RESOLVER_BYPASS_WAKE_PATH, irOk && ir.bypassWakePathChecker)
+            .put(
+                HookJsonKeys.INTENT_RESOLVER_HIDDEN_SHARE_PACKAGES,
+                if (irOk) JSONArray(ir.hiddenSharePackages.map { it.trim() }.filter { it.isNotEmpty() }.sorted()) else JSONArray()
+            )
+            .put(
+                HookJsonKeys.INTENT_RESOLVER_HIDDEN_OPEN_PACKAGES,
+                if (irOk) JSONArray(ir.hiddenOpenPackages.map { it.trim() }.filter { it.isNotEmpty() }.sorted()) else JSONArray()
+            )
+            .put(HookJsonKeys.INTENT_RESOLVER_ALLOW_PROTECTED_SCHEMES, irOk && ir.allowProtectedSystemSchemes)
+            .put(
+                HookJsonKeys.INTENT_RESOLVER_SCHEME_RULES,
+                if (irOk) IntentResolverPrefs.rulesToJsonArray(ir.schemeRules, ir.allowProtectedSystemSchemes) else JSONArray()
+            )
         return obj
     }
 
@@ -373,6 +393,6 @@ object HostConfigJsonCodec {
             old.systemTweaksMasterEnabled != new.systemTweaksMasterEnabled ||
             old.systemPurifyMasterEnabled != new.systemPurifyMasterEnabled ||
             old.scheduleMasterEnabled != new.scheduleMasterEnabled ||
-            old.intentResolverMasterEnabled != new.intentResolverMasterEnabled
+            old.intentResolver != new.intentResolver
     }
 }

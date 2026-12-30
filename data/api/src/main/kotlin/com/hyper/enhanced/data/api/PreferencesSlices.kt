@@ -38,10 +38,6 @@ data class SystemTweaksPrefs(
     val contactsDisableOfflineConfig: Boolean = true
 )
 
-data class IntentResolverPrefs(
-    val intentResolverMasterEnabled: Boolean = false
-)
-
 data class SchedulePrefs(
     val scheduleMasterEnabled: Boolean = true,
     val calendarMasterEnabled: Boolean = true,
@@ -227,8 +223,11 @@ data class ModulePreferences(
     val systemTweaksMasterEnabled: Boolean = true,
     val systemPurifyMasterEnabled: Boolean = true,
     val scheduleMasterEnabled: Boolean = true,
-    val intentResolverMasterEnabled: Boolean = false
+    val intentResolver: IntentResolverPrefs = IntentResolverPrefs()
 ) {
+    val intentResolverMasterEnabled: Boolean
+        get() = intentResolver.intentResolverMasterEnabled
+
     val global: GlobalPrefs
         get() = GlobalPrefs(globalEnabled = globalEnabled)
 
@@ -249,9 +248,6 @@ data class ModulePreferences(
             contactsBlockBusinessHallAds = contactsBlockBusinessHallAds,
             contactsDisableOfflineConfig = contactsDisableOfflineConfig
         )
-
-    val intentResolver: IntentResolverPrefs
-        get() = IntentResolverPrefs(intentResolverMasterEnabled = intentResolverMasterEnabled)
 
     val schedule: SchedulePrefs
         get() = SchedulePrefs(
@@ -364,7 +360,7 @@ data class ModulePreferences(
     )
 
     fun withIntentResolver(slice: IntentResolverPrefs): ModulePreferences = copy(
-        intentResolverMasterEnabled = slice.intentResolverMasterEnabled
+        intentResolver = slice
     )
 
     fun withSchedule(slice: SchedulePrefs): ModulePreferences = copy(

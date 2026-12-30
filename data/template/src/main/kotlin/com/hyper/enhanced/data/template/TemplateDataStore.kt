@@ -7,6 +7,7 @@ import com.hyper.enhanced.data.api.CalendarAccountItem
 import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.EnvironmentDataSource
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostConfigJsonCodec
 import com.hyper.enhanced.data.api.HostConfigSyncItemView
@@ -17,6 +18,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.MusicAppScanner
 import com.hyper.enhanced.data.api.PreferencesDataSource
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.SuperLyricProbeSource
@@ -101,6 +103,10 @@ class TemplateDataStore(
     override suspend fun probe(): SuperLyricProbeSnapshot = _probeSnapshot.value
 
     override suspend fun scanLaunchableApps(): List<MusicAppCandidate> = _musicCandidates.value
+
+    fun scanRegisteredSchemes(): List<RegisteredSchemeItem> = TemplatePresets.sampleRegisteredSchemes()
+
+    fun scanFilterableApps(): List<FilterableAppItem> = TemplatePresets.sampleFilterableApps()
 
     override fun applyScenario(scenario: TemplateDebugScenario) {
         val bundle = TemplatePresets.build(scenario, clockMs())
@@ -367,6 +373,7 @@ class TemplateDataStore(
         HostCatalogRegistry.PKG_SECURITY_CENTER -> env.securityCenterVersion
         HostCatalogRegistry.PKG_XIAOMI_SCANNER -> env.scannerVersion
         HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion
+        HostCatalogRegistry.PKG_INTENT_RESOLVER -> env.intentResolverVersion
         HostCatalogRegistry.PKG_FANQIE -> env.fanqieVersion
         HostCatalogRegistry.PKG_COOLAPK -> env.coolapkVersion
         HostCatalogRegistry.PKG_BILIBILI -> env.bilibiliVersion

@@ -190,7 +190,16 @@ class HostConfigJsonCodecTest {
         "bilibiliRemoveSplashAds",
         "bilibiliRemoveFeedAds",
         "bilibiliRemoveDynamicSearchAds",
-        "bilibiliRemovePlayerDetailAds"
+        "bilibiliRemovePlayerDetailAds",
+        "intentResolverMasterEnabled",
+        "intentResolverBypassAppLinkVerify",
+        "intentResolverBypassForceMiAppStore",
+        "intentResolverStripTrackingParams",
+        "intentResolverBypassWakePath",
+        "intentResolverHiddenSharePackages",
+        "intentResolverHiddenOpenPackages",
+        "intentResolverAllowProtectedSchemes",
+        "intentResolverSchemeRules"
     )
 
     private fun JSONObject.keysSet(): Set<String> = keys().asSequence().toSet()
@@ -199,7 +208,7 @@ class HostConfigJsonCodecTest {
     @Test
     fun defaultPreferences_emitExact181KeysWithExpectedValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
-        assertEquals(181, expectedKeys.size)
+        assertEquals(190, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.getBoolean("globalEnabled"))
@@ -306,6 +315,19 @@ class HostConfigJsonCodecTest {
         gatedSubFlags.forEach { key ->
             assertFalse("Expected $key false when globalEnabled=false", json.getBoolean(key))
         }
+        assertEquals(
+            setOf(
+                "intentResolverBypassAppLinkVerify",
+                "intentResolverBypassForceMiAppStore",
+                "intentResolverStripTrackingParams",
+                "intentResolverBypassWakePath",
+                "intentResolverAllowProtectedSchemes"
+            ).all { !json.getBoolean(it) },
+            true
+        )
+        assertEquals(0, json.getJSONArray("intentResolverHiddenSharePackages").length())
+        assertEquals(0, json.getJSONArray("intentResolverHiddenOpenPackages").length())
+        assertEquals(0, json.getJSONArray("intentResolverSchemeRules").length())
         assertEquals(0, json.getInt("coolapkHiddenBottomNavMask"))
         assertEquals(0L, json.getLong("hostVerboseLogExpiresAtMs"))
     }
@@ -428,5 +450,30 @@ class HostConfigJsonCodecTest {
         assertFalse(scheduleOffJson.getBoolean("deskClockInjectAlarmControl"))
         assertTrue(scheduleOffJson.getBoolean("xiaoAiHideMusicAds"))
         assertTrue(scheduleOffJson.getBoolean("xiaoAiCustomMusicSources"))
+    }
+
+    @Test
+    fun intentResolverProtectedSchemesAreFilteredUnlessExplicitlyUnlocked() {
+        val baseRules = mapOf(
+            "tel" to SchemeRuleEntry("tel", SchemeRuleAction.BLOCK_EXTERNAL),
+            "taobao" to SchemeRuleEntry("taobao", SchemeRuleAction.FORCE_CHOOSER)
+        )
+        val locked = ModulePreferences(
+            globalEnabled = true,
+            intentResolver = IntentResolverPrefs(
+                intentResolverMasterEnabled = true,
+                allowProtectedSystemSchemes = false,
+                schemeRules = baseRules
+            )
+        )
+        val lockedArr = JSONObject(HostConfigJsonCodec.buildHookConfigJson(locked))
+            .getJSONArray("intentResolverSchemeRules")
+        assertEquals(1, lockedArr.length())
+        assertEquals("taobao", lockedArr.getJSONObject(0).getString("scheme"))
+
+        val unlocked = locked.withIntentResolver(locked.intentResolver.copy(allowProtectedSystemSchemes = true))
+        val unlockedArr = JSONObject(HostConfigJsonCodec.buildHookConfigJson(unlocked))
+            .getJSONArray("intentResolverSchemeRules")
+        assertEquals(2, unlockedArr.length())
     }
 }

@@ -62,7 +62,8 @@ val DEVELOPER_LOG_TAGS: List<String> = listOf(
     "Bilibili",
     "SuperLyric",
     "Fanqie",
-    "SystemTweaks"
+    "SystemTweaks",
+    "IntentResolver"
 )
 
 fun isPublicStableChannel(buildInfo: AppBuildInfo): Boolean =
@@ -95,7 +96,7 @@ fun hostLogTagForFeature(featureId: String): String = when (featureId) {
     SystemFeatureIds.SYSTEM_UI_ICONS -> "SystemUI"
     SystemFeatureIds.HOME_GESTURE -> "Native"
     SystemFeatureIds.SYSTEM_TWEAKS -> "SystemTweaks"
-    SystemFeatureIds.INTENT_RESOLVER -> "HyperEnhanced"
+    SystemFeatureIds.INTENT_RESOLVER -> "IntentResolver"
     SystemFeatureIds.PASSKEY -> "Passkey"
     SystemFeatureIds.SYSTEM_PURIFY -> "SystemTweaks"
     SystemFeatureIds.SCHEDULE_REMINDER -> "Calendar"
@@ -114,6 +115,7 @@ fun scopeDisplayName(pkg: String): String = when (pkg) {
     HostCatalogRegistry.PKG_SECURITY_CENTER -> "手机管家"
     HostCatalogRegistry.PKG_XIAOMI_SCANNER -> "扫一扫"
     HostCatalogRegistry.PKG_CONTACTS -> "通讯录与拨号"
+    HostCatalogRegistry.PKG_INTENT_RESOLVER -> "IntentResolver"
     HostCatalogRegistry.PKG_FANQIE -> "番茄小说"
     HostCatalogRegistry.PKG_COOLAPK -> "酷安"
     HostCatalogRegistry.PKG_BILIBILI -> "哔哩哔哩"
@@ -131,6 +133,7 @@ fun isScopeInstalled(env: HostEnvironmentSnapshot, pkg: String): Boolean = when 
     HostCatalogRegistry.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank()
     HostCatalogRegistry.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank()
     HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion.isNotBlank()
+    HostCatalogRegistry.PKG_INTENT_RESOLVER -> env.intentResolverVersion.isNotBlank()
     HostCatalogRegistry.PKG_FANQIE -> env.fanqieInstalled
     HostCatalogRegistry.PKG_COOLAPK -> env.coolapkInstalled
     HostCatalogRegistry.PKG_BILIBILI -> env.bilibiliInstalled
@@ -153,6 +156,8 @@ fun healthDisplayName(target: HealthCheckTarget): String = when (target.healthKe
     HostCatalogRegistry.KEY_SETTINGS_HEALTH -> "系统设置（Google 设置）"
     HostCatalogRegistry.KEY_SECURITY_CENTER_TRAFFIC_HEALTH -> "手机管家（网络助手）"
     HostCatalogRegistry.KEY_CONTACTS_OFFLINE_HEALTH -> "通讯录与拨号（营业厅离线恢复）"
+    HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH -> "系统框架（IntentResolver 规则引擎）"
+    HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH -> "IntentResolver（面板增强）"
     HostCatalogRegistry.PKG_CONTACTS -> "通讯录与拨号（营业厅去广告）"
     HostCatalogRegistry.PKG_SYSTEM -> "系统框架（通行密钥）"
     HostCatalogRegistry.PKG_SETTINGS -> "系统设置（通行密钥）"
@@ -260,7 +265,8 @@ fun isAppEnvExactMatch(
         HostCatalogRegistry.PKG_MIUI_HOME -> env.miuiHomeVersion.isNotBlank() && isHyperOs4
         HostCatalogRegistry.PKG_SECURITY_CENTER -> env.securityCenterVersion.isNotBlank() && isHyperOs4
         HostCatalogRegistry.PKG_XIAOMI_SCANNER -> env.scannerVersion.isNotBlank() && isHyperOs4
-        HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion.isNotBlank() && isHyperOs4
+        HostCatalogRegistry.PKG_CONTACTS -> env.contactsVersion.isNotBlank()
+    HostCatalogRegistry.PKG_INTENT_RESOLVER -> env.intentResolverVersion.isNotBlank() && isHyperOs4
         HostCatalogRegistry.PKG_FANQIE -> {
             val code = Regex("""\((\d+)\)""").find(env.fanqieVersion)?.groupValues?.getOrNull(1)?.toLongOrNull()
             env.fanqieInstalled && code != null && code in HostCatalogRegistry.FANQIE_AUDITED_VERSION_CODES

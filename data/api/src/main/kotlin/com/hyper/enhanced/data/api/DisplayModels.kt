@@ -22,6 +22,7 @@ data class HostEnvironmentSnapshot(
     val securityCenterVersion: String = "",
     val scannerVersion: String = "",
     val contactsVersion: String = "",
+    val intentResolverVersion: String = "",
     val standaloneHyperPasskeyInstalled: Boolean = false,
     val standaloneHyperPasskeyVersion: String = "",
     val standaloneSuperLyricInstalled: Boolean = false,

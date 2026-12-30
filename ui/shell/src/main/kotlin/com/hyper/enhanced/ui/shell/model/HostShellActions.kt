@@ -2,9 +2,11 @@ package com.hyper.enhanced.ui.shell.model
 
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 
 /**
@@ -26,6 +28,8 @@ interface HostShellActions {
     fun onOpenUrl(url: String)
     suspend fun onProbeSuperLyric(): SuperLyricProbeSnapshot
     suspend fun onScanMusicApps(): List<MusicAppCandidate>
+    suspend fun onScanRegisteredSchemes(): List<RegisteredSchemeItem> = emptyList()
+    suspend fun onScanFilterableApps(): List<FilterableAppItem> = emptyList()
 
     fun onOpenDebugDrawer() {}
     fun onRefreshDiagnostics() {

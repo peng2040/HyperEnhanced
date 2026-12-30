@@ -31,11 +31,15 @@ import com.hyper.enhanced.data.api.CalendarPresetItem
 import com.hyper.enhanced.data.api.CombinedImportSummary
 import com.hyper.enhanced.data.api.CountdownPreviewModel
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostConfigJsonCodec
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.HostHealthRowView
+import com.hyper.enhanced.data.api.IntentResolverPrefs
 import com.hyper.enhanced.data.api.LogEntryView
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
+import com.hyper.enhanced.data.api.RegisteredSchemeTarget
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
@@ -51,6 +55,8 @@ import com.hyper.enhanced.data.local.SharedPrefsDataSource
 import com.hyper.enhanced.ics.CourseScheduleMapper
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ics.ImportDedupMode
+import com.hyper.enhanced.intentresolver.domain.IntentResolverFeatureManifest
+import com.hyper.enhanced.intentresolver.domain.RegisteredSchemeScannerDomain
 import com.hyper.enhanced.logging.DebugActionSource
 import com.hyper.enhanced.logging.HyperLog
 import com.hyper.enhanced.logging.LogRedactor
@@ -155,6 +161,10 @@ object AppCompositionRoot {
 
     @Volatile
     private lateinit var xiaoAiStoragePort: ScopedStoragePort
+
+    @Volatile
+    lateinit var registeredSchemeScanner: RegisteredSchemeScannerDomain
+        private set
 
     private lateinit var reminderStore: ReminderStore
 
@@ -324,6 +334,22 @@ object AppCompositionRoot {
             )
         )
 
+        // IntentResolver & Scheme manager (system_server rule engine + panel UI status)
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH,
+                unitId = "intentresolver_system",
+                ceStatusPath = "/data/system/hyper_enhanced/intentresolver_status.json"
+            )
+        )
+        add(
+            HealthProbeSpec(
+                healthKey = HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH,
+                unitId = "intentresolver_ui",
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_INTENT_RESOLVER, "intentresolver_ui")
+            )
+        )
+
         if (!buildInfo.isFirstPartyOnly) {
             // Fanqie / CoolApk / Bilibili
             add(
@@ -371,6 +397,8 @@ object AppCompositionRoot {
         addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.PKG_SYSTEM)
         addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH)
         addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SYSTEM_MEDIA_VOLUME_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH)
+        addProbe(HostCatalogRegistry.PKG_INTENT_RESOLVER, HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH)
         addProbe(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_MEDIA_VOLUME_HEALTH)
         addProbe(HostCatalogRegistry.PKG_SYSTEMUI, HostCatalogRegistry.KEY_SYSTEMUI_ICONS_HEALTH)
         addProbe(HostCatalogRegistry.PKG_MIUI_HOME, HostCatalogRegistry.PKG_MIUI_HOME)
@@ -415,6 +443,7 @@ object AppCompositionRoot {
         val xiaoAiPorts = GatewayBackedRootPorts.forCaller(XiaoAiFeatureManifest.CALLER_ID)
         xiaoAiStoragePort = xiaoAiPorts
         val reminderPorts = GatewayBackedRootPorts.forCaller(ReminderFeatureManifest.CALLER_ID)
+        val intentResolverPorts = GatewayBackedRootPorts.forCaller(IntentResolverFeatureManifest.CALLER_ID)
 
         CalendarImporter.setSelfPermissionPort(calendarPorts)
         CalendarIcsExporter.setSelfPermissionPort(calendarPorts)
@@ -424,6 +453,11 @@ object AppCompositionRoot {
         DeskClockAlarmSyncer.setExternalCourseSource(
             source = xiaoAiExternalCourseSource,
             displayLabel = "超级小爱课表"
+        )
+        registeredSchemeScanner = RegisteredSchemeScannerDomain(
+            context = app,
+            resolverPort = intentResolverPorts,
+            protectedSchemes = IntentResolverPrefs.PROTECTED_SYSTEM_SCHEMES
         )
 
         // 4. Construct local Android data sources and orchestrators
@@ -477,7 +511,8 @@ object AppCompositionRoot {
                 shellDescriptor,
                 CalendarFeatureManifest.rootPolicy,
                 XiaoAiFeatureManifest.rootPolicy,
-                ReminderFeatureManifest.rootPolicy
+                ReminderFeatureManifest.rootPolicy,
+                IntentResolverFeatureManifest.rootPolicy
             ),
             systemConfigWriterCallers = setOf(CALLER_APP_SHELL),
             grantSelfPermissionCallers = grantCallers,
@@ -485,6 +520,7 @@ object AppCompositionRoot {
             rebootCallers = setOf(CALLER_APP_SHELL),
             healthScanCallers = setOf(CALLER_APP_SHELL),
             diagnosticsLogCallers = setOf(CALLER_APP_SHELL),
+            packageResolverDumpCallers = setOf(IntentResolverFeatureManifest.CALLER_ID, CALLER_APP_SHELL),
             allowedLogcatTags = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
         )
     }
@@ -663,6 +699,7 @@ object AppCompositionRoot {
             securityCenterVersion = versions[HostCatalogRegistry.PKG_SECURITY_CENTER].orEmpty(),
             scannerVersion = versions[HostCatalogRegistry.PKG_XIAOMI_SCANNER].orEmpty(),
             contactsVersion = versions[HostCatalogRegistry.PKG_CONTACTS].orEmpty(),
+            intentResolverVersion = versions[HostCatalogRegistry.PKG_INTENT_RESOLVER].orEmpty(),
             standaloneHyperPasskeyInstalled = standalonePasskeyVer.isNotEmpty(),
             standaloneHyperPasskeyVersion = standalonePasskeyVer,
             standaloneSuperLyricInstalled = standaloneSuperLyricVer.isNotEmpty(),
@@ -1160,6 +1197,35 @@ object AppCompositionRoot {
         timestampMs = timestampMs,
         error = error
     )
+
+    suspend fun scanRegisteredSchemes(): List<RegisteredSchemeItem> {
+        if (!initialized.get()) return emptyList()
+        return registeredSchemeScanner.scanRegisteredSchemes().map { entry ->
+            RegisteredSchemeItem(
+                scheme = entry.scheme,
+                isProtectedSystem = entry.isProtectedSystem,
+                targets = entry.targets.map { t ->
+                    RegisteredSchemeTarget(
+                        packageName = t.packageName,
+                        appLabel = t.appLabel,
+                        activityName = t.activityName,
+                        isSystemApp = t.isSystemApp
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun scanFilterableApps(): List<FilterableAppItem> {
+        if (!initialized.get()) return emptyList()
+        return registeredSchemeScanner.scanFilterableApps().map { app ->
+            FilterableAppItem(
+                packageName = app.packageName,
+                label = app.label,
+                isSystemApp = app.isSystemApp
+            )
+        }
+    }
 
     private fun SmartAlarmSyncResult.toDisplayModel() = SmartAlarmSyncSummary(
         success = success,

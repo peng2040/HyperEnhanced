@@ -10,6 +10,7 @@ import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
 import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostConfigJsonCodec
+import com.hyper.enhanced.data.api.IntentResolverPrefs
 import com.hyper.enhanced.data.api.MAX_PREDICTIVE_BACK_CURVE_PERCENT
 import com.hyper.enhanced.data.api.MAX_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_CURVE_PERCENT
@@ -230,7 +231,8 @@ class SharedPrefsDataSource(
             .putBoolean("feature_system_tweaks_master_enabled", updated.systemTweaksMasterEnabled)
             .putBoolean("feature_system_purify_master_enabled", updated.systemPurifyMasterEnabled)
             .putBoolean("feature_schedule_master_enabled", updated.scheduleMasterEnabled)
-            .putBoolean("feature_intent_resolver_master_enabled", updated.intentResolverMasterEnabled)
+            .putBoolean("feature_intent_resolver_master_enabled", updated.intentResolver.intentResolverMasterEnabled)
+            .putString("intent_resolver_prefs_json", IntentResolverPrefs.toStorageJson(updated.intentResolver))
             .apply()
 
         _preferences.value = updated.copy(
@@ -380,7 +382,10 @@ class SharedPrefsDataSource(
             systemTweaksMasterEnabled = prefs.getBoolean("feature_system_tweaks_master_enabled", true),
             systemPurifyMasterEnabled = prefs.getBoolean("feature_system_purify_master_enabled", true),
             scheduleMasterEnabled = prefs.getBoolean("feature_schedule_master_enabled", true),
-            intentResolverMasterEnabled = prefs.getBoolean("feature_intent_resolver_master_enabled", false)
+            intentResolver = IntentResolverPrefs.fromStorageJson(
+                raw = prefs.getString("intent_resolver_prefs_json", null),
+                legacyMasterEnabled = prefs.getBoolean("feature_intent_resolver_master_enabled", false)
+            )
         )
     }
 

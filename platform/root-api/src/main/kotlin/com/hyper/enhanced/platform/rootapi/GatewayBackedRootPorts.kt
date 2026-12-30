@@ -18,7 +18,8 @@ class GatewayBackedRootPorts(
     ScopedStoragePort,
     ScopedBroadcastPort,
     ScopedContentPort,
-    ScopedDiagnosticsLogPort {
+    ScopedDiagnosticsLogPort,
+    ScopedPackageResolverPort {
 
     suspend fun isRootGranted(): Boolean = RootGateway.isRootGranted(callerId)
 
@@ -189,6 +190,10 @@ class GatewayBackedRootPorts(
     }
 
     override fun allowedTags(): Set<String> = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
+
+    override suspend fun dumpPackageResolvers(): RootPortResult {
+        return RootGateway.dispatch(RootAction.DumpPackageResolvers, callerId).toPortResult()
+    }
 
     private fun RootDispatchResult.toPortResult(): RootPortResult {
         return RootPortResult(

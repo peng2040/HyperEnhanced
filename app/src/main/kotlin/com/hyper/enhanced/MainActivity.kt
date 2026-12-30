@@ -33,10 +33,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
@@ -514,6 +516,12 @@ class MainActivity : ComponentActivity() {
                             null
                         }
                     }
+
+                    override suspend fun onScanRegisteredSchemes(): List<RegisteredSchemeItem> =
+                        AppCompositionRoot.scanRegisteredSchemes()
+
+                    override suspend fun onScanFilterableApps(): List<FilterableAppItem> =
+                        AppCompositionRoot.scanFilterableApps()
                 }
             }
 

@@ -147,6 +147,7 @@ dependencies {
     implementation(project(":features:calendar:domain"))
     implementation(project(":features:xiaoai:domain"))
     implementation(project(":features:reminder:domain"))
+    implementation(project(":features:intentresolver:domain"))
 
     // L3 (Xposed entry assembler: full bundle for debug/privateStable, first-party-only for publicStable)
     "debugImplementation"(project(":entry-xposed"))

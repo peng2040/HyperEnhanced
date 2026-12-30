@@ -167,6 +167,10 @@ object RootGateway {
                 }
             }
 
+            RootAction.DumpPackageResolvers -> {
+                executor.exec("dumpsys package resolvers").toDispatchResult()
+            }
+
             is RootAction.CheckHostDataDirPresent -> {
                 val qCe = RootPolicyEngine.shellQuote("/data/data/${action.targetPackage}")
                 val qDe = RootPolicyEngine.shellQuote("/data/user_de/0/${action.targetPackage}")

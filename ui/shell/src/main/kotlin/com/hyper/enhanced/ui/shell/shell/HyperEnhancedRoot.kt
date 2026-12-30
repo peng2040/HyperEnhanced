@@ -43,7 +43,9 @@ import com.hyper.enhanced.ui.shell.model.pushUnique
 import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
 import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
+import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
+import com.hyper.enhanced.ui.shell.settings.SchemeManagerScreen
 import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
 import com.hyper.enhanced.ui.shell.settings.XiaoAiMusicSourcesScreen
 import kotlinx.coroutines.Job
@@ -338,6 +340,14 @@ fun HyperEnhancedRoot(
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
                                     },
+                                    onOpenSchemeManager = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SchemeManager)
+                                    },
+                                    onOpenIntentFilterApps = { mode ->
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.IntentFilterApps(mode))
+                                    },
                                     onNavigateToRoute = { targetRoute ->
                                         haptics.tap()
                                         navBackStack.navigateToPackage(targetRoute)
@@ -407,6 +417,25 @@ fun HyperEnhancedRoot(
                                     onScanApps = actions::onScanMusicApps,
                                     onBack = { navBackStack.popSafe() },
                                     onUpdatePrefs = actions::onUpdatePrefs
+                                )
+                            }
+                            entry<HyperRoute.SchemeManager>(swipeDismiss = swipeBackDirection) {
+                                SchemeManagerScreen(
+                                    prefs = prefs,
+                                    onScanSchemes = actions::onScanRegisteredSchemes,
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.IntentFilterApps>(swipeDismiss = swipeBackDirection) { route ->
+                                IntentFilterAppsScreen(
+                                    mode = route.mode,
+                                    prefs = prefs,
+                                    onScanApps = actions::onScanFilterableApps,
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onBack = { navBackStack.popSafe() }
                                 )
                             }
                             entry<HyperRoute.DeveloperOptions>(swipeDismiss = swipeBackDirection) { route ->

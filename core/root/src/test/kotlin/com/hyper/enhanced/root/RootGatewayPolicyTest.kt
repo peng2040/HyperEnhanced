@@ -553,6 +553,7 @@ class RootGatewayPolicyTest {
             RootAction.ReadWhitelistedProp("ro.mi.os.version.name") to "ReadWhitelistedProp",
             RootAction.ReadScopedLogcat(setOf("XiaoAi")) to "ReadScopedLogcat",
             RootAction.ScanHealthFiles to "ScanHealthFiles",
+            RootAction.DumpPackageResolvers to "DumpPackageResolvers",
             RootAction.CheckHostDataDirPresent("com.example.hosta") to "CheckHostDataDirPresent",
             RootAction.WriteSystemHookConfig("{}") to "WriteSystemHookConfig",
             RootAction.WriteHostHookConfig("com.example.hosta", "{}") to "WriteHostHookConfig",
@@ -581,5 +582,29 @@ class RootGatewayPolicyTest {
         RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
         RootGateway.dispatch(RootAction.ScanHealthFiles, "repo")
         assertEquals("ScanHealthFiles", RootGateway.recentAuditLogs().last().actionName)
+    }
+
+    @Test
+    fun `dump package resolvers obeys caller whitelist`() = runBlocking {
+        val base = buildDefaultSnapshot()
+        val restricted = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(callerId = "scanner", allowedHostPackages = setOf("com.example.hosta")),
+                RootPolicyDescriptor(callerId = "other", allowedHostPackages = setOf("com.example.hosta"))
+            ),
+            packageResolverDumpCallers = setOf("scanner")
+        )
+        RootGateway.resetForTesting(snapshot = restricted, customExecutor = fakeExecutor)
+        val ok = RootGateway.dispatch(RootAction.DumpPackageResolvers, "scanner")
+        assertTrue(ok.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().contains("dumpsys package resolvers"))
+
+        val denied = RootGateway.dispatch(RootAction.DumpPackageResolvers, "other")
+        assertFalse(denied.isSuccess)
+        assertTrue(denied.rejectedByPolicy)
+        assertEquals(-403, denied.code)
+
+        // Ensure default snapshot stays clean
+        assertTrue(base.packageResolverDumpCallers.isEmpty())
     }
 }

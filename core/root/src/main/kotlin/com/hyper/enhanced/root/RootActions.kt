@@ -50,6 +50,11 @@ sealed interface RootAction {
         override val auditName = "ScanHealthFiles"
     }
 
+    data object DumpPackageResolvers : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "DumpPackageResolvers"
+    }
+
     data class CheckHostDataDirPresent(val targetPackage: String) : RootAction {
         override val level = RootCapabilityLevel.READ_ONLY
         override val auditName = "CheckHostDataDirPresent"

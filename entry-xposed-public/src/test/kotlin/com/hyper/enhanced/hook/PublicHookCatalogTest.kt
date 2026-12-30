@@ -22,7 +22,8 @@ class PublicHookCatalogTest {
             "com.android.settings",
             "com.miui.securitycenter",
             "com.xiaomi.scanner",
-            "com.android.contacts"
+            "com.android.contacts",
+            "com.android.intentresolver"
         )
         assertEquals(expected, catalog.registeredPackages)
 

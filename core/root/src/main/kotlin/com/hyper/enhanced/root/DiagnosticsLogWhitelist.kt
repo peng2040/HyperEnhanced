@@ -29,7 +29,8 @@ object DiagnosticsLogWhitelist {
         "Bilibili",
         "SuperLyric",
         "Fanqie",
-        "SystemTweaks"
+        "SystemTweaks",
+        "IntentResolver"
     )
 
     fun isAllowedTag(tag: String, snapshotAllowed: Set<String> = ALLOWED_LOGCAT_TAGS): Boolean {

@@ -19,6 +19,7 @@ class HyperEnhancedHookCatalogTest {
         val catalog = HyperEnhancedHookCatalog.buildDefault()
 
         val expectedSystemPlugins = setOf(
+            "intent-resolver",
             "passkey",
             "superlyric",
             "system-tweaks-media-volume"
@@ -34,6 +35,7 @@ class HyperEnhancedHookCatalogTest {
             "com.miui.securitycenter",
             "com.xiaomi.scanner",
             "com.android.contacts",
+            "com.android.intentresolver",
             "com.dragon.read",
             "com.coolapk.market",
             "tv.danmaku.bili",
@@ -68,7 +70,7 @@ class HyperEnhancedHookCatalogTest {
             catalog.pluginsForPackage("com.miui.securitycenter").map { it.pluginId }.toSet()
         )
 
-        // All 13 plugins registered with unique IDs
-        assertEquals(13, catalog.allPlugins.size)
+        // All 14 plugins registered with unique IDs
+        assertEquals(14, catalog.allPlugins.size)
     }
 }

@@ -147,4 +147,26 @@ class PreferencesSlicesTest {
         assertEquals(6, CalendarPalette.COLLECTION_PALETTE.size)
         assertEquals(3, CalendarPalette.BUILT_IN_PRESETS.size)
     }
+
+    @Test
+    fun intentResolverPrefsStorageRoundTripAndActiveCount() {
+        val original = IntentResolverPrefs(
+            intentResolverMasterEnabled = true,
+            bypassAppLinkVerify = true,
+            stripTrackingParams = true,
+            hiddenSharePackages = setOf("com.miui.mishare.connectivity"),
+            schemeRules = mapOf(
+                "taobao" to SchemeRuleEntry("taobao", SchemeRuleAction.BLOCK_EXTERNAL),
+                "bilibili" to SchemeRuleEntry(
+                    "bilibili",
+                    SchemeRuleAction.BY_CALLER,
+                    blockedCallers = setOf("com.bad.app")
+                )
+            )
+        )
+        val restored = IntentResolverPrefs.fromStorageJson(IntentResolverPrefs.toStorageJson(original))
+        assertEquals(original, restored)
+        assertEquals(4, restored.activeFeatureCount())
+        assertEquals(2, restored.configuredSchemeRuleCount())
+    }
 }

@@ -23,6 +23,12 @@ sealed interface HyperRoute : NavKey {
     data object XiaoAiMusicSources : HyperRoute
 
     @Serializable
+    data object SchemeManager : HyperRoute
+
+    @Serializable
+    data class IntentFilterApps(val mode: String) : HyperRoute
+
+    @Serializable
     data class DeveloperOptions(
         val initialTag: String = "",
         val initialSection: Int = 0

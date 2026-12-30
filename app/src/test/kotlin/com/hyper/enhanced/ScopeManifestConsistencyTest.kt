@@ -100,6 +100,7 @@ class ScopeManifestConsistencyTest {
             add(HostCatalogRegistry.PKG_SECURITY_CENTER)
             add(HostCatalogRegistry.PKG_XIAOMI_SCANNER)
             add(HostCatalogRegistry.PKG_CONTACTS)
+            add(HostCatalogRegistry.PKG_INTENT_RESOLVER)
             add(HostCatalogRegistry.PKG_FANQIE)
             add(HostCatalogRegistry.PKG_COOLAPK)
             add(HostCatalogRegistry.PKG_BILIBILI)

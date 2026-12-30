@@ -7,6 +7,7 @@ import com.hyper.enhanced.fanqie.FanqieHookPlugin
 import com.hyper.enhanced.hookkit.HookRuntimeContext
 import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
+import com.hyper.enhanced.intentresolver.hook.IntentResolverHookPlugin
 import com.hyper.enhanced.passkey.PasskeyHookPlugin
 import com.hyper.enhanced.platform.hookcatalog.PackageHookCatalog
 import com.hyper.enhanced.platform.hookcatalog.PackageHookRouter
@@ -27,6 +28,7 @@ object HyperEnhancedHookCatalog {
             .registerPlugin(CalendarHookPlugin())
             .registerPlugin(XiaoAiHookPlugin())
             .registerPlugin(DeskClockHookPlugin())
+            .registerPlugin(IntentResolverHookPlugin())
             .registerPlugin(PasskeyHookPlugin())
             .registerPlugin(FanqieHookPlugin())
             .registerPlugin(CoolApkHookPlugin())

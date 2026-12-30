@@ -106,17 +106,20 @@ internal fun SystemFeatureDetailScreen(
     onRestartSystemUi: () -> Unit = {},
     onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
+    onOpenSchemeManager: () -> Unit = {},
+    onOpenIntentFilterApps: (String) -> Unit = {},
     onNavigateToRoute: (HyperRoute) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
     onConfirmRestartApp: (String, String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val isPlaceholder = featureId == SystemFeatureIds.INTENT_RESOLVER
+    val isPlaceholder = false
     val title = systemFeatureDisplayName(featureId)
     val scopePackages = remember(featureId) { systemFeatureScopePackages(featureId) }
 
     var pendingRestart by remember { mutableStateOf<FeatureRestartRequest?>(null) }
+    var showUnlockProtectedSchemesDialog by remember { mutableStateOf(false) }
 
     val featureMasterEnabled = systemFeatureMasterEnabled(featureId, prefs)
     val activeSubCount = countSystemFeatureActive(featureId, prefs, env)
@@ -140,9 +143,6 @@ internal fun SystemFeatureDetailScreen(
             }
             SystemFeatureIds.HOME_GESTURE -> {
                 "HyperOS 4 (8.01.02.9262)" to env?.miuiHomeVersion.orEmpty().ifBlank { "未安装" }
-            }
-            SystemFeatureIds.INTENT_RESOLVER -> {
-                "HyperOS 4 / 里程碑 2 接入" to "待适配"
             }
             else -> {
                 val readyCount = env?.let { e -> scopePackages.count { isScopeInstalled(e, it) } }
@@ -717,42 +717,128 @@ internal fun SystemFeatureDetailScreen(
                     }
 
                     SystemFeatureIds.INTENT_RESOLVER -> {
-                        item { HyperSmallTitle(text = "即将推出的增强能力") }
+                        val ir = prefs.intentResolver
+                        val irEnabled = prefs.globalEnabled && ir.intentResolverMasterEnabled
+                        item { HyperSmallTitle(text = "链接与默认行为增强") }
                         item {
                             HyperCeilerCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                                insideMargin = PaddingValues(16.dp)
+                                    .padding(horizontal = 12.dp)
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    PlannedCapabilityRow(
-                                        title = "分享与打开方式面板净化",
-                                        summary = "隐藏小米互传、打印、直接分享推荐及屏蔽指定目标应用"
-                                    )
-                                    PlannedCapabilityRow(
-                                        title = "解除劫持与默认行为优化",
-                                        summary = "跳过应用商店强制拉起与 App Links 强制校验，优化默认展开与始终选项"
-                                    )
-                                    PlannedCapabilityRow(
-                                        title = "样式排序与追踪参数剥离",
-                                        summary = "自定义目标应用置顶排序、调整面板体验，自动清理分享链接追踪参数"
-                                    )
-                                    PlannedCapabilityRow(
-                                        title = "面板内 Intent 调试信息",
-                                        summary = "在分享与打开方式面板直接查看来源包名、目标 Activity 与 Intent 详情"
-                                    )
-                                    PlannedCapabilityRow(
-                                        title = "全注册 Scheme 管控引擎",
-                                        summary = "全量扫描已注册 Scheme 与 App Links，支持放行、禁止外部唤起、强制弹窗询问、指定默认目标与按来源应用规则，默认保护系统核心 Scheme"
-                                    )
-                                }
+                                HyperSwitchPreference(
+                                    title = "解除 App Links 强制验证",
+                                    summary = "跳过系统对已验证应用链接的强绑定，恢复自由选择打开方式（修改后需冷重启）",
+                                    checked = ir.bypassAppLinkVerify,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(bypassAppLinkVerify = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "绕过小米应用商店强制拉起",
+                                    summary = "将 mimarket:// / market://details 跳转改为弹出应用选择器，自由选择商店或酷安",
+                                    checked = ir.bypassForceMiAppStore,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(bypassForceMiAppStore = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "自动剥离分享链接追踪参数",
+                                    summary = "自动清理 HTTP/HTTPS 链接中的 utm_*、spm、vd_source、fbclid 等追踪字段",
+                                    checked = ir.stripTrackingParams,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(stripTrackingParams = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "放行系统链式唤醒拦截",
+                                    summary = "绕过 MIUI WakePathChecker 对合理跨应用跳转的误拦截",
+                                    checked = ir.bypassWakePathChecker,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(bypassWakePathChecker = it)))
+                                    }
+                                )
                             }
                         }
-                        item { HyperSmallTitle(text = "规划作用域与进度") }
+                        item { HyperSmallTitle(text = "全注册 Scheme 管控") }
+                        item {
+                            val ruleCount = ir.configuredSchemeRuleCount()
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                ArrowPreference(
+                                    title = "管理全注册 Scheme 规则",
+                                    summary = if (ruleCount == 0) {
+                                        "扫描本机全部协议，支持放行、禁止、询问、指定目标与按来源规则"
+                                    } else {
+                                        "已配置 $ruleCount 条自定义协议规则，点击查看或编辑"
+                                    },
+                                    enabled = irEnabled,
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenSchemeManager()
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "解锁受保护的系统核心 Scheme",
+                                    summary = "默认锁定 content、file、package、tel 等系统关键协议以防误伤",
+                                    checked = ir.allowProtectedSystemSchemes,
+                                    enabled = irEnabled,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            showUnlockProtectedSchemesDialog = true
+                                        } else {
+                                            onUpdatePrefs(prefs.withIntentResolver(ir.copy(allowProtectedSystemSchemes = false)))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "分享与打开方式目标屏蔽") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                ArrowPreference(
+                                    title = "分享面板屏蔽目标",
+                                    summary = if (ir.hiddenSharePackages.isEmpty()) {
+                                        "尚未屏蔽任何分享候选应用"
+                                    } else {
+                                        "已屏蔽 ${ir.hiddenSharePackages.size} 个应用"
+                                    },
+                                    enabled = irEnabled,
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenIntentFilterApps("share")
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "打开方式屏蔽目标",
+                                    summary = if (ir.hiddenOpenPackages.isEmpty()) {
+                                        "尚未屏蔽任何打开方式候选应用"
+                                    } else {
+                                        "已屏蔽 ${ir.hiddenOpenPackages.size} 个应用"
+                                    },
+                                    enabled = irEnabled,
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenIntentFilterApps("open")
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "说明与后续规划") }
                         item {
                             FeatureNoteCard(
-                                text = "本入口为里程碑 1 预留骨架：里程碑 2 将接入系统框架（system）侧规则引擎与全注册 Scheme 扫描管理页；里程碑 3 将基于 HyperOS 4 真机 APK 精准适配 IntentResolver（com.android.intentresolver）面板 UI 增强。"
+                                text = "当前里程碑 2 已落地系统框架（system）侧规则引擎与全注册 Scheme 管控（参考 ReChronoRain/HyperCeiler AGPL-3.0 思路，首次开启需冷重启手机，规则修改即时热同步）。里程碑 3 将基于 HyperOS 4 真机 APK 精准适配 IntentResolver（com.android.intentresolver）面板 UI 净化、置顶排序与 Intent 调试信息。"
                             )
                         }
                     }
@@ -1175,24 +1261,39 @@ internal fun SystemFeatureDetailScreen(
                 }
                 null -> Unit
             }
-        }
-    }
-}
 
-@Composable
-private fun PlannedCapabilityRow(title: String, summary: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.headline2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface
-        )
-        Text(
-            text = summary,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
+            OverlayDialog(
+                show = showUnlockProtectedSchemesDialog,
+                title = "解锁受保护的系统核心 Scheme？",
+                summary = "解锁后将允许为 content、file、package、tel、mailto 等系统核心协议设置禁止或改写规则。误配置可能导致通话、安装 APK 或打开文件异常，确认继续吗？",
+                onDismissRequest = { showUnlockProtectedSchemesDialog = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showUnlockProtectedSchemesDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "确认解锁",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            showUnlockProtectedSchemesDialog = false
+                            haptics.confirm()
+                            onUpdatePrefs(
+                                prefs.withIntentResolver(
+                                    prefs.intentResolver.copy(allowProtectedSystemSchemes = true)
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 }
 

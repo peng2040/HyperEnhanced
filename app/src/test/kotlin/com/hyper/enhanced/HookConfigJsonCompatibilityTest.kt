@@ -210,7 +210,16 @@ class HookConfigJsonCompatibilityTest {
         "bilibiliRemoveSplashAds",
         "bilibiliRemoveFeedAds",
         "bilibiliRemoveDynamicSearchAds",
-        "bilibiliRemovePlayerDetailAds"
+        "bilibiliRemovePlayerDetailAds",
+        "intentResolverMasterEnabled",
+        "intentResolverBypassAppLinkVerify",
+        "intentResolverBypassForceMiAppStore",
+        "intentResolverStripTrackingParams",
+        "intentResolverBypassWakePath",
+        "intentResolverHiddenSharePackages",
+        "intentResolverHiddenOpenPackages",
+        "intentResolverAllowProtectedSchemes",
+        "intentResolverSchemeRules"
     )
 
     private fun JSONObject.keysSet(): Set<String> = keys().asSequence().toSet()
@@ -221,7 +230,7 @@ class HookConfigJsonCompatibilityTest {
     fun defaultPreferences_emitExact45KeysWithExpectedTypesAndValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
 
-        assertEquals(181, expectedKeys.size)
+        assertEquals(190, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.get("globalEnabled") is Boolean && json.getBoolean("globalEnabled"))

@@ -42,6 +42,7 @@ class ArchitectureGuardTest {
         "com.hyper.enhanced.superlyric.",
         "com.hyper.enhanced.systemtweaks.",
         "com.hyper.enhanced.systemuiicons.",
+        "com.hyper.enhanced.intentresolver.",
         "dev.lackluster.mihelper.",
         "com.hchen.superlyricapi"
     )
@@ -72,7 +73,8 @@ class ArchitectureGuardTest {
         "bilibili" to "com.hyper.enhanced.bilibili",
         "superlyric" to "com.hyper.enhanced.superlyric",
         "system-tweaks" to "com.hyper.enhanced.systemtweaks",
-        "systemui-icons" to "com.hyper.enhanced.systemuiicons"
+        "systemui-icons" to "com.hyper.enhanced.systemuiicons",
+        "intentresolver" to "com.hyper.enhanced.intentresolver"
     )
 
     @Test

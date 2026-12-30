@@ -29,9 +29,11 @@ import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.CalendarImportSummary
 import com.hyper.enhanced.data.api.CombinedImportSummary
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
+import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
+import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.TemplateDebugScenario
@@ -176,6 +178,10 @@ class PreviewMainActivity : ComponentActivity() {
                     override suspend fun onProbeSuperLyric(): SuperLyricProbeSnapshot = store.probe()
 
                     override suspend fun onScanMusicApps(): List<MusicAppCandidate> = store.scanLaunchableApps()
+
+                    override suspend fun onScanRegisteredSchemes(): List<RegisteredSchemeItem> = store.scanRegisteredSchemes()
+
+                    override suspend fun onScanFilterableApps(): List<FilterableAppItem> = store.scanFilterableApps()
 
                     override fun onOpenDebugDrawer() {
                         showDebugDrawer = true

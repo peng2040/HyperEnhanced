@@ -100,7 +100,10 @@ fun systemFeatureScopePackages(featureId: String): List<String> = when (featureI
         HostCatalogRegistry.PKG_SYSTEMUI,
         HostCatalogRegistry.PKG_SETTINGS
     )
-    SystemFeatureIds.INTENT_RESOLVER -> emptyList()
+    SystemFeatureIds.INTENT_RESOLVER -> listOf(
+        HostCatalogRegistry.PKG_SYSTEM,
+        HostCatalogRegistry.PKG_INTENT_RESOLVER
+    )
     SystemFeatureIds.PASSKEY -> listOf(
         HostCatalogRegistry.PKG_SYSTEM,
         HostCatalogRegistry.PKG_SETTINGS,
@@ -125,7 +128,7 @@ fun systemFeatureMasterEnabled(featureId: String, prefs: ModulePreferences): Boo
     SystemFeatureIds.SYSTEM_UI_ICONS -> prefs.systemUiIcons.systemUiMasterEnabled
     SystemFeatureIds.HOME_GESTURE -> prefs.miuiHomeMasterEnabled
     SystemFeatureIds.SYSTEM_TWEAKS -> prefs.systemTweaksMasterEnabled
-    SystemFeatureIds.INTENT_RESOLVER -> false
+    SystemFeatureIds.INTENT_RESOLVER -> prefs.intentResolver.intentResolverMasterEnabled
     SystemFeatureIds.PASSKEY -> prefs.passkeyMasterEnabled
     SystemFeatureIds.SYSTEM_PURIFY -> prefs.systemPurifyMasterEnabled
     SystemFeatureIds.SCHEDULE_REMINDER -> prefs.scheduleMasterEnabled
@@ -144,7 +147,8 @@ fun withSystemFeatureMasterEnabled(
         prefs.copy(miuiHomeMasterEnabled = enabled)
     SystemFeatureIds.SYSTEM_TWEAKS ->
         prefs.copy(systemTweaksMasterEnabled = enabled)
-    SystemFeatureIds.INTENT_RESOLVER -> prefs
+    SystemFeatureIds.INTENT_RESOLVER ->
+        prefs.withIntentResolver(prefs.intentResolver.copy(intentResolverMasterEnabled = enabled))
     SystemFeatureIds.PASSKEY ->
         prefs.copy(passkeyMasterEnabled = enabled)
     SystemFeatureIds.SYSTEM_PURIFY ->
@@ -160,7 +164,7 @@ fun totalSystemFeatureCount(featureId: String): Int = when (featureId) {
     SystemFeatureIds.SYSTEM_UI_ICONS -> 3
     SystemFeatureIds.HOME_GESTURE -> 1
     SystemFeatureIds.SYSTEM_TWEAKS -> 2
-    SystemFeatureIds.INTENT_RESOLVER -> 5
+    SystemFeatureIds.INTENT_RESOLVER -> 7
     SystemFeatureIds.PASSKEY -> 4
     SystemFeatureIds.SYSTEM_PURIFY -> 5
     SystemFeatureIds.SCHEDULE_REMINDER -> 7
@@ -187,7 +191,8 @@ fun countSystemFeatureActive(
                 if (prefs.settingsMasterEnabled && prefs.settingsShowGoogleEntry && (env == null || env.settingsVersion.isNotBlank())) count++
                 count
             }
-        SystemFeatureIds.INTENT_RESOLVER -> 0
+        SystemFeatureIds.INTENT_RESOLVER ->
+            if (prefs.intentResolver.intentResolverMasterEnabled) prefs.intentResolver.activeFeatureCount() else 0
         SystemFeatureIds.PASSKEY ->
             if (!prefs.passkeyMasterEnabled) 0
             else {
@@ -265,7 +270,15 @@ fun systemFeatureHealthTargets(
                     add(HealthCheckTarget(HostCatalogRegistry.PKG_SETTINGS, HostCatalogRegistry.KEY_SETTINGS_HEALTH))
                 }
             }
-        SystemFeatureIds.INTENT_RESOLVER -> emptyList()
+        SystemFeatureIds.INTENT_RESOLVER ->
+            if (prefs.intentResolver.intentResolverMasterEnabled && prefs.intentResolver.activeFeatureCount() > 0) {
+                listOf(
+                    HealthCheckTarget(
+                        HostCatalogRegistry.PKG_SYSTEM,
+                        HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH
+                    )
+                )
+            } else emptyList()
         SystemFeatureIds.PASSKEY ->
             if (!prefs.passkeyMasterEnabled) emptyList()
             else buildList {
@@ -333,14 +346,10 @@ fun buildSystemFeatureEntries(
         subtitle: String,
         keywords: String
     ): SystemFeatureEntry {
-        val isPlaceholder = featureId == SystemFeatureIds.INTENT_RESOLVER
+        val isPlaceholder = false
         val active = countSystemFeatureActive(featureId, prefs, env)
         val total = totalSystemFeatureCount(featureId)
-        val diag = if (isPlaceholder) {
-            ScopeDiagnostic(HookBadgeState.DISABLED)
-        } else {
-            diagnoseAppScopes(env, active, systemFeatureHealthTargets(featureId, prefs))
-        }
+        val diag = diagnoseAppScopes(env, active, systemFeatureHealthTargets(featureId, prefs))
         return SystemFeatureEntry(
             featureId = featureId,
             group = systemFeatureGroup(featureId),
@@ -348,10 +357,10 @@ fun buildSystemFeatureEntries(
             subtitle = subtitle,
             scopePackages = systemFeatureScopePackages(featureId),
             keywords = keywords,
-            badgeText = if (isPlaceholder) "待接入" else "$active/$total",
-            badgeState = if (isPlaceholder) HookBadgeState.DISABLED else diag.toRowBadgeState(),
+            badgeText = "$active/$total",
+            badgeState = diag.toRowBadgeState(),
             symbol = systemFeatureSymbol(featureId),
-            failureSummary = if (isPlaceholder) null else diag.shortSummary,
+            failureSummary = diag.shortSummary,
             isPlaceholder = isPlaceholder
         )
     }

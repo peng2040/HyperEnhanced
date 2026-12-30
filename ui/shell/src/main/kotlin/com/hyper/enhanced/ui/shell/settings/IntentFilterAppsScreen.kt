@@ -1,0 +1,343 @@
+package com.hyper.enhanced.ui.shell.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.data.api.FilterableAppItem
+import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun IntentFilterAppsScreen(
+    mode: String,
+    prefs: ModulePreferences,
+    onScanApps: suspend () -> List<FilterableAppItem>,
+    onUpdatePrefs: (ModulePreferences) -> Unit,
+    onShowFeedback: (String, Boolean) -> Unit,
+    onBack: () -> Unit
+) {
+    val isShareMode = mode != "open"
+    val title = if (isShareMode) "分享面板屏蔽目标" else "打开方式屏蔽目标"
+    val description = if (isShareMode) {
+        "开启开关的应用将从系统分享面板（SEND / SENDTO / SEND_MULTIPLE）候选列表中隐藏，修改后重启系统框架生效。"
+    } else {
+        "开启开关的应用将从系统打开方式（ACTION_VIEW）候选列表中隐藏，修改后重启系统框架生效。"
+    }
+
+    val focusManager = LocalFocusManager.current
+    val haptics = rememberHyperHaptics()
+    val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = searchQuery.isNotEmpty()) {
+        searchQuery = ""
+    }
+
+    val appsState by produceState<List<FilterableAppItem>?>(initialValue = null, key1 = onScanApps) {
+        value = runCatching { onScanApps() }.getOrDefault(emptyList())
+    }
+
+    val irPrefs = prefs.intentResolver
+    val selectedSet = if (isShareMode) irPrefs.hiddenSharePackages else irPrefs.hiddenOpenPackages
+    val normalizedQuery = searchQuery.trim().lowercase()
+
+    val filteredApps = remember(appsState, normalizedQuery, selectedSet) {
+        val list = appsState.orEmpty()
+        val matched = if (normalizedQuery.isEmpty()) list
+        else list.filter {
+            it.label.lowercase().contains(normalizedQuery) ||
+                it.packageName.lowercase().contains(normalizedQuery)
+        }
+        matched.sortedWith(
+            compareByDescending<FilterableAppItem> { it.packageName in selectedSet }
+                .thenBy { it.isSystemApp }
+                .thenBy { it.label.lowercase() }
+        )
+    }
+
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = title,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Back,
+                                contentDescription = "返回",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showClearDialog = true },
+                            enabled = selectedSet.isNotEmpty()
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "清空屏蔽列表",
+                                tint = if (selectedSet.isNotEmpty()) {
+                                    MiuixTheme.colorScheme.onBackground
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                },
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                )
+            }
+        ) { paddingValues ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    bottom = paddingValues.calculateBottomPadding() + 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "filter_intro") {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        insideMargin = PaddingValues(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "已屏蔽 ${selectedSet.size} 个应用",
+                                style = MiuixTheme.textStyles.headline2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = description,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+
+                item(key = "filter_search") {
+                    InputField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onSearch = { focusManager.clearFocus() },
+                        expanded = false,
+                        onExpandedChange = {},
+                        label = "搜索应用名或包名",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    )
+                }
+
+                if (appsState == null) {
+                    item(key = "filter_loading") {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "正在扫描本机可过滤应用…",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                } else if (filteredApps.isEmpty()) {
+                    item(key = "filter_empty") {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = "未找到匹配的应用",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "filter_list_card") {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            filteredApps.forEach { app ->
+                                val blocked = app.packageName in selectedSet
+                                val iconBitmap = rememberShellAppIconBitmap(app.packageName)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (iconBitmap != null) {
+                                        Image(
+                                            bitmap = iconBitmap,
+                                            contentDescription = app.label,
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(neutralBadgeBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Symbol(
+                                                symbol = MiuixIcons.Symbol.Link,
+                                                contentDescription = null,
+                                                tint = MiuixTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = app.label,
+                                            style = MiuixTheme.textStyles.headline2,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = MiuixTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = app.packageName,
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = blocked,
+                                        onCheckedChange = { shouldBlock ->
+                                            haptics.tick()
+                                            val next = selectedSet.toMutableSet().apply {
+                                                if (shouldBlock) add(app.packageName) else remove(app.packageName)
+                                            }
+                                            val updatedIr = if (isShareMode) {
+                                                irPrefs.copy(hiddenSharePackages = next)
+                                            } else {
+                                                irPrefs.copy(hiddenOpenPackages = next)
+                                            }
+                                            onUpdatePrefs(prefs.withIntentResolver(updatedIr))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        OverlayDialog(
+            show = showClearDialog,
+            title = "清空全部屏蔽项？",
+            summary = "将清空「$title」中的全部 ${selectedSet.size} 个应用，恢复系统默认显示。",
+            onDismissRequest = { showClearDialog = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showClearDialog = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认清空",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showClearDialog = false
+                        val updatedIr = if (isShareMode) {
+                            irPrefs.copy(hiddenSharePackages = emptySet())
+                        } else {
+                            irPrefs.copy(hiddenOpenPackages = emptySet())
+                        }
+                        onUpdatePrefs(prefs.withIntentResolver(updatedIr))
+                        haptics.confirm()
+                        onShowFeedback("已清空屏蔽列表", false)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}

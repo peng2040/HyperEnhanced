@@ -5,6 +5,7 @@ import com.hyper.enhanced.data.api.BilibiliPrefs
 import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
+import com.hyper.enhanced.data.api.IntentResolverPrefs
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.ui.shell.model.DEVELOPER_LOG_TAGS
@@ -58,6 +59,8 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.HostApp(HostCatalogRegistry.PKG_SETTINGS),
             HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_UI_ICONS),
             HyperRoute.SystemFeature(SystemFeatureIds.INTENT_RESOLVER),
+            HyperRoute.SchemeManager,
+            HyperRoute.IntentFilterApps("share"),
             HyperRoute.ThemeSettings,
             HyperRoute.XiaoAiMusicSources,
             HyperRoute.DeveloperOptions(),
@@ -89,7 +92,7 @@ class ShellArchitectureAndNavigationTest {
         assertFalse(isDeveloperOptionsVisible(publicInfo, lockedPrefs))
         assertTrue(isDeveloperOptionsVisible(publicInfo, unlockedPrefs))
 
-        assertEquals(16, DEVELOPER_LOG_TAGS.size)
+        assertEquals(17, DEVELOPER_LOG_TAGS.size)
         assertEquals("SystemUI", hostLogTagForPackage(HostCatalogRegistry.PKG_SYSTEMUI))
         assertEquals("CoolApk", hostLogTagForPackage(HostCatalogRegistry.PKG_COOLAPK))
         assertEquals("Bilibili", hostLogTagForPackage(HostCatalogRegistry.PKG_BILIBILI))
@@ -327,10 +330,23 @@ class ShellArchitectureAndNavigationTest {
         )
 
         val intentEntry = entries.first { it.featureId == SystemFeatureIds.INTENT_RESOLVER }
-        assertTrue(intentEntry.isPlaceholder)
+        assertFalse(intentEntry.isPlaceholder)
         assertEquals(HookBadgeState.DISABLED, intentEntry.badgeState)
-        assertEquals("待接入", intentEntry.badgeText)
-        assertEquals(0, countSystemFeatureActive(SystemFeatureIds.INTENT_RESOLVER, ModulePreferences(intentResolverMasterEnabled = true), env))
+        assertEquals("0/7", intentEntry.badgeText)
+        assertEquals(
+            1,
+            countSystemFeatureActive(
+                SystemFeatureIds.INTENT_RESOLVER,
+                ModulePreferences(
+                    intentResolver = IntentResolverPrefs(
+                        intentResolverMasterEnabled = true,
+                        stripTrackingParams = true
+                    )
+                ),
+                env
+            )
+        )
+        assertEquals("IntentResolver", hostLogTagForFeature(SystemFeatureIds.INTENT_RESOLVER))
 
         assertEquals("SystemUI", hostLogTagForFeature(SystemFeatureIds.SYSTEM_UI_ICONS))
         assertEquals("Passkey", hostLogTagForFeature(SystemFeatureIds.PASSKEY))

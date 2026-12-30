@@ -108,3 +108,8 @@ interface ScopedDiagnosticsLogPort {
         const val MAX_LINES_LIMIT = 500
     }
 }
+
+/** 只读导出系统包解析表（`dumpsys package resolvers`），用于扫描全注册 Scheme。 */
+interface ScopedPackageResolverPort {
+    suspend fun dumpPackageResolvers(): RootPortResult
+}

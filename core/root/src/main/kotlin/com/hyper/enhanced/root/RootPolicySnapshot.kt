@@ -36,6 +36,7 @@ class RootPolicySnapshot private constructor(
     val rebootCallers: Set<String>,
     val healthScanCallers: Set<String>,
     val diagnosticsLogCallers: Set<String>,
+    val packageResolverDumpCallers: Set<String>,
     allowedLogcatTags: Set<String>
 ) {
     /** Hard-safety capped whitelist: snapshot can narrow but never widen the fixed ceiling. */
@@ -77,6 +78,7 @@ class RootPolicySnapshot private constructor(
             rebootCallers: Set<String> = emptySet(),
             healthScanCallers: Set<String> = emptySet(),
             diagnosticsLogCallers: Set<String> = emptySet(),
+            packageResolverDumpCallers: Set<String> = emptySet(),
             allowedLogcatTags: Set<String> = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
         ): RootPolicySnapshot {
             val grouped = descriptors.groupBy { it.callerId }
@@ -132,6 +134,7 @@ class RootPolicySnapshot private constructor(
                 rebootCallers = rebootCallers.toSet(),
                 healthScanCallers = healthScanCallers.toSet(),
                 diagnosticsLogCallers = diagnosticsLogCallers.toSet(),
+                packageResolverDumpCallers = packageResolverDumpCallers.toSet(),
                 allowedLogcatTags = allowedLogcatTags.toSet()
             )
         }

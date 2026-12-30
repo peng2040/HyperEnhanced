@@ -52,6 +52,12 @@ internal object RootPolicyEngine {
                 } else null
             }
 
+            RootAction.DumpPackageResolvers -> {
+                if (callerId !in snapshot.packageResolverDumpCallers) {
+                    "RootGateway 策略拒绝：调用方 $callerId 无权只读导出包解析表"
+                } else null
+            }
+
             is RootAction.CheckHostDataDirPresent -> {
                 when {
                     !RootHardSafety.isSafePackageName(action.targetPackage) ->

@@ -467,7 +467,8 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             ":features",
             ":features:calendar",
             ":features:xiaoai",
-            ":features:reminder"
+            ":features:reminder",
+            ":features:intentresolver"
         )
 
         val ALLOWED_CONTROLLED_EDGES = setOf(
