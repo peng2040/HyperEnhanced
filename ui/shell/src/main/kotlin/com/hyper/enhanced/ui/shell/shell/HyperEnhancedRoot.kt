@@ -371,6 +371,11 @@ fun HyperEnhancedRoot(
                                         navBackStack.navigateToPackage(targetRoute)
                                     },
                                     isFirstPartyOnly = buildInfo.isFirstPartyOnly,
+                                    onGetXiaoAiMcpState = actions::onGetXiaoAiMcpState,
+                                    onToggleXiaoAiMcpService = actions::onToggleXiaoAiMcpService,
+                                    onCopyXiaoAiMcpConfigJson = actions::onCopyXiaoAiMcpConfigJson,
+                                    onRotateXiaoAiMcpToken = actions::onRotateXiaoAiMcpToken,
+                                    onSyncXiaoAiMcpViaRoot = actions::onSyncXiaoAiMcpViaRoot,
                                     onConfirmRestartApp = { pkg, name ->
                                         haptics.confirm()
                                         actions.onRestartHostApp(pkg, name)

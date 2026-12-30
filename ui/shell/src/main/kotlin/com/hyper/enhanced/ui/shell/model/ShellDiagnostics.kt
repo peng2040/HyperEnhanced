@@ -101,6 +101,7 @@ fun hostLogTagForFeature(featureId: String): String = when (featureId) {
     SystemFeatureIds.SYSTEM_PURIFY -> "SystemTweaks"
     SystemFeatureIds.SCHEDULE_REMINDER -> "Calendar"
     SystemFeatureIds.SUPER_LYRIC -> "SuperLyric"
+    SystemFeatureIds.XIAOAI_MCP -> "XiaoAi"
     else -> "HyperEnhanced"
 }
 

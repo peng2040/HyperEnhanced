@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
+import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperHeroVisualState
@@ -90,6 +92,7 @@ import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private sealed interface FeatureRestartRequest {
@@ -120,9 +123,15 @@ internal fun SystemFeatureDetailScreen(
     onOpenSystemUiIconPosition: () -> Unit = {},
     onNavigateToRoute: (HyperRoute) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
+    onGetXiaoAiMcpState: () -> XiaoAiMcpUiState = { XiaoAiMcpUiState() },
+    onToggleXiaoAiMcpService: (Boolean) -> Unit = {},
+    onCopyXiaoAiMcpConfigJson: () -> Unit = {},
+    onRotateXiaoAiMcpToken: () -> XiaoAiMcpUiState = { XiaoAiMcpUiState() },
+    onSyncXiaoAiMcpViaRoot: suspend () -> String = { "当前预览模式不支持 Root 同步" },
     onConfirmRestartApp: (String, String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
+    val coroutineScope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
     val isPlaceholder = false
     val title = systemFeatureDisplayName(featureId)
@@ -153,6 +162,9 @@ internal fun SystemFeatureDetailScreen(
             }
             SystemFeatureIds.HOME_GESTURE -> {
                 "HyperOS 4 (8.01.02.9262)" to env?.miuiHomeVersion.orEmpty().ifBlank { "未安装" }
+            }
+            SystemFeatureIds.XIAOAI_MCP -> {
+                "超级小爱 8.3.50+" to env?.xiaoAiVersion.orEmpty().ifBlank { "未安装" }
             }
             else -> {
                 val readyCount = env?.let { e -> scopePackages.count { isScopeInstalled(e, it) } }
@@ -1308,6 +1320,61 @@ internal fun SystemFeatureDetailScreen(
                             onOpenDeveloperLogs = onOpenDeveloperLogs,
                             isFirstPartyOnly = isFirstPartyOnly
                         )
+                    }
+
+                    SystemFeatureIds.XIAOAI_MCP -> {
+                        item { HyperSmallTitle(text = "本机 MCP 服务（超级小爱工具桥）") }
+                        item {
+                            var mcpState by remember { mutableStateOf(onGetXiaoAiMcpState()) }
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "启用本机回环 MCP 服务",
+                                    summary = if (mcpState.running) {
+                                        "运行中 · ${mcpState.endpointUrl}"
+                                    } else {
+                                        "已停止 · 固定监听 ${mcpState.endpointUrl}"
+                                    },
+                                    checked = mcpState.running,
+                                    onCheckedChange = { enabled ->
+                                        onToggleXiaoAiMcpService(enabled)
+                                        mcpState = mcpState.copy(running = enabled)
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "一键复制 MCP 配置 JSON",
+                                    summary = "复制到剪贴板后，在小爱「设置 → MCP 服务 → +」粘贴导入",
+                                    onClick = onCopyXiaoAiMcpConfigJson
+                                )
+                                ArrowPreference(
+                                    title = "Root 一键写入小爱 MCP 配置",
+                                    summary = "自动合并写入 files/mcp/mcp_servers.json（保留已有服务）",
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            val msg = onSyncXiaoAiMcpViaRoot()
+                                            onShowFeedback(msg, msg.contains("失败"))
+                                        }
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "轮换 Bearer Token",
+                                    summary = "当前 Token：${mcpState.maskedToken.ifBlank { "尚未生成" }}",
+                                    onClick = {
+                                        mcpState = onRotateXiaoAiMcpToken()
+                                        onShowFeedback("已轮换 MCP Bearer Token，请重新同步到小爱", false)
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "说明") }
+                        item {
+                            FeatureNoteCard(
+                                text = "已内置 8 个工具：ping、list_music_apps、play_music、resume_music、get_schedule、get_next_class、get_alarm_status、update_class_alarm。使用步骤：① 开启本机回环 MCP 服务 → ② 点击「Root 一键写入小爱 MCP 配置」（或复制 JSON 手动导入）→ ③ 重启超级小爱生效。"
+                            )
+                        }
                     }
 
                     else -> {

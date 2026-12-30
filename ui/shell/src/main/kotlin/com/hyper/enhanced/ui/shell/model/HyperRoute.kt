@@ -154,6 +154,18 @@ fun buildRelatedFeatureLinks(
                 )
             }
     }
+    SystemFeatureIds.XIAOAI_MCP -> listOf(
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SYSTEM_PURIFY),
+            title = "系统应用净化与恢复",
+            summary = "管理超级小爱音乐播放源去广告与本地扩展"
+        ),
+        RelatedFeatureLink(
+            route = HyperRoute.SystemFeature(SystemFeatureIds.SCHEDULE_REMINDER),
+            title = "课程表与提醒联动",
+            summary = "管理超级小爱课程表导入与课程提醒接管"
+        )
+    )
     else -> emptyList()
 }
 

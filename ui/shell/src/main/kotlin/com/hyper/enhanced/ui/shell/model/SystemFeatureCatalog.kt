@@ -29,6 +29,7 @@ object SystemFeatureIds {
     const val SYSTEM_PURIFY = "system_purify"
     const val SCHEDULE_REMINDER = "schedule_reminder"
     const val SUPER_LYRIC = "super_lyric"
+    const val XIAOAI_MCP = "xiaoai_mcp"
 
     val ALL: List<String> = listOf(
         SYSTEM_UI_ICONS,
@@ -38,7 +39,8 @@ object SystemFeatureIds {
         PASSKEY,
         SYSTEM_PURIFY,
         SCHEDULE_REMINDER,
-        SUPER_LYRIC
+        SUPER_LYRIC,
+        XIAOAI_MCP
     )
 }
 
@@ -65,6 +67,7 @@ fun systemFeatureDisplayName(featureId: String): String = when (featureId) {
     SystemFeatureIds.SYSTEM_PURIFY -> "系统应用净化与恢复"
     SystemFeatureIds.SCHEDULE_REMINDER -> "课程表与提醒联动"
     SystemFeatureIds.SUPER_LYRIC -> "超级歌词服务"
+    SystemFeatureIds.XIAOAI_MCP -> "超级小爱 MCP 服务"
     else -> featureId
 }
 
@@ -76,7 +79,8 @@ fun systemFeatureGroup(featureId: String): SystemFeatureGroup = when (featureId)
     SystemFeatureIds.PASSKEY,
     SystemFeatureIds.SYSTEM_PURIFY -> SystemFeatureGroup.SYSTEM_SECURITY
     SystemFeatureIds.SCHEDULE_REMINDER,
-    SystemFeatureIds.SUPER_LYRIC -> SystemFeatureGroup.PRODUCTIVITY_EXT
+    SystemFeatureIds.SUPER_LYRIC,
+    SystemFeatureIds.XIAOAI_MCP -> SystemFeatureGroup.PRODUCTIVITY_EXT
     else -> SystemFeatureGroup.SYSTEM_SECURITY
 }
 
@@ -89,6 +93,7 @@ fun systemFeatureSymbol(featureId: String): VariableSymbol = when (featureId) {
     SystemFeatureIds.SYSTEM_PURIFY -> MiuixIcons.Symbol.Filter
     SystemFeatureIds.SCHEDULE_REMINDER -> MiuixIcons.Symbol.Alarm
     SystemFeatureIds.SUPER_LYRIC -> MiuixIcons.Symbol.Music1
+    SystemFeatureIds.XIAOAI_MCP -> MiuixIcons.Symbol.Link
     else -> MiuixIcons.Symbol.Key
 }
 
@@ -121,6 +126,7 @@ fun systemFeatureScopePackages(featureId: String): List<String> = when (featureI
         HostCatalogRegistry.PKG_DESKCLOCK
     )
     SystemFeatureIds.SUPER_LYRIC -> listOf(HostCatalogRegistry.PKG_SYSTEM)
+    SystemFeatureIds.XIAOAI_MCP -> listOf(HostCatalogRegistry.PKG_XIAOAI)
     else -> emptyList()
 }
 
@@ -133,6 +139,7 @@ fun systemFeatureMasterEnabled(featureId: String, prefs: ModulePreferences): Boo
     SystemFeatureIds.SYSTEM_PURIFY -> prefs.systemPurifyMasterEnabled
     SystemFeatureIds.SCHEDULE_REMINDER -> prefs.scheduleMasterEnabled
     SystemFeatureIds.SUPER_LYRIC -> prefs.superLyricMasterEnabled
+    SystemFeatureIds.XIAOAI_MCP -> prefs.xiaoAiMasterEnabled
     else -> false
 }
 
@@ -157,6 +164,8 @@ fun withSystemFeatureMasterEnabled(
         prefs.copy(scheduleMasterEnabled = enabled)
     SystemFeatureIds.SUPER_LYRIC ->
         prefs.copy(superLyricMasterEnabled = enabled)
+    SystemFeatureIds.XIAOAI_MCP ->
+        prefs.copy(xiaoAiMasterEnabled = enabled)
     else -> prefs
 }
 
@@ -169,6 +178,7 @@ fun totalSystemFeatureCount(featureId: String): Int = when (featureId) {
     SystemFeatureIds.SYSTEM_PURIFY -> 5
     SystemFeatureIds.SCHEDULE_REMINDER -> 7
     SystemFeatureIds.SUPER_LYRIC -> 1
+    SystemFeatureIds.XIAOAI_MCP -> 1
     else -> 0
 }
 
@@ -239,6 +249,8 @@ fun countSystemFeatureActive(
             }
         SystemFeatureIds.SUPER_LYRIC ->
             if (prefs.superLyricMasterEnabled && prefs.systemMasterEnabled && prefs.superLyricSystemServiceEnabled) 1 else 0
+        SystemFeatureIds.XIAOAI_MCP ->
+            if (prefs.xiaoAiMasterEnabled && env?.xiaoAiInstalled != false) 1 else 0
         else -> 0
     }
 }
@@ -341,6 +353,7 @@ fun systemFeatureHealthTargets(
             if (prefs.superLyricMasterEnabled && prefs.systemMasterEnabled && prefs.superLyricSystemServiceEnabled) {
                 listOf(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH))
             } else emptyList()
+        SystemFeatureIds.XIAOAI_MCP -> emptyList()
         else -> emptyList()
     }
 }
@@ -416,6 +429,11 @@ fun buildSystemFeatureEntries(
             featureId = SystemFeatureIds.SUPER_LYRIC,
             subtitle = "系统歌词服务、API 生态探测与调试",
             keywords = "超级歌词服务 超级歌词 superlyric 歌词 超级岛 hyperlyric system 框架"
+        ),
+        makeEntry(
+            featureId = SystemFeatureIds.XIAOAI_MCP,
+            subtitle = "本机回环 MCP 工具桥（音乐 / 课表 / 闹钟）",
+            keywords = "超级小爱 mcp 服务 工具桥 音乐 课表 闹钟 loopback 28765 bearer token com.miui.voiceassist"
         )
     )
 }
