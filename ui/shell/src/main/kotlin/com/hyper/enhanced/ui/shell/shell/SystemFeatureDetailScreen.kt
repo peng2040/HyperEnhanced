@@ -288,35 +288,42 @@ internal fun SystemFeatureDetailScreen(
                         else -> HyperHeroVisualState.ACTIVE
                     }
                     val heroStatusTitle = when {
-                        isPlaceholder -> "待接入 · 规划中"
-                        masterOff -> "已停用 · 未工作"
-                        isSubOff -> "未开启 · 待命中"
+                        isPlaceholder -> "待接入"
+                        masterOff -> "已停用"
+                        isSubOff -> "未开启"
                         isLoading -> "检测中"
-                        isPartial -> "部分可用 · 未适配"
-                        isFailed -> "Hook 失效 · 未工作"
-                        exactEnvMatch -> "完全适配 · 工作中"
-                        else -> "Hook 已生效 · 工作中"
+                        isPartial -> "部分可用"
+                        isFailed -> "Hook 失效"
+                        exactEnvMatch -> "完全适配"
+                        else -> "Hook 已生效"
                     }
-                    val detailReasons = when {
-                        isPlaceholder -> emptyList()
-                        !prefs.globalEnabled -> listOf("主页全局总开关已关闭，当前全部 Hook 不生效")
-                        isPartial || isFailed -> scopeDiagnostic.detailReasons
-                        else -> emptyList()
+                    val heroStatusLabel = when {
+                        isPlaceholder -> "规划中"
+                        masterOff -> "未工作"
+                        isSubOff -> "待命中"
+                        isLoading -> null
+                        isPartial -> "未适配"
+                        isFailed -> "未工作"
+                        exactEnvMatch -> "工作中"
+                        else -> "工作中"
                     }
-                    val footerNote = if (!isPlaceholder && prefs.globalEnabled && (isPartial || isFailed) && scopeDiagnostic.showObservedScopes) {
-                        val observedText = env.lsposedScopes
-                            ?.takeIf { it.isNotEmpty() }
-                            ?.sorted()
-                            ?.joinToString("、")
-                            ?: "无"
-                        "LSPosed 已勾选：$observedText"
-                    } else null
+                    val heroSubtitle = when {
+                        isPlaceholder -> verifiedVersion.takeIf { it.isNotBlank() }?.let { "适配 $it" } ?: "规划中"
+                        exactEnvMatch || verifiedVersion.isBlank() || installedVersion == verifiedVersion -> "版本 $installedVersion"
+                        else -> "当前 $installedVersion / 适配 $verifiedVersion"
+                    }
+                    val heroStatusHint = when {
+                        isPlaceholder -> null
+                        !prefs.globalEnabled -> "主页全局总开关已关闭"
+                        isPartial || isFailed -> scopeDiagnostic.shortSummary ?: scopeDiagnostic.detailReasons.firstOrNull()
+                        else -> null
+                    }
 
                     AppDetailHeroCard(
                         visualState = visualState,
                         title = heroStatusTitle,
-                        verifiedVersion = verifiedVersion,
-                        installedVersion = installedVersion,
+                        statusLabel = heroStatusLabel,
+                        subtitle = heroSubtitle,
                         onRefreshEnv = onRefreshEnv,
                         onToggleAreaClick = {
                             if (isPlaceholder) {
@@ -340,8 +347,7 @@ internal fun SystemFeatureDetailScreen(
                             featureMasterEnabled -> "关闭此功能总开关"
                             else -> "开启此功能总开关"
                         },
-                        detailReasons = detailReasons,
-                        footerNote = footerNote,
+                        statusHint = heroStatusHint,
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -232,6 +234,34 @@ internal fun HomeAppsTab(
         },
         animationSpec = tween(280),
         label = "heroBadgeColor"
+    )
+    val heroStatusBadgeBg by animateColorAsState(
+        targetValue = when {
+            notActive && isDark -> Color(0x38FF6B73)
+            notActive -> Color(0x21D93025)
+            fullyActive && isDark -> Color(0x3830C45A)
+            fullyActive -> Color(0x2428A745)
+            partialActive && isDark -> Color(0x38E0A03B)
+            partialActive -> Color(0x26C87D14)
+            isDark -> Color(0x339A9AA0)
+            else -> Color(0x246E6E73)
+        },
+        animationSpec = tween(280),
+        label = "heroStatusBadgeBg"
+    )
+    val heroStatusBadgeText by animateColorAsState(
+        targetValue = when {
+            notActive && isDark -> Color(0xFFFF9AA0)
+            notActive -> Color(0xFFB71C1C)
+            fullyActive && isDark -> Color(0xFF6CE38C)
+            fullyActive -> Color(0xFF1E7E34)
+            partialActive && isDark -> Color(0xFFF4C16B)
+            partialActive -> Color(0xFF9A5D09)
+            isDark -> Color(0xFFC2C2C8)
+            else -> Color(0xFF55555A)
+        },
+        animationSpec = tween(280),
+        label = "heroStatusBadgeText"
     )
     val watermarkScale by animateFloatAsState(
         targetValue = if (fullyActive || notActive) 1.02f else if (partialActive) 0.98f else 0.94f,
@@ -457,6 +487,7 @@ internal fun HomeAppsTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
+                                .heightIn(min = 82.dp)
                                 .clipToBounds()
                         ) {
                             Column(
@@ -464,54 +495,65 @@ internal fun HomeAppsTab(
                                     .weight(1f)
                                     .clickable(onClick = onRefreshEnv)
                                     .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                             ) {
                                 val lspApi = remember(lsposedFramework) {
                                     Regex("""API\s*(\d+)""", RegexOption.IGNORE_CASE)
                                         .find(lsposedFramework)?.groupValues?.getOrNull(1) ?: "102"
                                 }
-                                Text(
-                                    text = when {
-                                        !globalEnabled -> "已停用 · 未工作"
-                                        env == null -> "检测中"
-                                        fullyActive -> "已激活 · 工作中"
-                                        partialActive -> "部分激活 · 受限中"
-                                        else -> "未激活 · 已停止"
-                                    },
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = heroTitleColor
-                                )
-                                Text(
-                                    text = when {
-                                        env == null -> "ROOT · 检测中"
-                                        rootGranted -> "ROOT · 已授权"
-                                        else -> "ROOT · 未授权"
-                                    },
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = heroSubContent
-                                )
-                                Text(
-                                    text = when {
-                                        env == null -> "LSPosed · 检测中"
-                                        lsposedActive -> "LSPosed · API $lspApi"
-                                        else -> "LSPosed · 未激活"
-                                    },
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = heroSubContent
-                                )
-                                if (env?.hyperOsRustRuntimeActive == true) {
-                                    Text(
-                                        text = "Rust Runtime · ${env.hyperOsRustRuntimeVersion.ifBlank { "已启用" }}",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = heroSubContent
-                                    )
+                                val heroTitle = when {
+                                    !globalEnabled -> "已停用"
+                                    env == null -> "检测中"
+                                    fullyActive -> "已激活"
+                                    partialActive -> "部分激活"
+                                    else -> "未激活"
                                 }
+                                val heroStatusLabel = when {
+                                    !globalEnabled -> "未工作"
+                                    env == null -> null
+                                    fullyActive -> "工作中"
+                                    partialActive -> "已受限"
+                                    else -> "已停止"
+                                }
+                                val heroSubtitle = when {
+                                    env == null -> "正在检测运行环境"
+                                    rootGranted && lsposedActive -> "ROOT · LSPosed API $lspApi"
+                                    rootGranted -> "LSPosed 未激活"
+                                    lsposedActive -> "ROOT 未授权"
+                                    else -> "ROOT 与 LSPosed 未就绪"
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = heroTitle,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = heroTitleColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!heroStatusLabel.isNullOrBlank()) {
+                                        HyperStatusBadge(
+                                            text = heroStatusLabel,
+                                            containerColor = heroStatusBadgeBg,
+                                            contentColor = heroStatusBadgeText
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = heroSubtitle,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = heroSubContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             Box(
                                 modifier = Modifier
-                                    .width(112.dp)
+                                    .width(104.dp)
                                     .fillMaxHeight()
                                     .clickable {
                                         onToggleGlobalEnabled(!globalEnabled)

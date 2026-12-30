@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,11 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.design.motion.HyperMotion
@@ -45,9 +52,8 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.Prohibit
+import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -93,68 +99,63 @@ fun HyperHeroWatermarkIcon(
     } else 0f
 
     val containerModifier = modifier
-        .size(98.dp)
-        .offset(x = 14.dp, y = 20.dp)
+        .size(88.dp)
+        .offset(x = 12.dp, y = 16.dp)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
             this.alpha = alpha
         }
 
-    when (kind) {
-        HyperHeroIconKind.PARTIAL -> {
-            Box(
-                modifier = containerModifier,
-                contentAlignment = Alignment.Center
+    Box(
+        modifier = containerModifier.border(width = 5.5.dp, color = tint, shape = CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        when (kind) {
+            HyperHeroIconKind.OK -> Symbol(
+                symbol = MiuixIcons.Symbol.Ok,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(44.dp)
+            )
+            HyperHeroIconKind.FAILED -> Symbol(
+                symbol = MiuixIcons.Symbol.Close1,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(44.dp)
+            )
+            HyperHeroIconKind.DISABLED -> Symbol(
+                symbol = MiuixIcons.Symbol.Power,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(44.dp)
+            )
+            HyperHeroIconKind.LOADING -> Symbol(
+                symbol = MiuixIcons.Symbol.Refresh,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier
+                    .size(44.dp)
+                    .graphicsLayer { rotationZ = spinRotation }
+            )
+            HyperHeroIconKind.PARTIAL -> Canvas(
+                modifier = Modifier
+                    .size(44.dp)
+                    .semantics { this.contentDescription = contentDescription }
             ) {
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Error1,
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = Modifier.size(94.dp)
+                val centerX = size.width / 2f
+                drawLine(
+                    color = tint,
+                    start = Offset(centerX, size.height * 0.22f),
+                    end = Offset(centerX, size.height * 0.56f),
+                    strokeWidth = 4.6.dp.toPx(),
+                    cap = StrokeCap.Round
                 )
-            }
-        }
-        HyperHeroIconKind.DISABLED -> {
-            Box(
-                modifier = containerModifier,
-                contentAlignment = Alignment.Center
-            ) {
-                Symbol(
-                    symbol = MiuixIcons.Symbol.Prohibit,
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = Modifier.size(94.dp)
+                drawCircle(
+                    color = tint,
+                    radius = 2.7.dp.toPx(),
+                    center = Offset(centerX, size.height * 0.76f)
                 )
-            }
-        }
-        HyperHeroIconKind.OK, HyperHeroIconKind.FAILED, HyperHeroIconKind.LOADING -> {
-            Box(
-                modifier = containerModifier.border(width = 6.dp, color = tint, shape = CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                when (kind) {
-                    HyperHeroIconKind.OK -> Symbol(
-                        symbol = MiuixIcons.Symbol.Ok,
-                        contentDescription = contentDescription,
-                        tint = tint,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    HyperHeroIconKind.FAILED -> Symbol(
-                        symbol = MiuixIcons.Symbol.Close1,
-                        contentDescription = contentDescription,
-                        tint = tint,
-                        modifier = Modifier.size(50.dp)
-                    )
-                    else -> Symbol(
-                        symbol = MiuixIcons.Symbol.Refresh,
-                        contentDescription = contentDescription,
-                        tint = tint,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .graphicsLayer { rotationZ = spinRotation }
-                    )
-                }
             }
         }
     }
@@ -168,14 +169,13 @@ fun HyperHeroWatermarkIcon(
 fun AppDetailHeroCard(
     visualState: HyperHeroVisualState,
     title: String,
-    verifiedVersion: String,
-    installedVersion: String,
+    subtitle: String,
     onRefreshEnv: () -> Unit,
     onToggleAreaClick: () -> Unit,
     modifier: Modifier = Modifier,
+    statusLabel: String? = null,
     toggleAreaContentDescription: String = "",
-    detailReasons: List<String> = emptyList(),
-    footerNote: String? = null
+    statusHint: String? = null
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val isPartial = visualState == HyperHeroVisualState.PARTIAL
@@ -242,6 +242,34 @@ fun AppDetailHeroCard(
         animationSpec = tween(280),
         label = "detailHeroBadgeColor"
     )
+    val heroStatusBadgeBg by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0x38FF6B73)
+            isFailed -> Color(0x21D93025)
+            isPartial && isDark -> Color(0x38E0A03B)
+            isPartial -> Color(0x26C87D14)
+            isActive && isDark -> Color(0x3830C45A)
+            isActive -> Color(0x2428A745)
+            isDark -> Color(0x339A9AA0)
+            else -> Color(0x246E6E73)
+        },
+        animationSpec = tween(280),
+        label = "detailHeroStatusBadgeBg"
+    )
+    val heroStatusBadgeText by animateColorAsState(
+        targetValue = when {
+            isFailed && isDark -> Color(0xFFFF9AA0)
+            isFailed -> Color(0xFFB71C1C)
+            isPartial && isDark -> Color(0xFFF4C16B)
+            isPartial -> Color(0xFF9A5D09)
+            isActive && isDark -> Color(0xFF6CE38C)
+            isActive -> Color(0xFF1E7E34)
+            isDark -> Color(0xFFC2C2C8)
+            else -> Color(0xFF55555A)
+        },
+        animationSpec = tween(280),
+        label = "detailHeroStatusBadgeText"
+    )
     val watermarkScale by animateFloatAsState(
         targetValue = when {
             isActive || isFailed -> 1.02f
@@ -263,7 +291,7 @@ fun AppDetailHeroCard(
         label = "detailHeroWatermarkAlpha"
     )
 
-    val hasExpandedArea = detailReasons.isNotEmpty() || !footerNote.isNullOrBlank()
+    val hasExpandedArea = !statusHint.isNullOrBlank()
 
     Card(
         modifier = modifier
@@ -273,11 +301,12 @@ fun AppDetailHeroCard(
         colors = CardDefaults.defaultColors(color = heroContainer),
         pressFeedbackType = PressFeedbackType.Sink
     ) {
-        // Upper dual-zone bar (cleanly clipped so large watermark never bleeds into diagnostics below)
+        // Upper dual-zone bar (cleanly clipped so large watermark never bleeds into hint below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
+                .heightIn(min = 82.dp)
                 .clipToBounds()
         ) {
             Column(
@@ -285,29 +314,40 @@ fun AppDetailHeroCard(
                     .weight(1f)
                     .clickable(onClick = onRefreshEnv)
                     .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = heroTitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!statusLabel.isNullOrBlank()) {
+                        HyperStatusBadge(
+                            text = statusLabel,
+                            containerColor = heroStatusBadgeBg,
+                            contentColor = heroStatusBadgeText
+                        )
+                    }
+                }
                 Text(
-                    text = title,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = heroTitleColor
-                )
-                Text(
-                    text = "已适配 · $verifiedVersion",
+                    text = subtitle,
                     style = MiuixTheme.textStyles.body2,
-                    color = heroSubContent
-                )
-                Text(
-                    text = "已安装 · $installedVersion",
-                    style = MiuixTheme.textStyles.body2,
-                    color = heroSubContent
+                    color = heroSubContent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .width(112.dp)
+                    .width(104.dp)
                     .fillMaxHeight()
                     .clickable(onClick = onToggleAreaClick)
             ) {
@@ -322,12 +362,12 @@ fun AppDetailHeroCard(
             }
         }
 
-        // Full-width expandable diagnostics area (only shown when needed)
+        // Single concise status hint below when needed
         if (hasExpandedArea) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
                     .height(0.75.dp)
                     .background(heroSubContent.copy(alpha = if (isDark) 0.18f else 0.14f))
             )
@@ -335,23 +375,15 @@ fun AppDetailHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onRefreshEnv)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                detailReasons.forEach { reason ->
-                    Text(
-                        text = "· $reason",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = heroSubContent
-                    )
-                }
-                if (!footerNote.isNullOrBlank()) {
-                    Text(
-                        text = footerNote,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = heroSubContent.copy(alpha = 0.85f)
-                    )
-                }
+                Text(
+                    text = statusHint,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = heroSubContent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
