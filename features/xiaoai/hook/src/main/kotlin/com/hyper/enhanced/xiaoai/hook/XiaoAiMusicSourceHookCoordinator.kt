@@ -368,6 +368,7 @@ internal class XiaoAiMusicSourceHookCoordinator(
                 }
                 logInfo("Hooked MusicSettingActivity\$a.getUnqualifiedAppList")
             }
+            installSettingsRefreshResetGuardHook(fragClass)
             true to null
         }.getOrElse { t ->
             val msg = "隐藏推广失败：${t.message ?: t.javaClass.simpleName}"
@@ -448,32 +449,29 @@ internal class XiaoAiMusicSourceHookCoordinator(
             }?.apply { isAccessible = true } ?: return
             if (settingsRefreshGuardHooked.compareAndSet(false, true)) {
                 module.hook(refreshMethod).intercept { chain ->
-                    SafeHookGuard.guardCall(
-                        unitId = GUARD_UNIT_ID,
-                        tag = TAG,
-                        actionName = "XiaoAi.MusicSettingFragment.refreshContent",
-                        bypass = { chain.proceed() }
-                    ) {
-                        val liveCfg = loadConfig()
-                        if (!isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
-                            return@guardCall chain.proceed()
-                        }
-                        val defaultPkg = readCurrentDefaultMusicPackage()
-                        val shouldProtect = if (isCustomPackageAllowed(liveCfg, defaultPkg)) {
-                            val ctx = resolveContextFromFragment(chain.thisObject)
-                                ?: resolveApplicationContext()
-                            ctx != null && isPackageInstalledCached(ctx, defaultPkg!!)
-                        } else {
-                            false
-                        }
-                        if (!shouldProtect) {
-                            return@guardCall chain.proceed()
-                        }
-                        val prev = protectingDefaultReset.get() == true
+                    val liveCfg = runCatching { loadConfig() }.getOrNull()
+                    val shouldProtect = if (liveCfg != null && isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
+                        runCatching {
+                            val defaultPkg = readCurrentDefaultMusicPackage()
+                            if (isCustomPackageAllowed(liveCfg, defaultPkg)) {
+                                val ctx = resolveContextFromFragment(chain.thisObject)
+                                    ?: resolveApplicationContext()
+                                ctx != null && isPackageInstalledCached(ctx, defaultPkg!!)
+                            } else {
+                                false
+                            }
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    val prev = protectingDefaultReset.get() == true
+                    if (shouldProtect) {
                         protectingDefaultReset.set(true)
-                        try {
-                            chain.proceed()
-                        } finally {
+                    }
+                    val res = try {
+                        chain.proceed()
+                    } finally {
+                        if (shouldProtect) {
                             if (prev) {
                                 protectingDefaultReset.set(true)
                             } else {
@@ -481,11 +479,47 @@ internal class XiaoAiMusicSourceHookCoordinator(
                             }
                         }
                     }
+                    if (liveCfg != null && isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_HIDE_ADS)) {
+                        runCatching {
+                            hideOptionalMusicCategory(chain.thisObject)
+                        }.onFailure { t ->
+                            logError("Failed to hide pc_to_install_apps outer category: ${t.message}", t)
+                        }
+                    }
+                    res
                 }
-                logInfo("Hooked MusicSettingActivity\$a.k0 (anti-reset guard)")
+                logInfo("Hooked MusicSettingActivity\$a.k0 (anti-reset guard + ad category hide)")
             }
         }.onFailure { t ->
             logError("Optional MusicSettingActivity\$a.k0 guard hook failed: ${t.message}", t)
+        }
+    }
+
+    private fun hideOptionalMusicCategory(fragment: Any?) {
+        fragment ?: return
+        val pref = runCatching {
+            val field = fragment.javaClass.getDeclaredField("y1").apply { isAccessible = true }
+            field.get(fragment)
+        }.getOrNull() ?: runCatching {
+            val findMethod = findMethodInHierarchy(fragment.javaClass, "findPreference", CharSequence::class.java)
+            findMethod?.invoke(fragment, "pc_to_install_apps")
+        }.getOrNull() ?: return
+
+        try {
+            findMethodInHierarchy(pref.javaClass, "setVisible", Boolean::class.javaPrimitiveType!!)
+                ?.invoke(pref, false)
+        } catch (_: Throwable) {
+        }
+        val parent = runCatching {
+            findMethodInHierarchy(pref.javaClass, "getParent")?.invoke(pref)
+        }.getOrNull() ?: return
+        val parentName = parent.javaClass.name
+        if (parentName.contains("PreferenceCategory") && !parentName.contains("PreferenceScreen")) {
+            try {
+                findMethodInHierarchy(parent.javaClass, "setVisible", Boolean::class.javaPrimitiveType!!)
+                    ?.invoke(parent, false)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -501,13 +535,13 @@ internal class XiaoAiMusicSourceHookCoordinator(
             }?.apply { isAccessible = true } ?: return
             if (setPlayerSourceViewHooked.compareAndSet(false, true)) {
                 module.hook(initMethod).intercept { chain ->
+                    val res = chain.proceed()
                     SafeHookGuard.guardCall(
                         unitId = GUARD_UNIT_ID,
                         tag = TAG,
                         actionName = "XiaoAi.SetPlayerSourceView.bind",
-                        bypass = { chain.proceed() }
+                        bypass = { res }
                     ) {
-                        val res = chain.proceed()
                         val liveCfg = loadConfig()
                         if (!isEffectiveEnabled(liveCfg, KEY_MASTER, KEY_CUSTOM_SOURCES)) {
                             return@guardCall res
