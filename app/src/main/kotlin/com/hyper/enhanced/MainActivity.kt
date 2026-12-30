@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
@@ -43,6 +44,7 @@ import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
 import com.hyper.enhanced.design.disableSystemBarContrastEnforced
+import com.hyper.enhanced.design.resolveFeedbackTimeoutMillis
 import com.hyper.enhanced.logging.DebugActionAudit
 import com.hyper.enhanced.logging.DebugActionSource
 import com.hyper.enhanced.logging.HyperLog
@@ -148,9 +150,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val accessibilityManager = LocalAccessibilityManager.current
             LaunchedEffect(feedback?.id) {
                 val current = feedback ?: return@LaunchedEffect
-                delay(2600L)
+                val baseMs = resolveFeedbackTimeoutMillis(current.text, current.isError)
+                val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                    originalTimeoutMillis = baseMs,
+                    containsIcons = true,
+                    containsText = true,
+                    containsControls = true
+                ) ?: baseMs
+                delay(timeoutMs)
                 if (feedback?.id == current.id) {
                     feedback = null
                 }
@@ -545,7 +555,7 @@ class MainActivity : ComponentActivity() {
                 )
 
                 if (devOptionsVisible) {
-                    HyperAppTheme(config = designConfig) {
+                    HyperAppTheme(config = designConfig, applySystemBars = false) {
                         if (prefs.showDebugFloatingButton && !showDiagnosticsDrawer) {
                             DebugFloatingTrigger(
                                 label = "诊断",

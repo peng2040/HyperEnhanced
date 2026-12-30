@@ -374,9 +374,9 @@ internal fun HomeAppsTab(
             notActive && isDark -> Color(0xFFFF9AA0)
             notActive -> Color(0xFFB71C1C)
             fullyActive && isDark -> Color(0xFF6CE38C)
-            fullyActive -> Color(0xFF1E7E34)
+            fullyActive -> Color(0xFF145E26)
             partialActive && isDark -> Color(0xFFF4C16B)
-            partialActive -> Color(0xFF9A5D09)
+            partialActive -> Color(0xFF7A4700)
             isDark -> Color(0xFFC2C2C8)
             else -> Color(0xFF55555A)
         },
@@ -1272,7 +1272,7 @@ private fun badgeColors(state: HookBadgeState, isDark: Boolean): Pair<Color, Col
     HookBadgeState.ACTIVE -> if (isDark) {
         Color(0xFF1D3D27) to Color(0xFF4ADE80)
     } else {
-        Color(0xFFE6F4EA) to Color(0xFF1E7E34)
+        Color(0xFFE6F4EA) to Color(0xFF145E26)
     }
     HookBadgeState.PARTIAL -> if (isDark) {
         Color(0xFF362814) to Color(0xFFF5B94C)
@@ -1282,7 +1282,7 @@ private fun badgeColors(state: HookBadgeState, isDark: Boolean): Pair<Color, Col
     HookBadgeState.DISABLED -> if (isDark) {
         Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
     } else {
-        Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+        Color.Black.copy(alpha = 0.06f) to Color(0xFF525866)
     }
     HookBadgeState.FAILED -> if (isDark) {
         Color(0xFF3F1D21) to Color(0xFFFF8A90)

@@ -263,9 +263,9 @@ fun AppDetailHeroCard(
             isFailed && isDark -> Color(0xFFFF9AA0)
             isFailed -> Color(0xFFB71C1C)
             isPartial && isDark -> Color(0xFFF4C16B)
-            isPartial -> Color(0xFF9A5D09)
+            isPartial -> Color(0xFF7A4700)
             isActive && isDark -> Color(0xFF6CE38C)
-            isActive -> Color(0xFF1E7E34)
+            isActive -> Color(0xFF145E26)
             isDark -> Color(0xFFC2C2C8)
             else -> Color(0xFF55555A)
         },

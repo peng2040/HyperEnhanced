@@ -139,6 +139,9 @@ fun HyperEnhancedRoot(
                 val showOnboarding = !prefs.legalAccepted || !prefs.onboardingCompleted || replayOnboarding
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showOnboarding) {
+                        BackHandler(enabled = replayOnboarding && prefs.legalAccepted && prefs.onboardingCompleted) {
+                            replayOnboarding = false
+                        }
                         OnboardingFlowScreen(
                             requireLegalAgreement = !prefs.legalAccepted,
                             onGrantPermissionsRoot = {
@@ -511,7 +514,7 @@ fun HyperEnhancedRoot(
 
                     val feedbackBottomOffset = when {
                         showOnboarding -> 92.dp
-                        isOnRootRoute -> 72.dp
+                        isOnRootRoute -> 96.dp
                         else -> 24.dp
                     }
                     HyperFeedbackPillOverlay(

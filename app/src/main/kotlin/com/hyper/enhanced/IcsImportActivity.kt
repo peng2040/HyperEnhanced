@@ -15,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -29,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.BridgeRoute
 import com.hyper.enhanced.data.api.CalendarAccountItem
@@ -40,6 +40,7 @@ import com.hyper.enhanced.design.HyperAppTheme
 import com.hyper.enhanced.design.HyperFeedbackPillOverlay
 import com.hyper.enhanced.design.NativePickerSheetFrame
 import com.hyper.enhanced.design.disableSystemBarContrastEnforced
+import com.hyper.enhanced.design.resolveFeedbackTimeoutMillis
 import com.hyper.enhanced.ics.CourseScheduleModel
 import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.sheets.CalendarExportBottomSheet
@@ -113,9 +114,17 @@ class IcsImportActivity : ComponentActivity() {
                 feedback = FeedbackBannerMessage(text = message, isError = isError)
             }
 
+            val accessibilityManager = LocalAccessibilityManager.current
             LaunchedEffect(feedback?.id) {
                 val current = feedback ?: return@LaunchedEffect
-                delay(2400L)
+                val baseMs = resolveFeedbackTimeoutMillis(current.text, current.isError)
+                val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                    originalTimeoutMillis = baseMs,
+                    containsIcons = true,
+                    containsText = true,
+                    containsControls = true
+                ) ?: baseMs
+                delay(timeoutMs)
                 if (feedback?.id == current.id) {
                     feedback = null
                 }
@@ -526,9 +535,7 @@ class IcsImportActivity : ComponentActivity() {
                         feedbackBanner = feedback,
                         onDismiss = { feedback = null },
                         bottomOffset = 80.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .imePadding()
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
             }
