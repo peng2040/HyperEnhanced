@@ -390,6 +390,11 @@ fun HyperEnhancedRoot(
                                     },
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
+                                    onGetXiaoAiMcpState = actions::onGetXiaoAiMcpState,
+                                    onToggleXiaoAiMcpService = actions::onToggleXiaoAiMcpService,
+                                    onCopyXiaoAiMcpConfigJson = actions::onCopyXiaoAiMcpConfigJson,
+                                    onRotateXiaoAiMcpToken = actions::onRotateXiaoAiMcpToken,
+                                    onSyncXiaoAiMcpViaRoot = actions::onSyncXiaoAiMcpViaRoot,
                                     onRebootDevice = {
                                         haptics.confirm()
                                         actions.onRebootDevice()

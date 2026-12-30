@@ -43,6 +43,7 @@ class XiaoAiMcpForegroundService : Service() {
     override fun onDestroy() {
         serverEngine?.stop()
         serverEngine = null
+        isServiceRunning = false
         super.onDestroy()
     }
 
@@ -58,7 +59,9 @@ class XiaoAiMcpForegroundService : Service() {
         try {
             engine.start()
             serverEngine = engine
+            isServiceRunning = true
         } catch (t: Throwable) {
+            isServiceRunning = false
             HyperLog.e(TAG, "Failed to start MCP foreground server: ${t.message}", t)
             stopSelf()
         }
@@ -104,6 +107,7 @@ class XiaoAiMcpForegroundService : Service() {
     private fun stopServerAndSelf() {
         serverEngine?.stop()
         serverEngine = null
+        isServiceRunning = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -136,6 +140,10 @@ class XiaoAiMcpForegroundService : Service() {
 
         const val ACTION_START = "com.hyper.enhanced.action.START_XIAOAI_MCP"
         const val ACTION_STOP = "com.hyper.enhanced.action.STOP_XIAOAI_MCP"
+
+        @Volatile
+        var isServiceRunning: Boolean = false
+            private set
 
         @Volatile
         private var toolProviderFactory: ((Context) -> XiaoAiMcpToolProvider)? = null

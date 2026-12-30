@@ -149,6 +149,7 @@ dependencies {
     // L2-upper (Business Domain track)
     implementation(project(":features:calendar:domain"))
     implementation(project(":features:xiaoai:domain"))
+    implementation(project(":features:xiaoai:mcp"))
     implementation(project(":features:reminder:domain"))
     implementation(project(":features:intentresolver:domain"))
 

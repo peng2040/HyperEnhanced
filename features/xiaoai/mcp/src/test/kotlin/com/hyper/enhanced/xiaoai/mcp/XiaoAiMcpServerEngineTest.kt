@@ -33,6 +33,31 @@ class XiaoAiMcpServerEngineTest {
     }
 
     @Test
+    fun masksTokenAndMergesServersJsonWithoutLosingExistingEntries() {
+        assertEquals("••••", XiaoAiMcpConfig.maskToken("short"))
+        assertEquals("abcd••••wxyz", XiaoAiMcpConfig.maskToken("abcd1234567890wxyz"))
+
+        val existing = """
+            {
+              "mcpServers": {
+                "OtherServer": {"url": "https://example.com/mcp"},
+                "HyperEnhanced": {"url": "http://127.0.0.1:12345/mcp"}
+              },
+              "extraFlag": true
+            }
+        """.trimIndent()
+        val merged = json.parseToJsonElement(
+            XiaoAiMcpConfig.mergeIntoXiaoAiServersJson(existingJson = existing, token = "tok-new")
+        ).jsonObject
+        assertTrue(merged["extraFlag"]!!.jsonPrimitive.boolean)
+        val servers = merged["mcpServers"]!!.jsonObject
+        assertEquals("https://example.com/mcp", servers["OtherServer"]!!.jsonObject["url"]!!.jsonPrimitive.content)
+        val he = servers["HyperEnhanced"]!!.jsonObject
+        assertEquals("http://127.0.0.1:28765/mcp", he["url"]!!.jsonPrimitive.content)
+        assertEquals("Bearer tok-new", he["headers"]!!.jsonObject["Authorization"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun rejectsUnauthorizedRequestsAndServesAllEightTools() {
         val token = "test-secret-token"
         val fakeProvider = object : XiaoAiMcpToolProvider {

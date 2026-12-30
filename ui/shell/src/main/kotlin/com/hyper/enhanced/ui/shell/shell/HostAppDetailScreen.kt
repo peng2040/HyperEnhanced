@@ -20,7 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import com.hyper.enhanced.data.api.MIN_PREDICTIVE_BACK_DISTANCE_DP
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
+import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperHeroVisualState
@@ -101,9 +104,15 @@ internal fun HostAppDetailScreen(
     onOpenSystemUiIconPosition: () -> Unit = {},
     onNavigateToHostApp: (String) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
+    onGetXiaoAiMcpState: () -> XiaoAiMcpUiState = { XiaoAiMcpUiState() },
+    onToggleXiaoAiMcpService: (Boolean) -> Unit = {},
+    onCopyXiaoAiMcpConfigJson: () -> Unit = {},
+    onRotateXiaoAiMcpToken: () -> XiaoAiMcpUiState = { XiaoAiMcpUiState() },
+    onSyncXiaoAiMcpViaRoot: suspend () -> String = { "当前预览模式不支持 Root 同步" },
     onConfirmRestartApp: (String, String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
+    val coroutineScope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
     val isSystemPackage = packageName == HostCatalogRegistry.PKG_SYSTEM
     val isSystemUiPackage = packageName == HostCatalogRegistry.PKG_SYSTEMUI
@@ -1244,6 +1253,52 @@ internal fun HostAppDetailScreen(
                                     summary = manageSummary,
                                     enabled = xiaoAiEnabled && prefs.xiaoAiCustomMusicSources,
                                     onClick = onOpenXiaoAiMusicSources
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "本机 MCP 服务（超级小爱工具桥）") }
+                        item {
+                            var mcpState by remember { mutableStateOf(onGetXiaoAiMcpState()) }
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "启用本机回环 MCP 服务",
+                                    summary = if (mcpState.running) {
+                                        "运行中 · ${mcpState.endpointUrl}"
+                                    } else {
+                                        "已停止 · 固定监听 ${mcpState.endpointUrl}"
+                                    },
+                                    checked = mcpState.running,
+                                    onCheckedChange = { enabled ->
+                                        onToggleXiaoAiMcpService(enabled)
+                                        mcpState = mcpState.copy(running = enabled)
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "一键复制 MCP 配置 JSON",
+                                    summary = "复制到剪贴板后，在小爱「设置 → MCP 服务 → +」粘贴导入",
+                                    onClick = onCopyXiaoAiMcpConfigJson
+                                )
+                                ArrowPreference(
+                                    title = "Root 一键写入小爱 MCP 配置",
+                                    summary = "自动合并写入 files/mcp/mcp_servers.json（保留已有服务）",
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            val msg = onSyncXiaoAiMcpViaRoot()
+                                            onShowFeedback(msg, msg.contains("失败"))
+                                        }
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "轮换 Bearer Token",
+                                    summary = "当前 Token：${mcpState.maskedToken.ifBlank { "尚未生成" }}",
+                                    onClick = {
+                                        mcpState = onRotateXiaoAiMcpToken()
+                                        onShowFeedback("已轮换 MCP Bearer Token，请重新同步到小爱", false)
+                                    }
                                 )
                             }
                         }

@@ -41,6 +41,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
+import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
 import com.hyper.enhanced.design.disableSystemBarContrastEnforced
@@ -536,6 +537,32 @@ class MainActivity : ComponentActivity() {
                     override fun onInvalidateAppScanCache() {
                         AppCompositionRoot.invalidateAppScanCaches()
                     }
+
+                    override fun onGetXiaoAiMcpState(): XiaoAiMcpUiState =
+                        AppCompositionRoot.getXiaoAiMcpUiState()
+
+                    override fun onToggleXiaoAiMcpService(enabled: Boolean) {
+                        AppCompositionRoot.setXiaoAiMcpServiceEnabled(enabled)
+                        showFeedback(
+                            if (enabled) {
+                                "已启动本机 MCP 服务（127.0.0.1:28765/mcp）"
+                            } else {
+                                "已停止本机 MCP 服务"
+                            }
+                        )
+                    }
+
+                    override fun onCopyXiaoAiMcpConfigJson() {
+                        val jsonText = AppCompositionRoot.buildXiaoAiMcpImportJson()
+                        copyToClipboard(jsonText, "HyperEnhanced MCP Config")
+                        showFeedback("已复制 MCP 配置 JSON，请打开小爱「设置 → MCP 服务 → +」粘贴导入")
+                    }
+
+                    override fun onRotateXiaoAiMcpToken(): XiaoAiMcpUiState =
+                        AppCompositionRoot.rotateXiaoAiMcpToken()
+
+                    override suspend fun onSyncXiaoAiMcpViaRoot(): String =
+                        AppCompositionRoot.syncXiaoAiMcpToVoiceAssistViaRoot()
                 }
             }
 

@@ -8,6 +8,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
+import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 
 /**
  * Unidirectional outbound callbacks from `:ui:shell`.
@@ -50,4 +51,9 @@ interface HostShellActions {
     fun onResetUnitCircuitBreaker(unitId: String) {}
     fun onClearDexKitCache(targetPackage: String = "all") {}
     suspend fun onRunAlarmDryRun(dateIso: String? = null): AlarmDryRunResultView? = null
+    fun onGetXiaoAiMcpState(): XiaoAiMcpUiState = XiaoAiMcpUiState()
+    fun onToggleXiaoAiMcpService(enabled: Boolean) {}
+    fun onCopyXiaoAiMcpConfigJson() {}
+    fun onRotateXiaoAiMcpToken(): XiaoAiMcpUiState = onGetXiaoAiMcpState()
+    suspend fun onSyncXiaoAiMcpViaRoot(): String = "当前预览模式不支持 Root 同步"
 }

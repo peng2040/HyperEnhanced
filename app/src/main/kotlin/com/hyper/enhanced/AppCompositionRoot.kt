@@ -45,6 +45,7 @@ import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
 import com.hyper.enhanced.data.api.UnitHealthDetailView
 import com.hyper.enhanced.data.api.XiaoAiImportSummary
+import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.data.api.ZygiskStatusView
@@ -93,6 +94,21 @@ import com.hyper.enhanced.xiaoai.XiaoAiExternalCourseSource
 import com.hyper.enhanced.xiaoai.XiaoAiFeatureManifest
 import com.hyper.enhanced.xiaoai.XiaoAiImportResult
 import com.hyper.enhanced.xiaoai.XiaoAiMusicRouteTraceReader
+import com.hyper.enhanced.xiaoai.XiaoAiMusicSourceScanner
+import com.hyper.enhanced.xiaoai.mcp.McpAlarmPatch
+import com.hyper.enhanced.xiaoai.mcp.McpAlarmStatus
+import com.hyper.enhanced.xiaoai.mcp.McpCourseItem
+import com.hyper.enhanced.xiaoai.mcp.McpMusicAppItem
+import com.hyper.enhanced.xiaoai.mcp.McpMusicPlayOutcome
+import com.hyper.enhanced.xiaoai.mcp.XiaoAiMcpConfig
+import com.hyper.enhanced.xiaoai.mcp.XiaoAiMcpForegroundService
+import com.hyper.enhanced.xiaoai.mcp.XiaoAiMcpLocalMusicDispatcher
+import com.hyper.enhanced.xiaoai.mcp.XiaoAiMcpToolProvider
+import android.content.Intent
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -463,6 +479,9 @@ object AppCompositionRoot {
 
         // 4. Construct local Android data sources and orchestrators
         reminderStore = ReminderStore(app)
+        XiaoAiMcpForegroundService.setToolProviderFactory { ctx ->
+            buildXiaoAiMcpToolProvider(ctx, xiaoAiExternalCourseSource)
+        }
         prefsDataSource = SharedPrefsDataSource(
             context = app,
             onReminderSettingsChanged = { enabled, leadMinutes ->
@@ -1232,6 +1251,201 @@ object AppCompositionRoot {
                 label = app.label,
                 isSystemApp = app.isSystemApp
             )
+        }
+    }
+
+    fun getXiaoAiMcpUiState(): XiaoAiMcpUiState {
+        if (!initialized.get()) return XiaoAiMcpUiState()
+        val token = XiaoAiMcpConfig.getOrCreateBearerToken(appContext)
+        return XiaoAiMcpUiState(
+            running = XiaoAiMcpForegroundService.isServiceRunning,
+            endpointUrl = XiaoAiMcpConfig.endpointUrl(),
+            maskedToken = XiaoAiMcpConfig.maskToken(token)
+        )
+    }
+
+    fun setXiaoAiMcpServiceEnabled(enabled: Boolean) {
+        if (!initialized.get()) return
+        if (enabled) {
+            XiaoAiMcpForegroundService.start(appContext)
+        } else {
+            XiaoAiMcpForegroundService.stop(appContext)
+        }
+    }
+
+    fun buildXiaoAiMcpImportJson(): String {
+        val token = XiaoAiMcpConfig.getOrCreateBearerToken(appContext)
+        return XiaoAiMcpConfig.buildXiaoAiImportJson(token = token)
+    }
+
+    fun rotateXiaoAiMcpToken(): XiaoAiMcpUiState {
+        val token = XiaoAiMcpConfig.rotateBearerToken(appContext)
+        if (XiaoAiMcpForegroundService.isServiceRunning) {
+            XiaoAiMcpForegroundService.stop(appContext)
+            XiaoAiMcpForegroundService.start(appContext)
+        }
+        return XiaoAiMcpUiState(
+            running = XiaoAiMcpForegroundService.isServiceRunning,
+            endpointUrl = XiaoAiMcpConfig.endpointUrl(),
+            maskedToken = XiaoAiMcpConfig.maskToken(token)
+        )
+    }
+
+    suspend fun syncXiaoAiMcpToVoiceAssistViaRoot(): String = withContext(Dispatchers.IO) {
+        if (!initialized.get()) return@withContext "同步失败：应用尚未初始化"
+        val token = XiaoAiMcpConfig.getOrCreateBearerToken(appContext)
+        val existingRes = xiaoAiStoragePort.readScopedFile(XiaoAiFeatureManifest.SLOT_MCP_SERVERS_JSON)
+        val existing = if (existingRes.isSuccess && existingRes.stdout.isNotEmpty()) {
+            existingRes.stdout.joinToString("\n")
+        } else {
+            null
+        }
+        val merged = XiaoAiMcpConfig.mergeIntoXiaoAiServersJson(
+            existingJson = existing,
+            token = token
+        )
+        val writeRes = xiaoAiStoragePort.writeScopedFile(
+            slotId = XiaoAiFeatureManifest.SLOT_MCP_SERVERS_JSON,
+            content = merged
+        )
+        if (writeRes.isSuccess) {
+            "已通过 Root 写入小爱 MCP 配置，重启小爱后生效"
+        } else {
+            "Root 写入失败：${writeRes.stderr.joinToString(" ").ifBlank { "请检查 KernelSU 授权" }}"
+        }
+    }
+
+    private fun buildXiaoAiMcpToolProvider(
+        ctx: Context,
+        courseSource: XiaoAiExternalCourseSource
+    ): XiaoAiMcpToolProvider {
+        val listApps: () -> List<McpMusicAppItem> = {
+            val prefs = prefsDataSource.preferences.value
+            XiaoAiMusicSourceScanner.scanEffectiveCustomMusicApps(
+                context = ctx,
+                includePackages = prefs.xiaoAiMusicIncludePackages,
+                excludePackages = prefs.xiaoAiMusicExcludePackages
+            ).map { app ->
+                McpMusicAppItem(
+                    packageName = app.packageName,
+                    label = app.label,
+                    versionName = app.versionName,
+                    autoDetected = app.autoDetected
+                )
+            }
+        }
+        val zone = ZoneId.systemDefault()
+        return object : XiaoAiMcpToolProvider {
+            override fun listMusicApps(): List<McpMusicAppItem> = listApps()
+
+            override fun playMusic(
+                query: String,
+                song: String,
+                artist: String,
+                targetPackage: String?
+            ): McpMusicPlayOutcome = XiaoAiMcpLocalMusicDispatcher.play(
+                context = ctx,
+                targetPackage = targetPackage,
+                query = query,
+                song = song,
+                artist = artist,
+                availableApps = listApps
+            )
+
+            override fun resumeMusic(targetPackage: String?): McpMusicPlayOutcome =
+                XiaoAiMcpLocalMusicDispatcher.resume(
+                    context = ctx,
+                    targetPackage = targetPackage,
+                    availableApps = listApps
+                )
+
+            override suspend fun getScheduleForDay(dayOffset: Int): List<McpCourseItem> {
+                val targetDate = LocalDate.now(zone).plusDays(dayOffset.toLong())
+                val fromXiaoAi = runCatching {
+                    courseSource.loadActiveCoursesForDates(listOf(targetDate))
+                }.getOrDefault(emptyList())
+                if (fromXiaoAi.isNotEmpty()) {
+                    return fromXiaoAi.map { slot ->
+                        McpCourseItem(
+                            title = slot.name,
+                            location = slot.location,
+                            teacher = slot.teacher,
+                            startTime = slot.startTime,
+                            endTime = slot.endTime,
+                            dayOfWeek = slot.dayOfWeek
+                        )
+                    }.sortedBy { it.startTime }
+                }
+                val startOfDay = targetDate.atStartOfDay(zone).toInstant().toEpochMilli()
+                val endOfDay = targetDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                return reminderStore.load().items
+                    .filter { it.startEpochMillis in startOfDay until endOfDay }
+                    .sortedBy { it.startEpochMillis }
+                    .map { item ->
+                        McpCourseItem(
+                            title = item.title,
+                            location = item.location,
+                            teacher = item.teacher,
+                            startTime = Instant.ofEpochMilli(item.startEpochMillis).atZone(zone).toLocalTime().format(HHMM_FMT),
+                            endTime = Instant.ofEpochMilli(item.endEpochMillis).atZone(zone).toLocalTime().format(HHMM_FMT),
+                            dayOfWeek = item.dayOfWeek,
+                            startEpochMillis = item.startEpochMillis,
+                            endEpochMillis = item.endEpochMillis
+                        )
+                    }
+            }
+
+            override suspend fun getNextClass(): McpCourseItem? {
+                val now = System.currentTimeMillis()
+                val nowTime = LocalTime.now(zone)
+                val todaySlots = getScheduleForDay(0)
+                val upcomingToday = todaySlots.firstOrNull { item ->
+                    if (item.endEpochMillis > 0L) {
+                        item.endEpochMillis > now
+                    } else {
+                        runCatching { LocalTime.parse(item.endTime, HHMM_FMT) > nowTime }.getOrDefault(false)
+                    }
+                }
+                if (upcomingToday != null) return upcomingToday
+                return getScheduleForDay(1).firstOrNull()
+            }
+
+            override fun getAlarmStatus(): McpAlarmStatus {
+                val cfg = reminderStore.loadSmartAlarmConfig()
+                return McpAlarmStatus(
+                    morningEnabled = cfg.morningEnabled,
+                    morningLeadMinutes = cfg.morningLeadMinutes,
+                    noonEnabled = cfg.noonEnabled,
+                    noonLeadMinutes = cfg.noonLeadMinutes,
+                    countdownEnabled = cfg.countdownEnabled,
+                    countdownLeadMinutes = cfg.countdownLeadMinutes,
+                    lastSyncedMorning = listOf(cfg.lastSyncedMorningDate, cfg.lastSyncedMorningTime)
+                        .filter { it.isNotBlank() }.joinToString(" "),
+                    lastSyncedNoon = listOf(cfg.lastSyncedNoonDate, cfg.lastSyncedNoonTime)
+                        .filter { it.isNotBlank() }.joinToString(" "),
+                    lastSyncSummary = cfg.lastSyncSummary
+                )
+            }
+
+            override fun updateAlarmConfig(patch: McpAlarmPatch): McpAlarmStatus {
+                val current = reminderStore.loadSmartAlarmConfig()
+                val updated = current.copy(
+                    morningEnabled = patch.morningEnabled ?: current.morningEnabled,
+                    morningLeadMinutes = patch.morningLeadMinutes ?: current.morningLeadMinutes,
+                    noonEnabled = patch.noonEnabled ?: current.noonEnabled,
+                    noonLeadMinutes = patch.noonLeadMinutes ?: current.noonLeadMinutes,
+                    countdownEnabled = patch.countdownEnabled ?: current.countdownEnabled,
+                    countdownLeadMinutes = patch.countdownLeadMinutes ?: current.countdownLeadMinutes
+                )
+                reminderStore.saveSmartAlarmConfig(updated)
+                try {
+                    ctx.sendBroadcast(
+                        Intent("com.hyper.enhanced.action.SYNC_SMART_ALARMS").setPackage(ctx.packageName)
+                    )
+                } catch (_: Throwable) {
+                }
+                return getAlarmStatus()
+            }
         }
     }
 

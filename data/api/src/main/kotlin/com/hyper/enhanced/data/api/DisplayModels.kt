@@ -297,6 +297,12 @@ data class HostConfigSyncItemView(
     val message: String = ""
 )
 
+data class XiaoAiMcpUiState(
+    val running: Boolean = false,
+    val endpointUrl: String = "http://127.0.0.1:28765/mcp",
+    val maskedToken: String = ""
+)
+
 data class XiaoAiRouteTraceEntry(
     val timestampMs: Long,
     val channel: String,
