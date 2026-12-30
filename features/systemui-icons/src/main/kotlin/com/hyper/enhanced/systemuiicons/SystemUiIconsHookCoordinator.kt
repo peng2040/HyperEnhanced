@@ -24,6 +24,7 @@ import dev.lackluster.mihelper.hook.rules.systemui.statusbar.CompoundIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IconManagerHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IgnoreSysIconSettingsHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.LeftContainerHook
+import dev.lackluster.mihelper.hook.rules.systemui.statusbar.StatusBarIconTintHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.WifiIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.wifi.CustomWifiSignalIconHook
 import io.github.libxposed.api.XposedModule
@@ -183,6 +184,11 @@ internal class SystemUiIconsHookCoordinator(
             }
             if (config.isWifiDetailActive) {
                 runSubHook("WifiIconDetails") { wifiHook.installDetails() }
+            }
+        }
+        if (config.isStackedMobileActive || config.isCustomWifiActive) {
+            runSubHook("StatusBarIconTint") {
+                StatusBarIconTintHook(module, classLoader, configProvider).install()
             }
         }
         if (config.isStackedMobileActive) {

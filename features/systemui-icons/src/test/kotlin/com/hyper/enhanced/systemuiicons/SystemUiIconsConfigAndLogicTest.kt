@@ -13,6 +13,7 @@ import dev.lackluster.mihelper.hook.rules.systemui.statusbar.BatteryIndicatorHoo
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.CellularIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IconManagerHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.LeftContainerHook
+import dev.lackluster.mihelper.hook.rules.systemui.statusbar.StatusBarIconTintHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.WifiIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.svg.BuiltinSvgAssets
 import dev.lackluster.mihelper.hook.rules.systemui.svg.SimpleSvgParser
@@ -274,6 +275,20 @@ class SystemUiIconsConfigAndLogicTest {
         assertEquals(HookHealthState.OK, SystemUiIconsHookCoordinator.resolveHealthState(3, 3))
         assertEquals(HookHealthState.PARTIAL, SystemUiIconsHookCoordinator.resolveHealthState(3, 2))
         assertEquals(HookHealthState.FAILED, SystemUiIconsHookCoordinator.resolveHealthState(3, 0))
+    }
+
+    @Test
+    fun statusBarIconTint_targetsOnlyCustomBitmapSlots() {
+        assertTrue(StatusBarIconTintHook.shouldTintSlot(IconSlots.STACKED_MOBILE_ICON))
+        assertTrue(StatusBarIconTintHook.shouldTintSlot(IconSlots.STACKED_MOBILE_TYPE))
+        assertTrue(StatusBarIconTintHook.shouldTintSlot(IconSlots.SINGLE_MOBILE_SIM1))
+        assertTrue(StatusBarIconTintHook.shouldTintSlot(IconSlots.SINGLE_MOBILE_SIM2))
+        assertTrue(StatusBarIconTintHook.shouldTintSlot(IconSlots.CUSTOM_WIFI_SIGNAL))
+
+        assertFalse(StatusBarIconTintHook.shouldTintSlot(IconSlots.WIFI))
+        assertFalse(StatusBarIconTintHook.shouldTintSlot(IconSlots.MOBILE))
+        assertFalse(StatusBarIconTintHook.shouldTintSlot(IconSlots.ALARM_CLOCK))
+        assertFalse(StatusBarIconTintHook.shouldTintSlot(null))
     }
 
     @Test
