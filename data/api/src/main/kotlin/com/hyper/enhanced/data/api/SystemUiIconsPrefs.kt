@@ -142,7 +142,24 @@ data class SystemUiIconsPrefs(
     val customWifiScale: Float = 1.0f,
     val customWifiWidthDp: Float = -1.0f,
     val customWifiPaddingStartDp: Float = 0.0f,
-    val customWifiPaddingEndDp: Float = 0.0f
+    val customWifiPaddingEndDp: Float = 0.0f,
+
+    // Network speed indicator & typography
+    val netSpeedMode: Int = 0,
+    val netSpeedUnitMode: Int = 0,
+    val netSpeedRefreshSeconds: Int = 0,
+    val netSpeedScale: Float = 1.0f,
+    val netSpeedCustomNumberWeight: Boolean = false,
+    val netSpeedNumberWeight: Int = DEFAULT_NET_SPEED_FONT_WEIGHT,
+    val netSpeedCustomUnitWeight: Boolean = false,
+    val netSpeedUnitWeight: Int = DEFAULT_NET_SPEED_FONT_WEIGHT,
+    val netSpeedCustomSeparateWeight: Boolean = false,
+    val netSpeedSeparateWeight: Int = DEFAULT_NET_SPEED_FONT_WEIGHT,
+
+    // External imported SVG markup (<= MAX_CUSTOM_SVG_LENGTH chars each)
+    val stackedSvgSingleCustom: String = "",
+    val stackedSvgStackedCustom: String = "",
+    val customWifiSvgCustom: String = ""
 ) {
     /**
      * Counts user-enabled effective sub-features across SystemUI icon tuner & customizer
@@ -170,7 +187,13 @@ data class SystemUiIconsPrefs(
             hideCellularVolteNoService || hideCellularSpeechHd ||
             hideCellularRoamGlobal || hideCellularLargeRoam || hideCellularSmallRoam ||
             hideWifiActivity || wifiActivityRight || hideWifiUnavailable ||
-            wifiStandardMode in 1..3 || wifiCustomPadding
+            wifiStandardMode in 1..3 || wifiCustomPadding ||
+            netSpeedMode in 1..4 ||
+            (netSpeedRefreshSeconds in 1..6 && netSpeedRefreshSeconds != 4) ||
+            netSpeedScale != 1.0f ||
+            netSpeedCustomNumberWeight ||
+            netSpeedCustomUnitWeight ||
+            netSpeedCustomSeparateWeight
         if (tunerActive) count++
         if (stackedMobileEnabled) count++
         if (customWifiEnabled) count++
@@ -195,6 +218,8 @@ data class SystemUiIconsPrefs(
         const val DEFAULT_LARGE_TYPE_SIZE_DP = 14.0f
         const val DEFAULT_SMALL_TYPE_SIZE_DP = 7.16f
         const val MAX_SIGNAL_WIDTH_DP = 100f
+        const val DEFAULT_NET_SPEED_FONT_WEIGHT = 630
+        const val MAX_CUSTOM_SVG_LENGTH = 65_536
 
         fun toStorageJson(prefs: SystemUiIconsPrefs): String =
             HostConfigJsonCodec.writeSystemUiIconsInto(
@@ -357,8 +382,37 @@ data class SystemUiIconsPrefs(
                 customWifiPaddingStartDp = json.optSafeFloat(keys.SYSUI_CUSTOM_WIFI_PADDING_START_DP, 0.0f)
                     .coerceIn(0f, 32f),
                 customWifiPaddingEndDp = json.optSafeFloat(keys.SYSUI_CUSTOM_WIFI_PADDING_END_DP, 0.0f)
-                    .coerceIn(0f, 32f)
+                    .coerceIn(0f, 32f),
+
+                netSpeedMode = json.optInt(keys.SYSUI_NET_SPEED_MODE, 0).coerceIn(0, 4),
+                netSpeedUnitMode = json.optInt(keys.SYSUI_NET_SPEED_UNIT_MODE, 0).coerceIn(0, 2),
+                netSpeedRefreshSeconds = json.optInt(keys.SYSUI_NET_SPEED_REFRESH_SECONDS, 0).coerceIn(0, 6),
+                netSpeedScale = json.optSafeFloat(keys.SYSUI_NET_SPEED_SCALE, 1.0f).coerceIn(0.5f, 1.5f),
+                netSpeedCustomNumberWeight = json.optBoolean(keys.SYSUI_NET_SPEED_CUSTOM_NUMBER_WEIGHT, false),
+                netSpeedNumberWeight = json.optInt(
+                    keys.SYSUI_NET_SPEED_NUMBER_WEIGHT,
+                    DEFAULT_NET_SPEED_FONT_WEIGHT
+                ).coerceIn(1, 1000),
+                netSpeedCustomUnitWeight = json.optBoolean(keys.SYSUI_NET_SPEED_CUSTOM_UNIT_WEIGHT, false),
+                netSpeedUnitWeight = json.optInt(
+                    keys.SYSUI_NET_SPEED_UNIT_WEIGHT,
+                    DEFAULT_NET_SPEED_FONT_WEIGHT
+                ).coerceIn(1, 1000),
+                netSpeedCustomSeparateWeight = json.optBoolean(keys.SYSUI_NET_SPEED_CUSTOM_SEPARATE_WEIGHT, false),
+                netSpeedSeparateWeight = json.optInt(
+                    keys.SYSUI_NET_SPEED_SEPARATE_WEIGHT,
+                    DEFAULT_NET_SPEED_FONT_WEIGHT
+                ).coerceIn(1, 1000),
+
+                stackedSvgSingleCustom = json.optBoundedSvg(keys.SYSUI_STACKED_SVG_SINGLE_CUSTOM),
+                stackedSvgStackedCustom = json.optBoundedSvg(keys.SYSUI_STACKED_SVG_STACKED_CUSTOM),
+                customWifiSvgCustom = json.optBoundedSvg(keys.SYSUI_CUSTOM_WIFI_SVG_CUSTOM)
             )
+        }
+
+        private fun JSONObject.optBoundedSvg(key: String): String {
+            val raw = optString(key, "")
+            return if (raw.length <= MAX_CUSTOM_SVG_LENGTH) raw else ""
         }
 
         private fun JSONObject.optSlot(key: String): Int = optInt(key, 0).coerceIn(0, 4)

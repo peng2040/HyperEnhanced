@@ -140,8 +140,45 @@ internal object SysUiSvgPreviewRenderer {
     private val TOKEN_REGEX = Regex("""[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?""")
     private val WIFI_ID_REGEX = Regex("""id\s*=\s*['"](wifi_\d+)['"]""")
 
-    fun renderSingleSignal(style: Int, level: Int, alphaFg: Float, alphaBg: Float, alphaError: Float): RenderedSignalPreview? {
-        val svg = SysUiSvgPreviewAssets.singleSignalSvg(style)
+    private val REQUIRED_SINGLE_IDS = listOf("signal_1", "signal_2", "signal_3", "signal_4")
+    private val REQUIRED_STACKED_IDS = listOf(
+        "signal_1_1", "signal_1_2", "signal_1_3", "signal_1_4",
+        "signal_2_1", "signal_2_2", "signal_2_3", "signal_2_4"
+    )
+
+    fun validateSingleSignalSvg(svg: String): Boolean {
+        if (svg.isBlank() || parse(svg) == null) return false
+        return REQUIRED_SINGLE_IDS.all { id -> Regex("""id\s*=\s*['"]$id['"]""").containsMatchIn(svg) }
+    }
+
+    fun validateStackedSignalSvg(svg: String): Boolean {
+        if (svg.isBlank() || parse(svg) == null) return false
+        return REQUIRED_STACKED_IDS.all { id -> Regex("""id\s*=\s*['"]$id['"]""").containsMatchIn(svg) }
+    }
+
+    fun validateWifiSignalSvg(svg: String): Int? {
+        if (svg.isBlank() || parse(svg) == null) return null
+        val ids = WIFI_ID_REGEX.findAll(svg).map { it.groupValues[1] }.toList()
+        if (ids.size != ids.distinct().size) return null
+        val numbers = ids.mapNotNull { it.removePrefix("wifi_").toIntOrNull() }
+        if (numbers.isEmpty() || numbers.any { it !in 1..4 }) return null
+        val count = numbers.max()
+        return count.takeIf { numbers.toSet() == (1..count).toSet() }
+    }
+
+    fun renderSingleSignal(
+        style: Int,
+        level: Int,
+        alphaFg: Float,
+        alphaBg: Float,
+        alphaError: Float,
+        customSvg: String = ""
+    ): RenderedSignalPreview? {
+        val svg = if (style == 2 && validateSingleSignalSvg(customSvg)) {
+            customSvg
+        } else {
+            SysUiSvgPreviewAssets.singleSignalSvg(if (style == 2) 0 else style)
+        }
         val doc = parse(svg) ?: return null
         val anchor = doc.rects.firstOrNull { it.id == "type_container" }?.let {
             PointF((it.x + it.width / 2f) / doc.vbW, (it.y + it.height / 2f) / doc.vbH)
@@ -152,8 +189,20 @@ internal object SysUiSvgPreviewRenderer {
         return RenderedSignalPreview(pic, anchor)
     }
 
-    fun renderStackedSignal(style: Int, sim1: Int, sim2: Int, alphaFg: Float, alphaBg: Float, alphaError: Float): RenderedSignalPreview? {
-        val svg = SysUiSvgPreviewAssets.stackedSignalSvg(style)
+    fun renderStackedSignal(
+        style: Int,
+        sim1: Int,
+        sim2: Int,
+        alphaFg: Float,
+        alphaBg: Float,
+        alphaError: Float,
+        customSvg: String = ""
+    ): RenderedSignalPreview? {
+        val svg = if (style == 2 && validateStackedSignalSvg(customSvg)) {
+            customSvg
+        } else {
+            SysUiSvgPreviewAssets.stackedSignalSvg(if (style == 2) 0 else style)
+        }
         val doc = parse(svg) ?: return null
         val anchor = doc.rects.firstOrNull { it.id == "type_container" }?.let {
             PointF((it.x + it.width / 2f) / doc.vbW, (it.y + it.height / 2f) / doc.vbH)
@@ -165,11 +214,21 @@ internal object SysUiSvgPreviewRenderer {
         return RenderedSignalPreview(pic, anchor)
     }
 
-    fun renderWifiSignal(style: Int, alphaFg: Float, alphaBg: Float): Picture? {
-        val svg = SysUiSvgPreviewAssets.wifiSvg(style)
+    fun renderWifiSignal(
+        style: Int,
+        alphaFg: Float,
+        alphaBg: Float,
+        customSvg: String = ""
+    ): Picture? {
+        val customCount = if (style == 2) validateWifiSignalSvg(customSvg) else null
+        val svg = if (customCount != null) {
+            customSvg
+        } else {
+            SysUiSvgPreviewAssets.wifiSvg(if (style == 2) 0 else style)
+        }
         val doc = parse(svg) ?: return null
         val numbers = WIFI_ID_REGEX.findAll(svg).mapNotNull { it.groupValues[1].removePrefix("wifi_").toIntOrNull() }.toList()
-        val maxSeg = numbers.maxOrNull() ?: 3
+        val maxSeg = customCount ?: numbers.maxOrNull() ?: 3
         return renderPicture(doc) { id ->
             if (!id.startsWith("wifi_")) return@renderPicture null
             val idx = id.removePrefix("wifi_").toIntOrNull() ?: return@renderPicture null

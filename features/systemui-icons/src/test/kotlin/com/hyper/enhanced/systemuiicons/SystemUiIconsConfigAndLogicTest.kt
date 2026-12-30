@@ -13,6 +13,7 @@ import dev.lackluster.mihelper.hook.rules.systemui.statusbar.BatteryIndicatorHoo
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.CellularIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IconManagerHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.LeftContainerHook
+import dev.lackluster.mihelper.hook.rules.systemui.statusbar.NetworkSpeedHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.StatusBarIconTintHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.WifiIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.svg.BuiltinSvgAssets
@@ -300,5 +301,85 @@ class SystemUiIconsConfigAndLogicTest {
         val statusFile = HookConfigKeys.statusFileName(SystemUiIconsHookPlugin.UNIT_ID)
         assertEquals("hyper_enhanced_status_systemui_icons.json", statusFile)
         assertFalse(statusFile == HookConfigKeys.statusFileName("media_volume_steps_systemui"))
+    }
+
+    @Test
+    fun networkSpeedGateAndCustomSvgBounds_workCorrectly() {
+        val defaultCfg = SystemUiIconsConfig.fromJson(JSONObject())
+        assertFalse(defaultCfg.isNetworkSpeedActive)
+        assertFalse(defaultCfg.isNetSpeedViewActive)
+        assertFalse(defaultCfg.isNetSpeedSamplingActive)
+
+        // Refresh = 4 matches native 4s interval -> should NOT activate sampling hook by itself.
+        val nativeInterval = SystemUiIconsConfig.fromJson(
+            JSONObject().put(JsonKeys.NET_SPEED_REFRESH_SECONDS, 4)
+        )
+        assertFalse(nativeInterval.isNetworkSpeedActive)
+
+        // Refresh = 1s activates sampling only.
+        val fastRefresh = SystemUiIconsConfig.fromJson(
+            JSONObject().put(JsonKeys.NET_SPEED_REFRESH_SECONDS, 1)
+        )
+        assertTrue(fastRefresh.isNetworkSpeedActive)
+        assertTrue(fastRefresh.isNetSpeedSamplingActive)
+        assertFalse(fastRefresh.isNetSpeedViewActive)
+
+        // Separate weight alone while mode == 0 should NOT activate hook.
+        val idleSeparateWeight = SystemUiIconsConfig.fromJson(
+            JSONObject().put(JsonKeys.NET_SPEED_CUSTOM_SEPARATE_WEIGHT, true)
+        )
+        assertFalse(idleSeparateWeight.isNetworkSpeedActive)
+
+        // Separate mode + custom SVG bounded check + master gate off.
+        val validSvg = "<svg viewBox=\"0 0 20 20\"><path id=\"wifi_1\" d=\"M0 0H1V1Z\"/></svg>"
+        val oversizedSvg = "a".repeat(SystemUiIconsConstants.MAX_CUSTOM_SVG_LENGTH + 5)
+        val json = JSONObject().apply {
+            put(JsonKeys.GLOBAL_ENABLED, true)
+            put(JsonKeys.SYSTEMUI_MASTER_ENABLED, true)
+            put(JsonKeys.NET_SPEED_MODE, 2)
+            put(JsonKeys.NET_SPEED_UNIT_MODE, 2)
+            put(JsonKeys.NET_SPEED_SCALE, 2.0)
+            put(JsonKeys.NET_SPEED_NUMBER_WEIGHT, 9999)
+            put(JsonKeys.CUSTOM_WIFI_SVG_CUSTOM, validSvg)
+            put(JsonKeys.STACKED_SVG_SINGLE_CUSTOM, oversizedSvg)
+        }
+        val active = SystemUiIconsConfig.fromJson(json)
+        assertTrue(active.isNetworkSpeedActive)
+        assertTrue(active.isNetSpeedSeparate)
+        assertTrue(active.isNetSpeedViewActive)
+        assertTrue(active.isNetSpeedSamplingActive)
+        assertEquals(1.5f, active.netSpeedScale, 0.001f)
+        assertEquals(1000, active.netSpeedNumberWeight)
+        assertEquals(validSvg, active.customWifiSvgCustom)
+        assertEquals("", active.stackedSvgSingleCustom)
+
+        val masterOff = SystemUiIconsConfig.fromJson(
+            JSONObject(json.toString()).put(JsonKeys.SYSTEMUI_MASTER_ENABLED, false)
+        )
+        assertFalse(masterOff.isNetworkSpeedActive)
+        assertFalse(masterOff.isAnyEffective)
+    }
+
+    @Test
+    fun networkSpeedFormatSpeed_coversAll5ModesAnd3UnitStyles() {
+        // Mode 0/1: no arrow
+        assertEquals("0.00K", NetworkSpeedHook.formatSpeed(0L, true, mode = 0, unitMode = 0))
+        assertEquals("0.00KB", NetworkSpeedHook.formatSpeed(0L, true, mode = 1, unitMode = 1))
+        assertEquals("0.00KB/s", NetworkSpeedHook.formatSpeed(0L, false, mode = 1, unitMode = 2))
+
+        // Mode 2: arrows ↑ / ↓
+        assertEquals("1.00K↑", NetworkSpeedHook.formatSpeed(1024L, true, mode = 2, unitMode = 0))
+        assertEquals("12.0KB↓", NetworkSpeedHook.formatSpeed(12L * 1024L, false, mode = 2, unitMode = 1))
+        assertEquals("123KB/s↑", NetworkSpeedHook.formatSpeed(123L * 1024L, true, mode = 2, unitMode = 2))
+
+        // Mode 3: filled triangles ▲ / ▼ (and MB promotion above 999 KB/s)
+        assertEquals("0.00K▲", NetworkSpeedHook.formatSpeed(0L, true, mode = 3, unitMode = 0))
+        assertEquals("2.00MB/s▼", NetworkSpeedHook.formatSpeed(2L * 1024L * 1024L, false, mode = 3, unitMode = 2))
+
+        // Mode 4: hollow triangles when 0, filled when > 0
+        assertEquals("0.00K△", NetworkSpeedHook.formatSpeed(0L, true, mode = 4, unitMode = 0))
+        assertEquals("0.00K▽", NetworkSpeedHook.formatSpeed(0L, false, mode = 4, unitMode = 0))
+        assertEquals("1.00K▲", NetworkSpeedHook.formatSpeed(1024L, true, mode = 4, unitMode = 0))
+        assertEquals("1.00K▼", NetworkSpeedHook.formatSpeed(1024L, false, mode = 4, unitMode = 0))
     }
 }

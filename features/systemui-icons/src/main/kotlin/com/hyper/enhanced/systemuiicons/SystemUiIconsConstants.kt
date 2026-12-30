@@ -27,6 +27,8 @@ object SystemUiIconsConstants {
     const val DEFAULT_BATTERY_PERCENT_OUT_SIZE_DP = 12.5f
     const val DEFAULT_LARGE_TYPE_SIZE_DP = 14.0f
     const val DEFAULT_SMALL_TYPE_SIZE_DP = 7.16f
+    const val DEFAULT_NET_SPEED_FONT_WEIGHT = 630
+    const val MAX_CUSTOM_SVG_LENGTH = 65_536
 
     object BatteryStyle {
         const val DEFAULT = 0
@@ -261,5 +263,22 @@ object SystemUiIconsConstants {
         const val CUSTOM_WIFI_WIDTH_DP = "sysUiCustomWifiWidthDp"
         const val CUSTOM_WIFI_PADDING_START_DP = "sysUiCustomWifiPaddingStartDp"
         const val CUSTOM_WIFI_PADDING_END_DP = "sysUiCustomWifiPaddingEndDp"
+
+        // Network speed indicator & typography
+        const val NET_SPEED_MODE = "sysUiNetSpeedMode"
+        const val NET_SPEED_UNIT_MODE = "sysUiNetSpeedUnitMode"
+        const val NET_SPEED_REFRESH_SECONDS = "sysUiNetSpeedRefreshSeconds"
+        const val NET_SPEED_SCALE = "sysUiNetSpeedScale"
+        const val NET_SPEED_CUSTOM_NUMBER_WEIGHT = "sysUiNetSpeedCustomNumberWeight"
+        const val NET_SPEED_NUMBER_WEIGHT = "sysUiNetSpeedNumberWeight"
+        const val NET_SPEED_CUSTOM_UNIT_WEIGHT = "sysUiNetSpeedCustomUnitWeight"
+        const val NET_SPEED_UNIT_WEIGHT = "sysUiNetSpeedUnitWeight"
+        const val NET_SPEED_CUSTOM_SEPARATE_WEIGHT = "sysUiNetSpeedCustomSeparateWeight"
+        const val NET_SPEED_SEPARATE_WEIGHT = "sysUiNetSpeedSeparateWeight"
+
+        // External imported SVG markup
+        const val STACKED_SVG_SINGLE_CUSTOM = "sysUiStackedSvgSingleCustom"
+        const val STACKED_SVG_STACKED_CUSTOM = "sysUiStackedSvgStackedCustom"
+        const val CUSTOM_WIFI_SVG_CUSTOM = "sysUiCustomWifiSvgCustom"
     }
 }

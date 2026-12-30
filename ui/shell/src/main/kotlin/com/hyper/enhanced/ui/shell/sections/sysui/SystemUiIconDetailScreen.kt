@@ -5,6 +5,8 @@
  */
 package com.hyper.enhanced.ui.shell.sections.sysui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,19 +59,31 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val DETAIL_TABS = listOf("移动网络", "WLAN", "电池")
+private enum class SvgImportTarget { SINGLE, STACKED, WIFI }
+
+private val DETAIL_TABS = listOf("移动网络", "WLAN", "实时网速", "电池")
 private val SLOT_VISIBILITY_OPTIONS = listOf("默认", "全部显示", "仅状态栏", "仅控制中心", "隐藏")
 private val BATTERY_STYLE_OPTIONS = listOf("默认", "仅图标", "数字在内", "顶部细线", "数字在外", "仅数字", "隐藏")
 private val BATTERY_PERCENT_MARK_OPTIONS = listOf("默认", "数字风格", "隐藏百分号")
 private val WIFI_STANDARD_OPTIONS = listOf("默认", "隐藏世代标", "仅 Wi-Fi 6 及以上", "自定义映射")
-private val STACKED_SVG_STYLES = listOf(0 to "HyperOS 3", 1 to "iOS 26", 3 to "iOS 27")
-private val CUSTOM_WIFI_SVG_STYLES = listOf(0 to "HyperOS 3", 1 to "iOS 26", 3 to "iOS 27", 4 to "HyperOS 2")
+private val STACKED_SVG_STYLES = listOf(0 to "HyperOS 3", 1 to "iOS 26", 3 to "iOS 27", 2 to "自定义 SVG")
+private val CUSTOM_WIFI_SVG_STYLES = listOf(0 to "HyperOS 3", 1 to "iOS 26", 3 to "iOS 27", 4 to "HyperOS 2", 2 to "自定义 SVG")
+private val NET_SPEED_STYLE_OPTIONS = listOf(
+    "系统默认",
+    "双排显示（无箭头）",
+    "双排显示（↑ / ↓）",
+    "双排显示（实心 ▲ / ▼）",
+    "双排显示（空心 △ / ▽）"
+)
+private val NET_SPEED_UNIT_OPTIONS = listOf("简短（K / M）", "带 B（KB / MB）", "完整（KB/s / MB/s）")
+private val NET_SPEED_REFRESH_OPTIONS = listOf("系统默认（4 秒）", "1 秒", "2 秒", "3 秒", "4 秒", "5 秒", "6 秒")
 private val DetailTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
 @Composable
@@ -76,13 +91,16 @@ fun SystemUiIconDetailScreen(
     prefs: ModulePreferences,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onRestartSystemUi: () -> Unit,
+    onShowFeedback: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showRestartDialog by remember { mutableStateOf(false) }
+    var pendingSvgTarget by remember { mutableStateOf<SvgImportTarget?>(null) }
 
     val committedIcons = prefs.systemUiIcons
     val systemUiEnabled = prefs.globalEnabled && committedIcons.systemUiMasterEnabled
@@ -98,6 +116,55 @@ fun SystemUiIconDetailScreen(
 
     fun previewOnly(transform: (SystemUiIconsPrefs) -> SystemUiIconsPrefs) {
         previewIcons = transform(previewIcons)
+    }
+
+    val svgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = pendingSvgTarget
+        pendingSvgTarget = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+
+        val rawText = readBoundedSvgText(context, uri, SystemUiIconsPrefs.MAX_CUSTOM_SVG_LENGTH)
+        if (rawText == null) {
+            onShowFeedback("读取失败：文件为空、无权限或超过 64 KB 上限", true)
+            return@rememberLauncherForActivityResult
+        }
+
+        when (target) {
+            SvgImportTarget.SINGLE -> {
+                if (!SysUiSvgPreviewRenderer.validateSingleSignalSvg(rawText)) {
+                    onShowFeedback("SVG 格式不符合要求：缺少 signal_1..4 图层 ID 或无法解析", true)
+                } else {
+                    commit { it.copy(stackedSvgSingleCustom = rawText, stackedSvgSingleStyle = 2) }
+                    haptics.confirm()
+                    onShowFeedback("已导入单卡自定义 SVG，重启 SystemUI 生效", false)
+                }
+            }
+            SvgImportTarget.STACKED -> {
+                if (!SysUiSvgPreviewRenderer.validateStackedSignalSvg(rawText)) {
+                    onShowFeedback("SVG 格式不符合要求：缺少 signal_1_1..signal_2_4 图层 ID 或无法解析", true)
+                } else {
+                    commit { it.copy(stackedSvgStackedCustom = rawText, stackedSvgStackedStyle = 2) }
+                    haptics.confirm()
+                    onShowFeedback("已导入双排自定义 SVG，重启 SystemUI 生效", false)
+                }
+            }
+            SvgImportTarget.WIFI -> {
+                if (SysUiSvgPreviewRenderer.validateWifiSignalSvg(rawText) == null) {
+                    onShowFeedback("SVG 格式不符合要求：需包含连续的 wifi_1..wifi_N（1~4）图层 ID", true)
+                } else {
+                    commit { it.copy(customWifiSvgCustom = rawText, customWifiSvgStyle = 2) }
+                    haptics.confirm()
+                    onShowFeedback("已导入 Wi-Fi 自定义 SVG，重启 SystemUI 生效", false)
+                }
+            }
+        }
+    }
+
+    fun launchSvgImport(target: SvgImportTarget) {
+        pendingSvgTarget = target
+        svgPickerLauncher.launch(arrayOf("image/svg+xml", "text/xml", "application/xml", "*/*"))
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -169,10 +236,18 @@ fun SystemUiIconDetailScreen(
                         0 -> mobileTabContent(
                             icons = previewIcons,
                             enabled = systemUiEnabled,
+                            onImportSvg = ::launchSvgImport,
                             onPreview = ::previewOnly,
                             onCommit = ::commit
                         )
                         1 -> wlanTabContent(
+                            icons = previewIcons,
+                            enabled = systemUiEnabled,
+                            onImportSvg = ::launchSvgImport,
+                            onPreview = ::previewOnly,
+                            onCommit = ::commit
+                        )
+                        2 -> netSpeedTabContent(
                             icons = previewIcons,
                             enabled = systemUiEnabled,
                             onPreview = ::previewOnly,
@@ -222,6 +297,7 @@ fun SystemUiIconDetailScreen(
 private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
     icons: SystemUiIconsPrefs,
     enabled: Boolean,
+    onImportSvg: (SvgImportTarget) -> Unit,
     onPreview: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit,
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
@@ -313,6 +389,56 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
                         onCommit { it.copy(stackedSvgStackedStyle = style) }
                     }
                 )
+                if (icons.stackedSvgSingleStyle == 2 || icons.stackedSvgSingleCustom.isNotBlank()) {
+                    ArrowPreference(
+                        title = "导入单卡自定义 .svg 文件",
+                        summary = svgSummary(icons.stackedSvgSingleCustom, "需包含 signal_1..signal_4 图层"),
+                        enabled = enabled,
+                        onClick = { onImportSvg(SvgImportTarget.SINGLE) }
+                    )
+                    if (icons.stackedSvgSingleCustom.isNotBlank()) {
+                        TextButton(
+                            text = "清除单卡自定义 SVG",
+                            enabled = enabled,
+                            onClick = {
+                                onCommit {
+                                    it.copy(
+                                        stackedSvgSingleCustom = "",
+                                        stackedSvgSingleStyle = if (it.stackedSvgSingleStyle == 2) 0 else it.stackedSvgSingleStyle
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                if (icons.stackedSvgStackedStyle == 2 || icons.stackedSvgStackedCustom.isNotBlank()) {
+                    ArrowPreference(
+                        title = "导入双排自定义 .svg 文件",
+                        summary = svgSummary(icons.stackedSvgStackedCustom, "需包含 signal_1_1..signal_2_4 图层"),
+                        enabled = enabled,
+                        onClick = { onImportSvg(SvgImportTarget.STACKED) }
+                    )
+                    if (icons.stackedSvgStackedCustom.isNotBlank()) {
+                        TextButton(
+                            text = "清除双排自定义 SVG",
+                            enabled = enabled,
+                            onClick = {
+                                onCommit {
+                                    it.copy(
+                                        stackedSvgStackedCustom = "",
+                                        stackedSvgStackedStyle = if (it.stackedSvgStackedStyle == 2) 0 else it.stackedSvgStackedStyle
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 LiveFloatSliderRow(
                     title = "信号图标缩放比例",
                     value = icons.stackedScale,
@@ -550,6 +676,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
 private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
     icons: SystemUiIconsPrefs,
     enabled: Boolean,
+    onImportSvg: (SvgImportTarget) -> Unit,
     onPreview: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit,
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
@@ -651,6 +778,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
                         onCommit { it.copy(customWifiSvgStyle = style) }
                     }
                 )
+                if (icons.customWifiSvgStyle == 2 || icons.customWifiSvgCustom.isNotBlank()) {
+                    ArrowPreference(
+                        title = "导入 Wi-Fi 自定义 .svg 文件",
+                        summary = svgSummary(icons.customWifiSvgCustom, "需包含 wifi_1..wifi_N（1~4）图层"),
+                        enabled = enabled,
+                        onClick = { onImportSvg(SvgImportTarget.WIFI) }
+                    )
+                    if (icons.customWifiSvgCustom.isNotBlank()) {
+                        TextButton(
+                            text = "清除 Wi-Fi 自定义 SVG",
+                            enabled = enabled,
+                            onClick = {
+                                onCommit {
+                                    it.copy(
+                                        customWifiSvgCustom = "",
+                                        customWifiSvgStyle = if (it.customWifiSvgStyle == 2) 0 else it.customWifiSvgStyle
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 LiveFloatSliderRow(
                     title = "Wi-Fi 图标缩放比例",
                     value = icons.customWifiScale,
@@ -718,6 +870,218 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
                 )
             }
         }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.netSpeedTabContent(
+    icons: SystemUiIconsPrefs,
+    enabled: Boolean,
+    onPreview: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit,
+    onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
+) {
+    item(key = "net_speed_style_title") {
+        SmallTitle(text = "实时网速样式与采样", insideMargin = DetailTitleMargin)
+    }
+    item(key = "net_speed_style_card") {
+        HyperCeilerCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        ) {
+            OverlayDropdownPreference(
+                title = "网速显示样式",
+                items = NET_SPEED_STYLE_OPTIONS,
+                selectedIndex = icons.netSpeedMode.coerceIn(0, NET_SPEED_STYLE_OPTIONS.lastIndex),
+                enabled = enabled,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onSelectedIndexChange = { idx -> onCommit { it.copy(netSpeedMode = idx) } }
+            )
+            if (icons.netSpeedMode in 1..4) {
+                OverlayDropdownPreference(
+                    title = "双排单位格式",
+                    items = NET_SPEED_UNIT_OPTIONS,
+                    selectedIndex = icons.netSpeedUnitMode.coerceIn(0, NET_SPEED_UNIT_OPTIONS.lastIndex),
+                    enabled = enabled,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    onSelectedIndexChange = { idx -> onCommit { it.copy(netSpeedUnitMode = idx) } }
+                )
+            }
+            OverlayDropdownPreference(
+                title = "刷新间隔",
+                items = NET_SPEED_REFRESH_OPTIONS,
+                selectedIndex = icons.netSpeedRefreshSeconds.coerceIn(0, NET_SPEED_REFRESH_OPTIONS.lastIndex),
+                enabled = enabled,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onSelectedIndexChange = { idx -> onCommit { it.copy(netSpeedRefreshSeconds = idx) } }
+            )
+            LiveFloatSliderRow(
+                title = "网速缩放比例",
+                value = icons.netSpeedScale,
+                defaultValue = 1.0f,
+                valueRange = 0.5f..1.5f,
+                unit = "×",
+                enabled = enabled,
+                onPreview = { v -> onPreview { it.copy(netSpeedScale = v) } },
+                onCommit = { v -> onCommit { it.copy(netSpeedScale = v) } }
+            )
+        }
+    }
+
+    item(key = "net_speed_font_title") {
+        SmallTitle(text = "字重调节", insideMargin = DetailTitleMargin)
+    }
+    item(key = "net_speed_font_card") {
+        HyperCeilerCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        ) {
+            if (icons.netSpeedMode == 0) {
+                HyperSwitchPreference(
+                    title = "自定义数字字重",
+                    checked = icons.netSpeedCustomNumberWeight,
+                    enabled = enabled,
+                    onCheckedChange = { v -> onCommit { it.copy(netSpeedCustomNumberWeight = v) } }
+                )
+                if (icons.netSpeedCustomNumberWeight) {
+                    LiveIntSliderRow(
+                        title = "数字字重",
+                        value = icons.netSpeedNumberWeight,
+                        defaultValue = SystemUiIconsPrefs.DEFAULT_NET_SPEED_FONT_WEIGHT,
+                        valueRange = 1..1000,
+                        enabled = enabled,
+                        onPreview = { v -> onPreview { it.copy(netSpeedNumberWeight = v) } },
+                        onCommit = { v -> onCommit { it.copy(netSpeedNumberWeight = v) } }
+                    )
+                }
+                HyperSwitchPreference(
+                    title = "自定义单位字重",
+                    checked = icons.netSpeedCustomUnitWeight,
+                    enabled = enabled,
+                    onCheckedChange = { v -> onCommit { it.copy(netSpeedCustomUnitWeight = v) } }
+                )
+                if (icons.netSpeedCustomUnitWeight) {
+                    LiveIntSliderRow(
+                        title = "单位字重",
+                        value = icons.netSpeedUnitWeight,
+                        defaultValue = SystemUiIconsPrefs.DEFAULT_NET_SPEED_FONT_WEIGHT,
+                        valueRange = 1..1000,
+                        enabled = enabled,
+                        onPreview = { v -> onPreview { it.copy(netSpeedUnitWeight = v) } },
+                        onCommit = { v -> onCommit { it.copy(netSpeedUnitWeight = v) } }
+                    )
+                }
+            } else {
+                HyperSwitchPreference(
+                    title = "自定义双排网速字重",
+                    checked = icons.netSpeedCustomSeparateWeight,
+                    enabled = enabled,
+                    onCheckedChange = { v -> onCommit { it.copy(netSpeedCustomSeparateWeight = v) } }
+                )
+                if (icons.netSpeedCustomSeparateWeight) {
+                    LiveIntSliderRow(
+                        title = "双排网速字重",
+                        value = icons.netSpeedSeparateWeight,
+                        defaultValue = SystemUiIconsPrefs.DEFAULT_NET_SPEED_FONT_WEIGHT,
+                        valueRange = 1..1000,
+                        enabled = enabled,
+                        onPreview = { v -> onPreview { it.copy(netSpeedSeparateWeight = v) } },
+                        onCommit = { v -> onCommit { it.copy(netSpeedSeparateWeight = v) } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun svgSummary(customSvg: String, requirement: String): String =
+    if (customSvg.isBlank()) "未导入 · $requirement（上限 64 KB）"
+    else "已导入（${customSvg.toByteArray(Charsets.UTF_8).size} 字节），点击重新选择"
+
+private fun readBoundedSvgText(
+    context: android.content.Context,
+    uri: android.net.Uri,
+    maxChars: Int
+): String? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val maxBytes = maxChars * 4
+        val buffer = ByteArray(4096)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        val text = out.toString(Charsets.UTF_8.name())
+        if (text.isBlank() || text.length > maxChars) null else text
+    }
+}.getOrNull()
+
+@Composable
+private fun LiveIntSliderRow(
+    title: String,
+    value: Int,
+    defaultValue: Int,
+    valueRange: IntRange,
+    enabled: Boolean,
+    onPreview: (Int) -> Unit,
+    onCommit: (Int) -> Unit
+) {
+    val haptics = rememberHyperHaptics()
+    val clamped = value.coerceIn(valueRange.first, valueRange.last)
+    val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    val valueColor = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor, modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = enabled) {
+                        haptics.tick()
+                        onCommit(defaultValue)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = clamped.toString(),
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Medium,
+                    color = valueColor
+                )
+                Symbol(
+                    symbol = MiuixIcons.Symbol.Next,
+                    contentDescription = "恢复默认",
+                    tint = valueColor.copy(alpha = valueColor.alpha * 0.7f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        Slider(
+            value = clamped.toFloat(),
+            onValueChange = { raw ->
+                onPreview(raw.roundToInt().coerceIn(valueRange.first, valueRange.last))
+            },
+            valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+            enabled = enabled,
+            onValueChangeFinished = { onCommit(clamped) },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

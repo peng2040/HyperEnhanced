@@ -106,11 +106,27 @@ class PreferencesSlicesTest {
             systemUiMasterEnabled = true,
             stackedMobileEnabled = true,
             customWifiEnabled = true,
-            batteryStyleBar = 2
+            batteryStyleBar = 2,
+            netSpeedMode = 4,
+            netSpeedUnitMode = 2,
+            netSpeedRefreshSeconds = 1,
+            netSpeedScale = 1.2f,
+            netSpeedCustomNumberWeight = true,
+            netSpeedNumberWeight = 720,
+            netSpeedCustomUnitWeight = true,
+            netSpeedUnitWeight = 540,
+            netSpeedCustomSeparateWeight = true,
+            netSpeedSeparateWeight = 680,
+            stackedSvgSingleCustom = "<svg viewBox=\"0 0 20 20\"><path id=\"signal_1\" d=\"M0 0H1V1Z\"/></svg>",
+            stackedSvgStackedCustom = "<svg viewBox=\"0 0 20 20\"><path id=\"signal_1_1\" d=\"M0 0H1V1Z\"/></svg>",
+            customWifiSvgCustom = "<svg viewBox=\"0 0 20 20\"><path id=\"wifi_1\" d=\"M0 0H1V1Z\"/></svg>"
         )
         val roundTripped = SystemUiIconsPrefs.fromStorageJson(SystemUiIconsPrefs.toStorageJson(sysUi))
         assertEquals(sysUi, roundTripped)
         assertEquals(3, roundTripped.activeGroupCount())
+
+        val netSpeedOnly = SystemUiIconsPrefs(netSpeedMode = 2)
+        assertEquals(1, netSpeedOnly.activeGroupCount())
     }
 
     @Test

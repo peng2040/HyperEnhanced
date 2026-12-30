@@ -173,6 +173,19 @@ class HostConfigJsonCodecTest {
         "sysUiCustomWifiWidthDp",
         "sysUiCustomWifiPaddingStartDp",
         "sysUiCustomWifiPaddingEndDp",
+        "sysUiNetSpeedMode",
+        "sysUiNetSpeedUnitMode",
+        "sysUiNetSpeedRefreshSeconds",
+        "sysUiNetSpeedScale",
+        "sysUiNetSpeedCustomNumberWeight",
+        "sysUiNetSpeedNumberWeight",
+        "sysUiNetSpeedCustomUnitWeight",
+        "sysUiNetSpeedUnitWeight",
+        "sysUiNetSpeedCustomSeparateWeight",
+        "sysUiNetSpeedSeparateWeight",
+        "sysUiStackedSvgSingleCustom",
+        "sysUiStackedSvgStackedCustom",
+        "sysUiCustomWifiSvgCustom",
         "coolapkMasterEnabled",
         "coolapkRemoveSplashAds",
         "coolapkRemoveFeedSponsor",
@@ -217,9 +230,9 @@ class HostConfigJsonCodecTest {
     private fun JSONArray.toStringList(): List<String> = (0 until length()).map { getString(it) }
 
     @Test
-    fun defaultPreferences_emitExact181KeysWithExpectedValues() {
+    fun defaultPreferences_emitExact214KeysWithExpectedValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
-        assertEquals(201, expectedKeys.size)
+        assertEquals(214, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.getBoolean("globalEnabled"))
@@ -531,5 +544,59 @@ class HostConfigJsonCodecTest {
         val globalOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs.copy(globalEnabled = false)))
         assertFalse(globalOffJson.getBoolean("intentResolverUiHideMiShare"))
         assertEquals(0, globalOffJson.getJSONArray("intentResolverUiPinnedPackages").length())
+    }
+
+    @Test
+    fun networkSpeedAndCustomSvg_respectThreeLayerGateAndBounds() {
+        val sampleSvg = "<svg viewBox=\"0 0 20 20\"><path id=\"signal_1\" d=\"M0 0H1V1Z\"/></svg>"
+        val oversizedSvg = "x".repeat(SystemUiIconsPrefs.MAX_CUSTOM_SVG_LENGTH + 1)
+        val prefs = ModulePreferences(
+            globalEnabled = true,
+            systemUiIcons = SystemUiIconsPrefs(
+                systemUiMasterEnabled = true,
+                netSpeedMode = 3,
+                netSpeedUnitMode = 2,
+                netSpeedRefreshSeconds = 2,
+                netSpeedScale = 1.25f,
+                netSpeedCustomNumberWeight = true,
+                netSpeedNumberWeight = 700,
+                netSpeedCustomUnitWeight = true,
+                netSpeedUnitWeight = 500,
+                netSpeedCustomSeparateWeight = true,
+                netSpeedSeparateWeight = 820,
+                stackedSvgSingleCustom = sampleSvg,
+                stackedSvgStackedCustom = oversizedSvg,
+                customWifiSvgCustom = sampleSvg
+            )
+        )
+        val enabledJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs))
+        assertEquals(3, enabledJson.getInt("sysUiNetSpeedMode"))
+        assertEquals(2, enabledJson.getInt("sysUiNetSpeedUnitMode"))
+        assertEquals(2, enabledJson.getInt("sysUiNetSpeedRefreshSeconds"))
+        assertEquals(1.25, enabledJson.getDouble("sysUiNetSpeedScale"), 0.001)
+        assertTrue(enabledJson.getBoolean("sysUiNetSpeedCustomNumberWeight"))
+        assertEquals(700, enabledJson.getInt("sysUiNetSpeedNumberWeight"))
+        assertTrue(enabledJson.getBoolean("sysUiNetSpeedCustomUnitWeight"))
+        assertEquals(500, enabledJson.getInt("sysUiNetSpeedUnitWeight"))
+        assertTrue(enabledJson.getBoolean("sysUiNetSpeedCustomSeparateWeight"))
+        assertEquals(820, enabledJson.getInt("sysUiNetSpeedSeparateWeight"))
+        assertEquals(sampleSvg, enabledJson.getString("sysUiStackedSvgSingleCustom"))
+        assertEquals("", enabledJson.getString("sysUiStackedSvgStackedCustom"))
+        assertEquals(sampleSvg, enabledJson.getString("sysUiCustomWifiSvgCustom"))
+
+        val gateOff = JSONObject(
+            HostConfigJsonCodec.buildHookConfigJson(
+                prefs.withSystemUiIcons(prefs.systemUiIcons.copy(systemUiMasterEnabled = false))
+            )
+        )
+        assertEquals(0, gateOff.getInt("sysUiNetSpeedMode"))
+        assertEquals(0, gateOff.getInt("sysUiNetSpeedUnitMode"))
+        assertEquals(0, gateOff.getInt("sysUiNetSpeedRefreshSeconds"))
+        assertEquals(1.0, gateOff.getDouble("sysUiNetSpeedScale"), 0.001)
+        assertFalse(gateOff.getBoolean("sysUiNetSpeedCustomNumberWeight"))
+        assertFalse(gateOff.getBoolean("sysUiNetSpeedCustomUnitWeight"))
+        assertFalse(gateOff.getBoolean("sysUiNetSpeedCustomSeparateWeight"))
+        assertEquals("", gateOff.getString("sysUiStackedSvgSingleCustom"))
+        assertEquals("", gateOff.getString("sysUiCustomWifiSvgCustom"))
     }
 }

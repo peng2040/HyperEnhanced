@@ -193,6 +193,19 @@ class HookConfigJsonCompatibilityTest {
         "sysUiCustomWifiWidthDp",
         "sysUiCustomWifiPaddingStartDp",
         "sysUiCustomWifiPaddingEndDp",
+        "sysUiNetSpeedMode",
+        "sysUiNetSpeedUnitMode",
+        "sysUiNetSpeedRefreshSeconds",
+        "sysUiNetSpeedScale",
+        "sysUiNetSpeedCustomNumberWeight",
+        "sysUiNetSpeedNumberWeight",
+        "sysUiNetSpeedCustomUnitWeight",
+        "sysUiNetSpeedUnitWeight",
+        "sysUiNetSpeedCustomSeparateWeight",
+        "sysUiNetSpeedSeparateWeight",
+        "sysUiStackedSvgSingleCustom",
+        "sysUiStackedSvgStackedCustom",
+        "sysUiCustomWifiSvgCustom",
         "coolapkMasterEnabled",
         "coolapkRemoveSplashAds",
         "coolapkRemoveFeedSponsor",
@@ -241,7 +254,7 @@ class HookConfigJsonCompatibilityTest {
     fun defaultPreferences_emitExact45KeysWithExpectedTypesAndValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
 
-        assertEquals(201, expectedKeys.size)
+        assertEquals(214, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.get("globalEnabled") is Boolean && json.getBoolean("globalEnabled"))

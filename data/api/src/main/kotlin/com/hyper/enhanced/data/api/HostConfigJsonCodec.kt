@@ -334,6 +334,34 @@ object HostConfigJsonCodec {
         )
         .put(HookJsonKeys.SYSUI_CUSTOM_WIFI_PADDING_START_DP, prefs.customWifiPaddingStartDp.coerceIn(0f, 32f).toDouble())
         .put(HookJsonKeys.SYSUI_CUSTOM_WIFI_PADDING_END_DP, prefs.customWifiPaddingEndDp.coerceIn(0f, 32f).toDouble())
+        .put(HookJsonKeys.SYSUI_NET_SPEED_MODE, if (effectiveEnabled) prefs.netSpeedMode.coerceIn(0, 4) else 0)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_UNIT_MODE, if (effectiveEnabled) prefs.netSpeedUnitMode.coerceIn(0, 2) else 0)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_REFRESH_SECONDS, if (effectiveEnabled) prefs.netSpeedRefreshSeconds.coerceIn(0, 6) else 0)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_SCALE, if (effectiveEnabled) prefs.netSpeedScale.coerceIn(0.5f, 1.5f).toDouble() else 1.0)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_CUSTOM_NUMBER_WEIGHT, effectiveEnabled && prefs.netSpeedCustomNumberWeight)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_NUMBER_WEIGHT, prefs.netSpeedNumberWeight.coerceIn(1, 1000))
+        .put(HookJsonKeys.SYSUI_NET_SPEED_CUSTOM_UNIT_WEIGHT, effectiveEnabled && prefs.netSpeedCustomUnitWeight)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_UNIT_WEIGHT, prefs.netSpeedUnitWeight.coerceIn(1, 1000))
+        .put(HookJsonKeys.SYSUI_NET_SPEED_CUSTOM_SEPARATE_WEIGHT, effectiveEnabled && prefs.netSpeedCustomSeparateWeight)
+        .put(HookJsonKeys.SYSUI_NET_SPEED_SEPARATE_WEIGHT, prefs.netSpeedSeparateWeight.coerceIn(1, 1000))
+        .put(
+            HookJsonKeys.SYSUI_STACKED_SVG_SINGLE_CUSTOM,
+            if (effectiveEnabled && prefs.stackedSvgSingleCustom.length <= SystemUiIconsPrefs.MAX_CUSTOM_SVG_LENGTH) {
+                prefs.stackedSvgSingleCustom
+            } else ""
+        )
+        .put(
+            HookJsonKeys.SYSUI_STACKED_SVG_STACKED_CUSTOM,
+            if (effectiveEnabled && prefs.stackedSvgStackedCustom.length <= SystemUiIconsPrefs.MAX_CUSTOM_SVG_LENGTH) {
+                prefs.stackedSvgStackedCustom
+            } else ""
+        )
+        .put(
+            HookJsonKeys.SYSUI_CUSTOM_WIFI_SVG_CUSTOM,
+            if (effectiveEnabled && prefs.customWifiSvgCustom.length <= SystemUiIconsPrefs.MAX_CUSTOM_SVG_LENGTH) {
+                prefs.customWifiSvgCustom
+            } else ""
+        )
 
     fun buildHookConfigJson(updated: ModulePreferences): String =
         buildHookConfigJsonObject(updated).toString()

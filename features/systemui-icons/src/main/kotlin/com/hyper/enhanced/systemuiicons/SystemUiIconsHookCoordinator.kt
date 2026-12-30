@@ -24,6 +24,7 @@ import dev.lackluster.mihelper.hook.rules.systemui.statusbar.CompoundIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IconManagerHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.IgnoreSysIconSettingsHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.LeftContainerHook
+import dev.lackluster.mihelper.hook.rules.systemui.statusbar.NetworkSpeedHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.StatusBarIconTintHook
 import dev.lackluster.mihelper.hook.rules.systemui.statusbar.WifiIconHook
 import dev.lackluster.mihelper.hook.rules.systemui.wifi.CustomWifiSignalIconHook
@@ -203,6 +204,11 @@ internal class SystemUiIconsHookCoordinator(
                 CustomWifiSignalIconHook(
                     module, classLoader, classes, flowCompat, iconControllerCompat, configProvider
                 ).install()
+            }
+        }
+        if (config.isNetworkSpeedActive) {
+            runSubHook("NetworkSpeed") {
+                NetworkSpeedHook(module, classLoader, classes, configProvider).install()
             }
         }
 

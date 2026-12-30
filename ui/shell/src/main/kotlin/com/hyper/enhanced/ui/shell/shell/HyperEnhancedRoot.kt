@@ -483,6 +483,7 @@ fun HyperEnhancedRoot(
                                         haptics.confirm()
                                         actions.onRestartSystemUi()
                                     },
+                                    onShowFeedback = actions::onShowFeedback,
                                     onBack = { navBackStack.popSafe() }
                                 )
                             }

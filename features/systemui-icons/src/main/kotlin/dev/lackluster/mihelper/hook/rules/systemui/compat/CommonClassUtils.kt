@@ -19,6 +19,9 @@
  */
 package dev.lackluster.mihelper.hook.rules.systemui.compat
 
+import android.graphics.Typeface
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * ClassLoader-scoped cache of SystemUI & Kotlin Coroutines runtime classes.
  * Replaces upstream singleton `CommonClassUtils` with explicit [ClassLoader] binding
@@ -66,5 +69,29 @@ internal class CommonClassUtils(private val classLoader: ClassLoader) {
     }
     val clzDisposableHandle by lazy {
         ReflectCompat.loadClassOrNull(classLoader, "kotlinx.coroutines.DisposableHandle")
+    }
+
+    private val typefaceCache = ConcurrentHashMap<Int, Typeface>()
+    private val defaultVariableFontPath: String by lazy {
+        runCatching {
+            val sp = Class.forName("android.os.SystemProperties")
+            val get = sp.getMethod("get", String::class.java, String::class.java)
+            (get.invoke(null, "ro.miui.ui.font.mi_font_path", "/system/fonts/MiSansVF.ttf") as? String)
+                ?.takeIf { it.isNotBlank() }
+                ?: "/system/fonts/MiSansVF.ttf"
+        }.getOrDefault("/system/fonts/MiSansVF.ttf")
+    }
+
+    fun getVariableWeightTypeface(weight: Int): Typeface {
+        val clamped = weight.coerceIn(1, 1000)
+        return typefaceCache.getOrPut(clamped) {
+            runCatching {
+                Typeface.Builder(defaultVariableFontPath)
+                    .setFontVariationSettings("'wght' $clamped")
+                    .build()
+            }.getOrNull()
+                ?: runCatching { Typeface.create(Typeface.DEFAULT, clamped, false) }.getOrNull()
+                ?: Typeface.DEFAULT_BOLD
+        }
     }
 }

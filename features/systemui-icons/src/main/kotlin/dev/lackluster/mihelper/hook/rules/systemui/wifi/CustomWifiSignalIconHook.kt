@@ -109,10 +109,27 @@ internal class WifiIconRenderEngine private constructor(
 
     companion object {
         fun prepare(iconHeightResId: Int, config: SystemUiIconsConfig): WifiIconRenderEngine {
-            val svg = BuiltinSvgAssets.wifiSvg(config.customWifiSvgStyle)
             val pictures = HashMap<String, Picture>()
+            val customWifi = if (
+                config.customWifiSvgStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
+                config.customWifiSvgCustom.isNotBlank() &&
+                SimpleSvgParser.parseWifiSignalSegmentCount(config.customWifiSvgCustom) != null
+            ) config.customWifiSvgCustom else null
+            if (customWifi != null) {
+                val customCount = SimpleSvgRenderer.generateWifiSignalPictures(
+                    customWifi, pictures, config.customWifiAlphaFg, config.customWifiAlphaBg
+                )
+                if (customCount != null) {
+                    return WifiIconRenderEngine(config, iconHeightResId, pictures, customCount)
+                }
+                pictures.clear()
+            }
+            val fallbackSvg = BuiltinSvgAssets.wifiSvg(
+                if (config.customWifiSvgStyle == SystemUiIconsConstants.SvgStyle.CUSTOM) 0
+                else config.customWifiSvgStyle
+            )
             val segmentCount = SimpleSvgRenderer.generateWifiSignalPictures(
-                svg, pictures, config.customWifiAlphaFg, config.customWifiAlphaBg
+                fallbackSvg, pictures, config.customWifiAlphaFg, config.customWifiAlphaBg
             ) ?: error("Failed to prepare Wi-Fi signal SVG")
             return WifiIconRenderEngine(config, iconHeightResId, pictures, segmentCount)
         }

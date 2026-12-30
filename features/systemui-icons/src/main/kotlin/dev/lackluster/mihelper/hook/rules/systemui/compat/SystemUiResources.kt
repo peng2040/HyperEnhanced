@@ -30,6 +30,7 @@ internal object SystemUiResources {
     var status_bar_view_state_tag = 0
     var status_bar_icon_height = 0
     var wifi_group = 0
+    var textAppearanceStatusBarNetWorkSpeedNumber = 0
 
     fun ensureInitialized(context: Context?) {
         if (initialized || context == null) return
@@ -52,6 +53,7 @@ internal object SystemUiResources {
             status_bar_view_state_tag = id("status_bar_view_state_tag", "id")
             status_bar_icon_height = id("status_bar_icon_height", "dimen")
             wifi_group = id("wifi_group", "id")
+            textAppearanceStatusBarNetWorkSpeedNumber = id("TextAppearance.StatusBar.NetWorkSpeedNumber", "style")
             initialized = true
         }
     }

@@ -74,6 +74,7 @@ internal fun SystemUiLivePreviewCard(
 
     val stackedPreview = remember(
         icons.stackedSvgStackedStyle,
+        icons.stackedSvgStackedCustom,
         icons.stackedAlphaFg,
         icons.stackedAlphaBg,
         icons.stackedAlphaError
@@ -84,11 +85,13 @@ internal fun SystemUiLivePreviewCard(
             sim2 = 3,
             alphaFg = icons.stackedAlphaFg,
             alphaBg = icons.stackedAlphaBg,
-            alphaError = icons.stackedAlphaError
+            alphaError = icons.stackedAlphaError,
+            customSvg = icons.stackedSvgStackedCustom
         )
     }
     val singlePreview = remember(
         icons.stackedSvgSingleStyle,
+        icons.stackedSvgSingleCustom,
         icons.stackedAlphaFg,
         icons.stackedAlphaBg,
         icons.stackedAlphaError
@@ -98,18 +101,21 @@ internal fun SystemUiLivePreviewCard(
             level = 4,
             alphaFg = icons.stackedAlphaFg,
             alphaBg = icons.stackedAlphaBg,
-            alphaError = icons.stackedAlphaError
+            alphaError = icons.stackedAlphaError,
+            customSvg = icons.stackedSvgSingleCustom
         )
     }
     val customWifiPicture = remember(
         icons.customWifiSvgStyle,
+        icons.customWifiSvgCustom,
         icons.customWifiAlphaFg,
         icons.customWifiAlphaBg
     ) {
         SysUiSvgPreviewRenderer.renderWifiSignal(
             style = icons.customWifiSvgStyle,
             alphaFg = icons.customWifiAlphaFg,
-            alphaBg = icons.customWifiAlphaBg
+            alphaBg = icons.customWifiAlphaBg,
+            customSvg = icons.customWifiSvgCustom
         )
     }
 
@@ -133,7 +139,7 @@ internal fun SystemUiLivePreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    NetworkSpeedPreview(fgColor = fgColor)
+                    NetworkSpeedPreview(icons = icons, fgColor = fgColor)
                     if (icons.stackedMobileEnabled) {
                         CustomSignalIconPreview(
                             preview = stackedPreview,
@@ -264,25 +270,68 @@ internal fun SystemUiLivePreviewCard(
 }
 
 @Composable
-private fun NetworkSpeedPreview(fgColor: Color) {
+private fun NetworkSpeedPreview(
+    icons: SystemUiIconsPrefs,
+    fgColor: Color
+) {
+    val scale = icons.netSpeedScale.coerceIn(0.5f, 1.5f)
+    val separate = icons.netSpeedMode in 1..4
+    val defaultWeight = SystemUiIconsPrefs.DEFAULT_NET_SPEED_FONT_WEIGHT
+    val topWeight = FontWeight(
+        when {
+            separate && icons.netSpeedCustomSeparateWeight -> icons.netSpeedSeparateWeight.coerceIn(1, 1000)
+            !separate && icons.netSpeedCustomNumberWeight -> icons.netSpeedNumberWeight.coerceIn(1, 1000)
+            else -> defaultWeight
+        }
+    )
+    val bottomWeight = FontWeight(
+        when {
+            separate && icons.netSpeedCustomSeparateWeight -> icons.netSpeedSeparateWeight.coerceIn(1, 1000)
+            !separate && icons.netSpeedCustomUnitWeight -> icons.netSpeedUnitWeight.coerceIn(1, 1000)
+            else -> defaultWeight
+        }
+    )
+    val unitSuffix = when (icons.netSpeedUnitMode) {
+        1 -> "B"
+        2 -> "B/s"
+        else -> ""
+    }
+    val topArrow = when (icons.netSpeedMode) {
+        2 -> "↑"
+        3 -> "▲"
+        4 -> "△"
+        else -> ""
+    }
+    val bottomArrow = when (icons.netSpeedMode) {
+        2 -> "↓"
+        3, 4 -> "▼"
+        else -> ""
+    }
+    val line1 = if (separate) "0.00M$unitSuffix$topArrow" else "6.13"
+    val line2 = if (separate) "11.8M$unitSuffix$bottomArrow" else "MB/s"
+    val size1 = (7.0f * scale).sp
+    val size2 = ((if (separate) 7.0f else 6.2f) * scale).sp
+
     Column(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier.padding(end = 2.dp)
     ) {
         Text(
-            text = "6.13",
-            fontSize = 7.sp,
-            lineHeight = 8.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = fgColor
+            text = line1,
+            fontSize = size1,
+            lineHeight = (size1.value + 1f).sp,
+            fontWeight = topWeight,
+            color = fgColor,
+            maxLines = 1
         )
         Text(
-            text = "MB/s",
-            fontSize = 6.2.sp,
-            lineHeight = 7.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = fgColor
+            text = line2,
+            fontSize = size2,
+            lineHeight = (size2.value + 1f).sp,
+            fontWeight = bottomWeight,
+            color = fgColor,
+            maxLines = 1
         )
     }
 }

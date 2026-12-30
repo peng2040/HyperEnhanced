@@ -289,20 +289,63 @@ internal class CellularIconRenderEngine private constructor(
     companion object {
         fun prepare(iconHeightResId: Int, config: SystemUiIconsConfig): CellularIconRenderEngine {
             val engine = CellularIconRenderEngine(config, iconHeightResId)
-            val singleSvg = BuiltinSvgAssets.singleSignalSvg(config.stackedSvgSingleStyle)
-            val stackedSvg = BuiltinSvgAssets.stackedSignalSvg(config.stackedSvgStackedStyle)
-            check(
+            val customSingle = if (
+                config.stackedSvgSingleStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
+                config.stackedSvgSingleCustom.isNotBlank() &&
+                SimpleSvgParser.validateSingleSignalSvg(config.stackedSvgSingleCustom)
+            ) config.stackedSvgSingleCustom else null
+            val singleSvg = if (
+                customSingle != null &&
                 SimpleSvgRenderer.generateSingleSignalPictures(
-                    singleSvg, engine.vectorCache,
+                    customSingle, engine.vectorCache,
                     config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
                 )
-            ) { "Failed to prepare single signal SVG" }
-            check(
+            ) {
+                customSingle
+            } else {
+                engine.vectorCache.clear()
+                val fallbackSingle = BuiltinSvgAssets.singleSignalSvg(
+                    if (config.stackedSvgSingleStyle == SystemUiIconsConstants.SvgStyle.CUSTOM) 0
+                    else config.stackedSvgSingleStyle
+                )
+                check(
+                    SimpleSvgRenderer.generateSingleSignalPictures(
+                        fallbackSingle, engine.vectorCache,
+                        config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
+                    )
+                ) { "Failed to prepare single signal SVG" }
+                fallbackSingle
+            }
+
+            val stackedKeysBefore = engine.vectorCache.keys.toSet()
+            val customStacked = if (
+                config.stackedSvgStackedStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
+                config.stackedSvgStackedCustom.isNotBlank() &&
+                SimpleSvgParser.validateStackedSignalSvg(config.stackedSvgStackedCustom)
+            ) config.stackedSvgStackedCustom else null
+            val stackedSvg = if (
+                customStacked != null &&
                 SimpleSvgRenderer.generateStackedSignalPictures(
-                    stackedSvg, engine.vectorCache,
+                    customStacked, engine.vectorCache,
                     config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
                 )
-            ) { "Failed to prepare stacked signal SVG" }
+            ) {
+                customStacked
+            } else {
+                engine.vectorCache.keys.removeAll { it !in stackedKeysBefore }
+                val fallbackStacked = BuiltinSvgAssets.stackedSignalSvg(
+                    if (config.stackedSvgStackedStyle == SystemUiIconsConstants.SvgStyle.CUSTOM) 0
+                    else config.stackedSvgStackedStyle
+                )
+                check(
+                    SimpleSvgRenderer.generateStackedSignalPictures(
+                        fallbackStacked, engine.vectorCache,
+                        config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
+                    )
+                ) { "Failed to prepare stacked signal SVG" }
+                fallbackStacked
+            }
+
             engine.singleTypeAnchor = SimpleSvgParser.extractTypeContainerCenterPercent(singleSvg)
             engine.stackedTypeAnchor = SimpleSvgParser.extractTypeContainerCenterPercent(stackedSvg)
             return engine
