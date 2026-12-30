@@ -5,6 +5,7 @@
  */
 package com.hyper.enhanced.ui.shell.sections.sysui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -151,11 +154,45 @@ fun SystemUiIconPositionScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var showResetDialog by remember { mutableStateOf(false) }
+    var showUnsavedExitDialog by remember { mutableStateOf(false) }
 
+    val initialSlots = remember(prefs.systemUiIcons.iconPositionCustom) {
+        resolveSlotMetaList(prefs.systemUiIcons.iconPositionCustom).map { it.slot }
+    }
     val localSlots = remember {
         mutableStateListOf<IconSlotMeta>().apply {
             addAll(resolveSlotMetaList(prefs.systemUiIcons.iconPositionCustom))
         }
+    }
+    val hasUnsavedChanges by remember {
+        derivedStateOf { localSlots.map { it.slot } != initialSlots }
+    }
+
+    fun saveAndExit() {
+        val nextOrder = localSlots.map { it.slot }
+        onUpdatePrefs(
+            prefs.withSystemUiIcons(
+                prefs.systemUiIcons.copy(
+                    iconPositionMode = 2,
+                    iconPositionCustom = nextOrder
+                )
+            )
+        )
+        haptics.confirm()
+        onShowFeedback("已保存状态栏图标顺序，重启 SystemUI 生效", false)
+        onBack()
+    }
+
+    fun requestBack() {
+        if (hasUnsavedChanges) {
+            showUnsavedExitDialog = true
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedChanges) {
+        showUnsavedExitDialog = true
     }
 
     val dragDropState = rememberDragDropState(listState) { fromIndex, toIndex ->
@@ -179,7 +216,7 @@ fun SystemUiIconPositionScreen(
                     title = "自定义图标顺序",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = ::requestBack) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Back,
                                 contentDescription = "返回",
@@ -200,20 +237,8 @@ fun SystemUiIconPositionScreen(
                         TextButton(
                             text = "保存",
                             colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = {
-                                val nextOrder = localSlots.map { it.slot }
-                                onUpdatePrefs(
-                                    prefs.withSystemUiIcons(
-                                        prefs.systemUiIcons.copy(
-                                            iconPositionMode = 2,
-                                            iconPositionCustom = nextOrder
-                                        )
-                                    )
-                                )
-                                haptics.confirm()
-                                onShowFeedback("已保存状态栏图标顺序，重启 SystemUI 生效", false)
-                                onBack()
-                            },
+                            enabled = hasUnsavedChanges,
+                            onClick = ::saveAndExit,
                             modifier = Modifier.padding(end = 6.dp)
                         )
                     }
@@ -376,7 +401,7 @@ fun SystemUiIconPositionScreen(
                 )
                 TextButton(
                     text = "确认重置",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperWarningTonalTextButtonColors(),
                     onClick = {
                         showResetDialog = false
                         haptics.confirm()
@@ -385,6 +410,48 @@ fun SystemUiIconPositionScreen(
                     },
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        OverlayDialog(
+            show = showUnsavedExitDialog,
+            title = "放弃未保存的排序？",
+            summary = "当前状态栏图标顺序已修改但尚未保存，退出前是否需要保存？",
+            onDismissRequest = { showUnsavedExitDialog = false }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    text = "保存并退出",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showUnsavedExitDialog = false
+                        saveAndExit()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showUnsavedExitDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "放弃更改",
+                        colors = hyperWarningTonalTextButtonColors(),
+                        onClick = {
+                            showUnsavedExitDialog = false
+                            haptics.reject()
+                            onBack()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

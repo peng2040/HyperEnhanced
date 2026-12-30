@@ -42,6 +42,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -107,6 +108,7 @@ fun SystemUiIconDetailScreen(
 
     // Local preview copy updates immediately during slider drags without spamming preference writes.
     var previewIcons by remember(committedIcons) { mutableStateOf(committedIcons) }
+    var pendingClearSvgTarget by remember { mutableStateOf<SvgImportTarget?>(null) }
 
     fun commit(transform: (SystemUiIconsPrefs) -> SystemUiIconsPrefs) {
         val next = transform(committedIcons)
@@ -237,6 +239,7 @@ fun SystemUiIconDetailScreen(
                             icons = previewIcons,
                             enabled = systemUiEnabled,
                             onImportSvg = ::launchSvgImport,
+                            onRequestClearSvg = { pendingClearSvgTarget = it },
                             onPreview = ::previewOnly,
                             onCommit = ::commit
                         )
@@ -244,6 +247,7 @@ fun SystemUiIconDetailScreen(
                             icons = previewIcons,
                             enabled = systemUiEnabled,
                             onImportSvg = ::launchSvgImport,
+                            onRequestClearSvg = { pendingClearSvgTarget = it },
                             onPreview = ::previewOnly,
                             onCommit = ::commit
                         )
@@ -281,11 +285,70 @@ fun SystemUiIconDetailScreen(
                 )
                 TextButton(
                     text = "确认重启",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperWarningTonalTextButtonColors(),
                     onClick = {
                         showRestartDialog = false
                         haptics.confirm()
                         onRestartSystemUi()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        val clearTarget = pendingClearSvgTarget
+        val clearLabel = when (clearTarget) {
+            SvgImportTarget.SINGLE -> "单卡"
+            SvgImportTarget.STACKED -> "双排"
+            SvgImportTarget.WIFI -> "Wi-Fi"
+            null -> ""
+        }
+        OverlayDialog(
+            show = clearTarget != null,
+            title = "清除${clearLabel}自定义 SVG？",
+            summary = "将清除已导入的${clearLabel}自定义 SVG 内容，并切换回默认样式。",
+            onDismissRequest = { pendingClearSvgTarget = null }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { pendingClearSvgTarget = null },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认清除",
+                    colors = hyperWarningTonalTextButtonColors(),
+                    onClick = {
+                        val target = pendingClearSvgTarget
+                        pendingClearSvgTarget = null
+                        when (target) {
+                            SvgImportTarget.SINGLE -> commit {
+                                it.copy(
+                                    stackedSvgSingleCustom = "",
+                                    stackedSvgSingleStyle = if (it.stackedSvgSingleStyle == 2) 0 else it.stackedSvgSingleStyle
+                                )
+                            }
+                            SvgImportTarget.STACKED -> commit {
+                                it.copy(
+                                    stackedSvgStackedCustom = "",
+                                    stackedSvgStackedStyle = if (it.stackedSvgStackedStyle == 2) 0 else it.stackedSvgStackedStyle
+                                )
+                            }
+                            SvgImportTarget.WIFI -> commit {
+                                it.copy(
+                                    customWifiSvgCustom = "",
+                                    customWifiSvgStyle = if (it.customWifiSvgStyle == 2) 0 else it.customWifiSvgStyle
+                                )
+                            }
+                            null -> Unit
+                        }
+                        if (target != null) {
+                            haptics.confirm()
+                            onShowFeedback("已清除${clearLabel}自定义 SVG", false)
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -298,6 +361,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
     icons: SystemUiIconsPrefs,
     enabled: Boolean,
     onImportSvg: (SvgImportTarget) -> Unit,
+    onRequestClearSvg: (SvgImportTarget) -> Unit,
     onPreview: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit,
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
@@ -399,15 +463,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
                     if (icons.stackedSvgSingleCustom.isNotBlank()) {
                         TextButton(
                             text = "清除单卡自定义 SVG",
+                            colors = hyperWarningTonalTextButtonColors(),
                             enabled = enabled,
-                            onClick = {
-                                onCommit {
-                                    it.copy(
-                                        stackedSvgSingleCustom = "",
-                                        stackedSvgSingleStyle = if (it.stackedSvgSingleStyle == 2) 0 else it.stackedSvgSingleStyle
-                                    )
-                                }
-                            },
+                            onClick = { onRequestClearSvg(SvgImportTarget.SINGLE) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -424,15 +482,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
                     if (icons.stackedSvgStackedCustom.isNotBlank()) {
                         TextButton(
                             text = "清除双排自定义 SVG",
+                            colors = hyperWarningTonalTextButtonColors(),
                             enabled = enabled,
-                            onClick = {
-                                onCommit {
-                                    it.copy(
-                                        stackedSvgStackedCustom = "",
-                                        stackedSvgStackedStyle = if (it.stackedSvgStackedStyle == 2) 0 else it.stackedSvgStackedStyle
-                                    )
-                                }
-                            },
+                            onClick = { onRequestClearSvg(SvgImportTarget.STACKED) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -677,6 +729,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
     icons: SystemUiIconsPrefs,
     enabled: Boolean,
     onImportSvg: (SvgImportTarget) -> Unit,
+    onRequestClearSvg: (SvgImportTarget) -> Unit,
     onPreview: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit,
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
@@ -788,15 +841,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
                     if (icons.customWifiSvgCustom.isNotBlank()) {
                         TextButton(
                             text = "清除 Wi-Fi 自定义 SVG",
+                            colors = hyperWarningTonalTextButtonColors(),
                             enabled = enabled,
-                            onClick = {
-                                onCommit {
-                                    it.copy(
-                                        customWifiSvgCustom = "",
-                                        customWifiSvgStyle = if (it.customWifiSvgStyle == 2) 0 else it.customWifiSvgStyle
-                                    )
-                                }
-                            },
+                            onClick = { onRequestClearSvg(SvgImportTarget.WIFI) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

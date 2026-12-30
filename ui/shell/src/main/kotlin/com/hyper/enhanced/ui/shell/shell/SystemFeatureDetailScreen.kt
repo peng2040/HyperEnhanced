@@ -43,6 +43,8 @@ import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ics.ImportDedupMode
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
@@ -1362,7 +1364,7 @@ internal fun SystemFeatureDetailScreen(
                             )
                             TextButton(
                                 text = "立即重启",
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                colors = hyperDestructiveTextButtonColors(),
                                 onClick = {
                                     pendingRestart = null
                                     onRebootDevice()
@@ -1390,7 +1392,7 @@ internal fun SystemFeatureDetailScreen(
                             )
                             TextButton(
                                 text = "确认重启",
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                colors = hyperWarningTonalTextButtonColors(),
                                 onClick = {
                                     pendingRestart = null
                                     onRestartSystemUi()
@@ -1420,7 +1422,7 @@ internal fun SystemFeatureDetailScreen(
                     )
                     TextButton(
                         text = "确认解锁",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = hyperWarningTonalTextButtonColors(),
                         onClick = {
                             showUnlockProtectedSchemesDialog = false
                             haptics.confirm()

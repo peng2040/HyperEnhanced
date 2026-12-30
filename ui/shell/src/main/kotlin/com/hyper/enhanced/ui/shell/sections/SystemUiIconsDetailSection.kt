@@ -41,6 +41,8 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiLivePreviewCard
@@ -50,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
@@ -276,6 +279,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         val overriddenCount = remember(icons) { countOverriddenSlots(icons) }
         if (overriddenCount > 0) {
             val haptics = rememberHyperHaptics()
+            var showResetSlotsDialog by remember { mutableStateOf(false) }
             HyperCeilerCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -284,13 +288,42 @@ fun LazyListScope.systemUiIconsDetailItems(
             ) {
                 TextButton(
                     text = "重置全部 $overriddenCount 个槽位显隐为默认",
+                    colors = hyperWarningTonalTextButtonColors(),
                     enabled = systemUiEnabled,
                     onClick = {
-                        haptics.confirm()
-                        updateIcons { resetAllSlots(it) }
+                        haptics.tap()
+                        showResetSlotsDialog = true
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            OverlayDialog(
+                show = showResetSlotsDialog,
+                title = "重置全部槽位显隐？",
+                summary = "将恢复全部 $overriddenCount 个已自定义槽位的显隐设置为系统默认。",
+                onDismissRequest = { showResetSlotsDialog = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showResetSlotsDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "确认重置",
+                        colors = hyperDestructiveTextButtonColors(),
+                        onClick = {
+                            showResetSlotsDialog = false
+                            haptics.confirm()
+                            updateIcons { resetAllSlots(it) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

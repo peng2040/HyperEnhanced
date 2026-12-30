@@ -396,6 +396,7 @@ private fun SchemeRuleEditorDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .heightIn(max = 380.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -662,7 +663,9 @@ private fun CallerAppPickerDialog(
         onDismissRequest = onDismiss
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             InputField(
@@ -723,7 +726,8 @@ private fun CallerAppPickerDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 320.dp)
+                            .weight(1f, fill = false)
+                            .heightIn(min = 120.dp, max = 320.dp)
                     ) {
                         items(
                             items = filtered,

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -375,7 +376,7 @@ fun IntentFilterAppsScreen(
                 )
                 TextButton(
                     text = "确认清空",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperDestructiveTextButtonColors(),
                     onClick = {
                         showClearDialog = false
                         val updatedIr = if (isShareMode) {

@@ -68,6 +68,7 @@ import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.logging.DebugActionAudit
@@ -965,7 +966,7 @@ internal fun DeveloperOptionsScreen(
                 )
                 TextButton(
                     text = "确认清空",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperDestructiveTextButtonColors(),
                     onClick = {
                         haptics.confirm()
                         showClearBufferDialog = false
@@ -1058,7 +1059,7 @@ internal fun DeveloperOptionsScreen(
                 )
                 TextButton(
                     text = "确认清理",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperDestructiveTextButtonColors(),
                     onClick = {
                         haptics.confirm()
                         showClearDexKitDialog = false
@@ -1127,7 +1128,7 @@ internal fun DeveloperOptionsScreen(
                 )
                 TextButton(
                     text = if (isPublicStableChannel(buildInfo)) "确认隐藏" else "确认重置",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperDestructiveTextButtonColors(),
                     onClick = {
                         haptics.confirm()
                         showHideDevDialog = false

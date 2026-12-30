@@ -47,9 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.design.motion.HyperMotion
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButtonColors
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -412,4 +414,28 @@ fun HyperStatusBadge(
             maxLines = 1
         )
     }
+}
+
+/**
+ * High-severity irreversible action button colors (M3 Error: solid red fill, white text).
+ */
+@Composable
+fun hyperDestructiveTextButtonColors(): TextButtonColors {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    return ButtonDefaults.textButtonColors(
+        color = if (isDark) Color(0xFFE5484D) else Color(0xFFD93025),
+        textColor = Color.White
+    )
+}
+
+/**
+ * Medium-severity recoverable destructive action button colors (M3 ErrorContainer: soft red fill, dark red text).
+ */
+@Composable
+fun hyperWarningTonalTextButtonColors(): TextButtonColors {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    return ButtonDefaults.textButtonColors(
+        color = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
+        textColor = if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+    )
 }

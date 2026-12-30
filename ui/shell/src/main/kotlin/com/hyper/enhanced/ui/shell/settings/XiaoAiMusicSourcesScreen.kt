@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -403,7 +404,7 @@ fun XiaoAiMusicSourcesScreen(
                 )
                 TextButton(
                     text = "确认恢复",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperDestructiveTextButtonColors(),
                     onClick = {
                         showResetDialog = false
                         haptics.confirm()

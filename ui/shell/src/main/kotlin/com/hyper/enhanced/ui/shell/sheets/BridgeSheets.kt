@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,12 +47,15 @@ import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
 import com.hyper.enhanced.design.hyperCeilerInputSurface
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Share
@@ -268,7 +272,11 @@ fun CalendarPresetsBottomSheet(
     val haptics = rememberHyperHaptics()
     var subUrl by remember { mutableStateOf("") }
     var subName by remember { mutableStateOf("") }
+    var pendingDeleteCollection by remember { mutableStateOf<CalendarCollectionItem?>(null) }
     val managedKeys = remember(collections) { collections.map { it.collectionKey }.toSet() }
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val warningBg = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+    val warningFg = if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
 
     NativePickerSheetFrame(
         title = "预设与合订集管理",
@@ -335,12 +343,12 @@ fun CalendarPresetsBottomSheet(
                                 modifier = Modifier
                                     .springPressClickable(scaleDown = 0.9f) {
                                         if (busyKey == null) {
-                                            haptics.reject()
-                                            onDeleteCollection(col)
+                                            haptics.tap()
+                                            pendingDeleteCollection = col
                                         }
                                     }
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                                    .background(warningBg)
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Row(
@@ -350,13 +358,13 @@ fun CalendarPresetsBottomSheet(
                                     Symbol(
                                         symbol = MiuixIcons.Symbol.Delete,
                                         contentDescription = "删除合订集",
-                                        tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                                        tint = warningFg,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = if (busyKey == "del_${col.calendarId}") "删除中" else "删除",
                                         style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.onSecondaryContainer
+                                        color = warningFg
                                     )
                                 }
                             }
@@ -479,6 +487,38 @@ fun CalendarPresetsBottomSheet(
             modifier = Modifier.fillMaxWidth()
         )
     }
+
+    val targetDelete = pendingDeleteCollection
+    OverlayDialog(
+        show = targetDelete != null,
+        title = "删除合订集「${targetDelete?.displayName.orEmpty()}」？",
+        summary = "将彻底删除该子日历及全部 ${targetDelete?.eventCount ?: 0} 条日程，此操作无法撤销。",
+        onDismissRequest = { pendingDeleteCollection = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingDeleteCollection = null },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = "确认删除",
+                colors = hyperDestructiveTextButtonColors(),
+                onClick = {
+                    val col = pendingDeleteCollection
+                    pendingDeleteCollection = null
+                    if (col != null) {
+                        haptics.reject()
+                        onDeleteCollection(col)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
 @Composable
@@ -595,6 +635,7 @@ fun ClassAlarmControlBottomSheet(
     onDismiss: () -> Unit
 ) {
     val haptics = rememberHyperHaptics()
+    var showDisableAllDialog by remember { mutableStateOf(false) }
     val subtitle = if (preview != null) {
         "数据源：${preview.sourceLabel} · ${preview.tableName}"
     } else {
@@ -711,16 +752,27 @@ fun ClassAlarmControlBottomSheet(
             )
         }
 
+        TextButton(
+            text = "全部停用",
+            colors = hyperWarningTonalTextButtonColors(),
+            enabled = !syncing,
+            onClick = {
+                haptics.tap()
+                showDisableAllDialog = true
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             TextButton(
-                text = "全部关闭",
+                text = "关闭",
                 enabled = !syncing,
                 onClick = {
-                    haptics.reject()
-                    onDisableAll()
+                    haptics.tap()
+                    onDismiss()
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -733,6 +785,34 @@ fun ClassAlarmControlBottomSheet(
                     onSyncNow()
                 },
                 modifier = Modifier.weight(1.5f)
+            )
+        }
+    }
+
+    OverlayDialog(
+        show = showDisableAllDialog,
+        title = "全部停用课程闹钟与倒计时？",
+        summary = "将一键关闭早课、午休闹钟与全天上课倒计时同步，可在之后随时重新开启。",
+        onDismissRequest = { showDisableAllDialog = false }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { showDisableAllDialog = false },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = "确认停用",
+                colors = hyperDestructiveTextButtonColors(),
+                onClick = {
+                    showDisableAllDialog = false
+                    haptics.reject()
+                    onDisableAll()
+                },
+                modifier = Modifier.weight(1f)
             )
         }
     }

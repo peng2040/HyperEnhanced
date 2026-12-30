@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,12 +40,14 @@ import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
+import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
@@ -396,15 +401,45 @@ private fun TemplateControlsSection(
         )
     }
 
+    var showResetAllDialog by remember { mutableStateOf(false) }
+
     TextButton(
         text = "一键重置全部模板数据",
-        colors = ButtonDefaults.textButtonColors(),
+        colors = hyperDestructiveTextButtonColors(),
         onClick = {
-            haptics.confirm()
-            controller.resetAll()
+            haptics.tap()
+            showResetAllDialog = true
         },
         modifier = Modifier.fillMaxWidth()
     )
+
+    OverlayDialog(
+        show = showResetAllDialog,
+        title = "重置全部模板数据？",
+        summary = "将清空所有本地调试模拟状态与模板缓存数据，恢复初始状态。",
+        onDismissRequest = { showResetAllDialog = false }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { showResetAllDialog = false },
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                text = "确认重置",
+                colors = hyperDestructiveTextButtonColors(),
+                onClick = {
+                    showResetAllDialog = false
+                    haptics.confirm()
+                    controller.resetAll()
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
 @Composable
