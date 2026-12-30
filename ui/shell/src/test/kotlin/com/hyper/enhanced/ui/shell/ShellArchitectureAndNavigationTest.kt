@@ -62,6 +62,8 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.SchemeManager,
             HyperRoute.IntentFilterApps("share"),
             HyperRoute.IntentPinnedApps,
+            HyperRoute.SystemUiIconDetail,
+            HyperRoute.SystemUiIconPosition,
             HyperRoute.ThemeSettings,
             HyperRoute.XiaoAiMusicSources,
             HyperRoute.DeveloperOptions(),

@@ -41,6 +41,8 @@ import com.hyper.enhanced.ui.shell.model.navigateToPackage
 import com.hyper.enhanced.ui.shell.model.popSafe
 import com.hyper.enhanced.ui.shell.model.pushUnique
 import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
+import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconDetailScreen
+import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconPositionScreen
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
 import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
 import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
@@ -353,6 +355,14 @@ fun HyperEnhancedRoot(
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.IntentPinnedApps)
                                     },
+                                    onOpenSystemUiIconDetail = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SystemUiIconDetail)
+                                    },
+                                    onOpenSystemUiIconPosition = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SystemUiIconPosition)
+                                    },
                                     onNavigateToRoute = { targetRoute ->
                                         haptics.tap()
                                         navBackStack.navigateToPackage(targetRoute)
@@ -397,6 +407,14 @@ fun HyperEnhancedRoot(
                                     onOpenXiaoAiMusicSources = {
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
+                                    },
+                                    onOpenSystemUiIconDetail = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SystemUiIconDetail)
+                                    },
+                                    onOpenSystemUiIconPosition = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SystemUiIconPosition)
                                     },
                                     isFirstPartyOnly = buildInfo.isFirstPartyOnly,
                                     onNavigateToHostApp = { targetPkg ->
@@ -452,6 +470,25 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     onScanApps = actions::onScanFilterableApps,
                                     onInvalidateScanCache = actions::onInvalidateAppScanCache,
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.SystemUiIconDetail>(swipeDismiss = swipeBackDirection) {
+                                SystemUiIconDetailScreen(
+                                    prefs = prefs,
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onRestartSystemUi = {
+                                        haptics.confirm()
+                                        actions.onRestartSystemUi()
+                                    },
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.SystemUiIconPosition>(swipeDismiss = swipeBackDirection) {
+                                SystemUiIconPositionScreen(
+                                    prefs = prefs,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onBack = { navBackStack.popSafe() }

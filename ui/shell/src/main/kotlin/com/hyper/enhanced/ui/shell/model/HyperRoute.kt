@@ -32,6 +32,12 @@ sealed interface HyperRoute : NavKey {
     data object IntentPinnedApps : HyperRoute
 
     @Serializable
+    data object SystemUiIconDetail : HyperRoute
+
+    @Serializable
+    data object SystemUiIconPosition : HyperRoute
+
+    @Serializable
     data class DeveloperOptions(
         val initialTag: String = "",
         val initialSection: Int = 0

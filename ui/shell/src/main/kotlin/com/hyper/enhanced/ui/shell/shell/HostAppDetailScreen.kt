@@ -90,6 +90,8 @@ internal fun HostAppDetailScreen(
     onRestartSystemUi: () -> Unit = {},
     onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
+    onOpenSystemUiIconDetail: () -> Unit = {},
+    onOpenSystemUiIconPosition: () -> Unit = {},
     onNavigateToHostApp: (String) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
     onConfirmRestartApp: (String, String) -> Unit
@@ -664,7 +666,9 @@ internal fun HostAppDetailScreen(
                             env = env,
                             prefs = prefs,
                             systemUiEnabled = systemUiEnabled,
-                            onUpdatePrefs = onUpdatePrefs
+                            onUpdatePrefs = onUpdatePrefs,
+                            onOpenIconDetail = onOpenSystemUiIconDetail,
+                            onOpenIconPosition = onOpenSystemUiIconPosition
                         )
                     }
 

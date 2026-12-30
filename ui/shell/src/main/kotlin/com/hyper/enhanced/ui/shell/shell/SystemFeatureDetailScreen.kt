@@ -109,6 +109,8 @@ internal fun SystemFeatureDetailScreen(
     onOpenSchemeManager: () -> Unit = {},
     onOpenIntentFilterApps: (String) -> Unit = {},
     onOpenIntentPinnedApps: () -> Unit = {},
+    onOpenSystemUiIconDetail: () -> Unit = {},
+    onOpenSystemUiIconPosition: () -> Unit = {},
     onNavigateToRoute: (HyperRoute) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
     onConfirmRestartApp: (String, String) -> Unit
@@ -369,7 +371,9 @@ internal fun SystemFeatureDetailScreen(
                             env = env,
                             prefs = prefs,
                             systemUiEnabled = systemUiEnabled,
-                            onUpdatePrefs = onUpdatePrefs
+                            onUpdatePrefs = onUpdatePrefs,
+                            onOpenIconDetail = onOpenSystemUiIconDetail,
+                            onOpenIconPosition = onOpenSystemUiIconPosition
                         )
                     }
 
