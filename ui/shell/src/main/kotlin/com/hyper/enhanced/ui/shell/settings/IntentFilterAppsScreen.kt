@@ -1,9 +1,11 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +78,7 @@ private val FILTER_APP_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IntentFilterAppsScreen(
     mode: String,
@@ -174,14 +178,21 @@ fun IntentFilterAppsScreen(
                 )
             }
         ) { paddingValues ->
+            LaunchedEffect(listState.isScrollInProgress) {
+                if (listState.isScrollInProgress) {
+                    focusManager.clearFocus()
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(top = paddingValues.calculateTopPadding())
                     .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    top = 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
                 )
             ) {
@@ -233,28 +244,34 @@ fun IntentFilterAppsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item(key = "filter_bar") {
-                    AppListFilterBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        filters = FILTER_APP_TABS,
-                        selectedFilter = selectedFilter,
-                        onSelectFilter = {
-                            haptics.tick()
-                            selectedFilterName = it.name
-                        },
-                        sorts = FILTER_APP_SORTS,
-                        selectedSort = selectedSort,
-                        onSelectSort = {
-                            haptics.tick()
-                            selectedSortName = it.name
-                        },
-                        resultCount = filteredApps.size,
-                        selectedFilterLabelOverride = "已屏蔽",
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                stickyHeader(key = "filter_bar") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MiuixTheme.colorScheme.background)
+                    ) {
+                        AppListFilterBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onSearch = { focusManager.clearFocus() },
+                            filters = FILTER_APP_TABS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = {
+                                haptics.tick()
+                                selectedFilterName = it.name
+                            },
+                            sorts = FILTER_APP_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = {
+                                haptics.tick()
+                                selectedSortName = it.name
+                            },
+                            resultCount = filteredApps.size,
+                            selectedFilterLabelOverride = "已屏蔽",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
 
                 if (appsState == null) {
@@ -274,22 +291,19 @@ fun IntentFilterAppsScreen(
                     }
                 } else if (filteredApps.isEmpty()) {
                     item(key = "filter_empty") {
-                        HyperCeilerCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = if (selectedFilter == AppListFilter.SELECTED && selectedSet.isEmpty()) {
-                                    "当前尚未屏蔽任何应用"
-                                } else {
-                                    "未找到匹配的应用"
-                                },
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
+                        val canReset = searchQuery.isNotBlank() || selectedFilter != AppListFilter.ALL
+                        EmptyFilterResultCard(
+                            message = if (selectedFilter == AppListFilter.SELECTED && selectedSet.isEmpty()) {
+                                "当前尚未屏蔽任何应用"
+                            } else {
+                                "未找到匹配的应用"
+                            },
+                            showReset = canReset,
+                            onReset = {
+                                searchQuery = ""
+                                selectedFilterName = AppListFilter.ALL.name
+                            }
+                        )
                     }
                 } else {
                     groupedCardItemsIndexed(
@@ -298,9 +312,26 @@ fun IntentFilterAppsScreen(
                     ) { _, app ->
                         val blocked = app.packageName in selectedSet
                         val iconBitmap = rememberShellAppIconBitmap(app.packageName)
+                        val toggleBlock: (Boolean) -> Unit = { shouldBlock ->
+                            haptics.tick()
+                            val next = selectedSet.toMutableSet().apply {
+                                if (shouldBlock) add(app.packageName) else remove(app.packageName)
+                            }
+                            val updatedIr = if (isShareMode) {
+                                irPrefs.copy(hiddenSharePackages = next)
+                            } else {
+                                irPrefs.copy(hiddenOpenPackages = next)
+                            }
+                            onUpdatePrefs(prefs.withIntentResolver(updatedIr))
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .toggleable(
+                                    value = blocked,
+                                    role = Role.Switch,
+                                    onValueChange = toggleBlock
+                                )
                                 .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -308,7 +339,7 @@ fun IntentFilterAppsScreen(
                             if (iconBitmap != null) {
                                 Image(
                                     bitmap = iconBitmap,
-                                    contentDescription = app.label,
+                                    contentDescription = null,
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(10.dp))
@@ -350,18 +381,7 @@ fun IntentFilterAppsScreen(
                             }
                             Switch(
                                 checked = blocked,
-                                onCheckedChange = { shouldBlock ->
-                                    haptics.tick()
-                                    val next = selectedSet.toMutableSet().apply {
-                                        if (shouldBlock) add(app.packageName) else remove(app.packageName)
-                                    }
-                                    val updatedIr = if (isShareMode) {
-                                        irPrefs.copy(hiddenSharePackages = next)
-                                    } else {
-                                        irPrefs.copy(hiddenOpenPackages = next)
-                                    }
-                                    onUpdatePrefs(prefs.withIntentResolver(updatedIr))
-                                }
+                                onCheckedChange = toggleBlock
                             )
                         }
                     }

@@ -200,7 +200,11 @@ fun SystemUiIconPositionScreen(
         showUnsavedExitDialog = true
     }
 
-    val dragDropState = rememberDragDropState(listState) { fromIndex, toIndex ->
+    val dragDropState = rememberDragDropState(
+        lazyListState = listState,
+        canDrag = { it >= DRAG_INDEX_OFFSET },
+        onDragStart = { haptics.tick() }
+    ) { fromIndex, toIndex ->
         val from = (fromIndex - DRAG_INDEX_OFFSET).coerceIn(0, localSlots.lastIndex)
         val to = (toIndex - DRAG_INDEX_OFFSET).coerceIn(0, localSlots.lastIndex)
         if (from != to && localSlots.isNotEmpty()) {
@@ -315,7 +319,7 @@ fun SystemUiIconPositionScreen(
                             ) {
                                 Image(
                                     painter = painterResource(item.iconRes),
-                                    contentDescription = item.label,
+                                    contentDescription = null,
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {

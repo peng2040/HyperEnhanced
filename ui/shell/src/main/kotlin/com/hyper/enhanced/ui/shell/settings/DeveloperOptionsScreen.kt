@@ -223,8 +223,14 @@ internal fun DeveloperOptionsScreen(
         }
     }
 
-    LaunchedEffect(activeSection, activeLogSource, filteredMainLogs.size, filteredAuditEntries.size, filteredHostLogcat.size, pauseAutoScroll) {
-        if (activeSection == 0 && !pauseAutoScroll) {
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            focusManager.clearFocus()
+        }
+    }
+
+    LaunchedEffect(activeSection, activeLogSource, filteredMainLogs.size, filteredAuditEntries.size, filteredHostLogcat.size, pauseAutoScroll, normalizedQuery) {
+        if (activeSection == 0 && !pauseAutoScroll && normalizedQuery.isEmpty()) {
             val count = when (activeLogSource) {
                 LogSourceTab.MAIN -> filteredMainLogs.size
                 LogSourceTab.AUDIT -> filteredAuditEntries.size

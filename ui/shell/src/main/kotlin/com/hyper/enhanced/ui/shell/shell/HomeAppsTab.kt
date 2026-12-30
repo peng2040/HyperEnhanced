@@ -765,8 +765,10 @@ internal fun HomeAppsTab(
                         item(key = "home_search_empty") {
                             HomeEmptyFilterCard(
                                 message = if (isFilterOrSortActive) "当前搜索和筛选条件下无匹配项" else "未找到匹配的功能或应用",
-                                showReset = isFilterOrSortActive,
+                                showReset = true,
+                                resetLabel = if (isFilterOrSortActive) "重置" else "清空搜索",
                                 onReset = {
+                                    onSearchQueryChange("")
                                     filterMode = HomeFilterMode.ALL
                                     sortMode = HomeSortMode.DEFAULT
                                 }
@@ -1101,7 +1103,8 @@ private fun SearchActionCapsule(
 private fun HomeEmptyFilterCard(
     message: String,
     showReset: Boolean,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    resetLabel: String = "重置筛选"
 ) {
     HyperCeilerCard(
         modifier = Modifier
@@ -1123,7 +1126,7 @@ private fun HomeEmptyFilterCard(
             if (showReset) {
                 Spacer(modifier = Modifier.width(12.dp))
                 TextButton(
-                    text = "重置筛选",
+                    text = resetLabel,
                     onClick = onReset
                 )
             }
@@ -1232,7 +1235,7 @@ private fun HostAppRow(
             if (iconBitmap != null) {
                 Image(
                     bitmap = iconBitmap,
-                    contentDescription = entry.displayName,
+                    contentDescription = null,
                     modifier = Modifier
                         .padding(end = 6.dp)
                         .size(40.dp)

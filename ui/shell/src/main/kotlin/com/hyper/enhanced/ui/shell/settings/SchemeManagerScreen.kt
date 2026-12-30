@@ -1,6 +1,7 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +87,7 @@ private enum class CallerPickerTarget {
     ALLOWED
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SchemeManagerScreen(
     prefs: ModulePreferences,
@@ -179,14 +182,21 @@ fun SchemeManagerScreen(
                 )
             }
         ) { paddingValues ->
+            LaunchedEffect(listState.isScrollInProgress) {
+                if (listState.isScrollInProgress) {
+                    focusManager.clearFocus()
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(top = paddingValues.calculateTopPadding())
                     .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    top = 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
                 )
             ) {
@@ -221,32 +231,33 @@ fun SchemeManagerScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item(key = "scheme_search") {
-                    InputField(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        expanded = false,
-                        onExpandedChange = {},
-                        label = "搜索协议名、应用名或包名",
+                stickyHeader(key = "scheme_search") {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                item(key = "scheme_tabs") {
-                    TabRowWithContour(
-                        tabs = SCHEME_FILTER_TABS,
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        maxWidth = 180.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                            .background(MiuixTheme.colorScheme.background)
+                    ) {
+                        InputField(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onSearch = { focusManager.clearFocus() },
+                            expanded = false,
+                            onExpandedChange = {},
+                            label = "搜索协议名、应用名或包名",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        TabRowWithContour(
+                            tabs = SCHEME_FILTER_TABS,
+                            selectedTabIndex = selectedTab,
+                            onTabSelected = { selectedTab = it },
+                            maxWidth = 180.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 if (schemesState == null) {
@@ -266,18 +277,19 @@ fun SchemeManagerScreen(
                     }
                 } else if (filteredSchemes.isEmpty()) {
                     item(key = "scheme_empty") {
-                        HyperCeilerCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = "未找到匹配的 Scheme 协议",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
+                        val canReset = searchQuery.isNotBlank() || selectedTab != 0
+                        EmptyFilterResultCard(
+                            message = if (selectedTab != 0 && searchQuery.isBlank()) {
+                                "当前分类下暂无已配置规则"
+                            } else {
+                                "未找到匹配的 Scheme 协议"
+                            },
+                            showReset = canReset,
+                            onReset = {
+                                searchQuery = ""
+                                selectedTab = 0
+                            }
+                        )
                     }
                 } else {
                     groupedCardItemsIndexed(
@@ -754,7 +766,7 @@ private fun CallerAppPickerDialog(
                                 if (iconBitmap != null) {
                                     Image(
                                         bitmap = iconBitmap,
-                                        contentDescription = app.label,
+                                        contentDescription = null,
                                         modifier = Modifier
                                             .size(32.dp)
                                             .clip(RoundedCornerShape(8.dp))

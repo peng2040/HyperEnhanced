@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,10 +33,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.design.HyperCeilerCard
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class AppListFilter(val label: String) {
@@ -247,6 +251,42 @@ internal fun <T> LazyListScope.groupedCardItemsIndexed(
                         .padding(start = dividerStartPadding, end = 16.dp)
                         .height(0.5.dp)
                         .background(dividerColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EmptyFilterResultCard(
+    message: String,
+    showReset: Boolean,
+    onReset: () -> Unit,
+    resetLabel: String = "重置筛选",
+    modifier: Modifier = Modifier
+) {
+    HyperCeilerCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        insideMargin = PaddingValues(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = message,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.weight(1f)
+            )
+            if (showReset) {
+                Spacer(modifier = Modifier.width(12.dp))
+                TextButton(
+                    text = resetLabel,
+                    onClick = onReset
                 )
             }
         }

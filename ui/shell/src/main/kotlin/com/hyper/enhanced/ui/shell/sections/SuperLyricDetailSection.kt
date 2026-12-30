@@ -449,7 +449,7 @@ private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppItem>) {
                     if (iconBitmap != null) {
                         Image(
                             bitmap = iconBitmap,
-                            contentDescription = app.label,
+                            contentDescription = null,
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))

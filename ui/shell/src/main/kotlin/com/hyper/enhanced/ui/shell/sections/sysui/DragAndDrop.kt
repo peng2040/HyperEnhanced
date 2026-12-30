@@ -48,7 +48,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun rememberDragDropState(lazyListState: LazyListState, onMove: (Int, Int) -> Unit): DragDropState {
+internal fun rememberDragDropState(
+    lazyListState: LazyListState,
+    canDrag: (Int) -> Boolean = { true },
+    onDragStart: () -> Unit = {},
+    onMove: (Int, Int) -> Unit
+): DragDropState {
+    val currentCanDrag by rememberUpdatedState(canDrag)
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnMove by rememberUpdatedState(onMove)
 
     val scope = rememberCoroutineScope()
@@ -56,6 +63,8 @@ internal fun rememberDragDropState(lazyListState: LazyListState, onMove: (Int, I
         remember(lazyListState) {
             DragDropState(
                 state = lazyListState,
+                canDrag = { idx -> currentCanDrag(idx) },
+                onDragStarted = { currentOnDragStart() },
                 onMove = { from, to -> currentOnMove(from, to) },
                 scope = scope
             )
@@ -73,6 +82,8 @@ internal class DragDropState
 internal constructor(
     private val state: LazyListState,
     private val scope: CoroutineScope,
+    private val canDrag: (Int) -> Boolean,
+    private val onDragStarted: () -> Unit,
     private val onMove: (Int, Int) -> Unit,
 ) {
     var draggingItemIndex by mutableStateOf<Int?>(null)
@@ -100,10 +111,11 @@ internal constructor(
     internal fun onDragStart(offset: Offset) {
         val finalY = offset.y.toInt() - state.layoutInfo.beforeContentPadding
         state.layoutInfo.visibleItemsInfo
-            .firstOrNull { item -> finalY in item.offset..(item.offset + item.size) }
+            .firstOrNull { item -> finalY in item.offset..(item.offset + item.size) && canDrag(item.index) }
             ?.also {
                 draggingItemIndex = it.index
                 draggingItemInitialOffset = it.offset
+                onDragStarted()
             }
     }
 
@@ -136,7 +148,8 @@ internal constructor(
         val targetItem =
             state.layoutInfo.visibleItemsInfo.find { item ->
                 middleOffset.toInt() in item.offset..item.offsetEnd &&
-                    draggingItem.index != item.index
+                    draggingItem.index != item.index &&
+                    canDrag(item.index)
             }
         if (targetItem != null) {
             if (

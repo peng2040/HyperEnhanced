@@ -1,6 +1,7 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,7 @@ private val PINNED_CANDIDATE_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IntentPinnedAppsScreen(
     prefs: ModulePreferences,
@@ -176,14 +179,21 @@ fun IntentPinnedAppsScreen(
                 )
             }
         ) { paddingValues ->
+            LaunchedEffect(listState.isScrollInProgress) {
+                if (listState.isScrollInProgress) {
+                    focusManager.clearFocus()
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(top = paddingValues.calculateTopPadding())
                     .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    top = 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
                 )
             ) {
@@ -341,27 +351,33 @@ fun IntentPinnedAppsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                item(key = "pinned_filter_bar") {
-                    AppListFilterBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        filters = PINNED_CANDIDATE_FILTERS,
-                        selectedFilter = selectedFilter,
-                        onSelectFilter = {
-                            haptics.tick()
-                            selectedFilterName = it.name
-                        },
-                        sorts = PINNED_CANDIDATE_SORTS,
-                        selectedSort = selectedSort,
-                        onSelectSort = {
-                            haptics.tick()
-                            selectedSortName = it.name
-                        },
-                        resultCount = candidateApps.size,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                stickyHeader(key = "pinned_filter_bar") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MiuixTheme.colorScheme.background)
+                    ) {
+                        AppListFilterBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onSearch = { focusManager.clearFocus() },
+                            filters = PINNED_CANDIDATE_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = {
+                                haptics.tick()
+                                selectedFilterName = it.name
+                            },
+                            sorts = PINNED_CANDIDATE_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = {
+                                haptics.tick()
+                                selectedSortName = it.name
+                            },
+                            resultCount = candidateApps.size,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
 
                 if (appsState == null) {
@@ -381,22 +397,19 @@ fun IntentPinnedAppsScreen(
                     }
                 } else if (candidateApps.isEmpty()) {
                     item(key = "pinned_empty") {
-                        HyperCeilerCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            insideMargin = PaddingValues(16.dp)
-                        ) {
-                            Text(
-                                text = if (debouncedQuery.trim().isEmpty()) {
-                                    "当前分类下暂无可添加应用"
-                                } else {
-                                    "未找到匹配的应用"
-                                },
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
+                        val canReset = searchQuery.isNotBlank() || selectedFilter != AppListFilter.ALL
+                        EmptyFilterResultCard(
+                            message = if (debouncedQuery.trim().isEmpty()) {
+                                "当前分类下暂无可添加应用"
+                            } else {
+                                "未找到匹配的应用"
+                            },
+                            showReset = canReset,
+                            onReset = {
+                                searchQuery = ""
+                                selectedFilterName = AppListFilter.ALL.name
+                            }
+                        )
                     }
                 } else {
                     groupedCardItemsIndexed(
@@ -502,7 +515,7 @@ private fun AppIconBadge(
     if (iconBitmap != null) {
         Image(
             bitmap = iconBitmap,
-            contentDescription = label,
+            contentDescription = null,
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(9.dp))
@@ -517,7 +530,7 @@ private fun AppIconBadge(
         ) {
             Symbol(
                 symbol = MiuixIcons.Symbol.Link,
-                contentDescription = pkg,
+                contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )

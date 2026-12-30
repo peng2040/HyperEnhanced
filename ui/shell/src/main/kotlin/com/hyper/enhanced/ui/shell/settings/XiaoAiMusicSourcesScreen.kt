@@ -1,9 +1,11 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +80,7 @@ private val MUSIC_SOURCE_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun XiaoAiMusicSourcesScreen(
     prefs: ModulePreferences,
@@ -189,14 +192,21 @@ fun XiaoAiMusicSourcesScreen(
                 )
             }
         ) { paddingValues ->
+            LaunchedEffect(listState.isScrollInProgress) {
+                if (listState.isScrollInProgress) {
+                    focusManager.clearFocus()
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(top = paddingValues.calculateTopPadding())
                     .imePadding()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    top = 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
                 )
             ) {
@@ -248,28 +258,34 @@ fun XiaoAiMusicSourcesScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item(key = "filter_bar") {
-                    AppListFilterBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        filters = MUSIC_SOURCE_FILTERS,
-                        selectedFilter = selectedFilter,
-                        onSelectFilter = {
-                            haptics.tick()
-                            selectedFilterName = it.name
-                        },
-                        sorts = MUSIC_SOURCE_SORTS,
-                        selectedSort = selectedSort,
-                        onSelectSort = {
-                            haptics.tick()
-                            selectedSortName = it.name
-                        },
-                        resultCount = filteredOtherApps.size,
-                        selectedFilterLabelOverride = "已启用",
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                stickyHeader(key = "filter_bar") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MiuixTheme.colorScheme.background)
+                    ) {
+                        AppListFilterBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onSearch = { focusManager.clearFocus() },
+                            filters = MUSIC_SOURCE_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = {
+                                haptics.tick()
+                                selectedFilterName = it.name
+                            },
+                            sorts = MUSIC_SOURCE_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = {
+                                haptics.tick()
+                                selectedSortName = it.name
+                            },
+                            resultCount = filteredOtherApps.size,
+                            selectedFilterLabelOverride = "已启用",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                 }
 
                 if (appsState == null) {
@@ -348,22 +364,19 @@ fun XiaoAiMusicSourcesScreen(
                     }
                     if (filteredOtherApps.isEmpty()) {
                         item(key = "other_empty") {
-                            HyperCeilerCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                                insideMargin = PaddingValues(16.dp)
-                            ) {
-                                Text(
-                                    text = if (selectedFilter == AppListFilter.SELECTED && prefs.xiaoAiMusicIncludePackages.isEmpty()) {
-                                        "当前尚未手动勾选其他应用"
-                                    } else {
-                                        "未找到匹配的应用"
-                                    },
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
+                            val canReset = searchQuery.isNotBlank() || selectedFilter != AppListFilter.ALL
+                            EmptyFilterResultCard(
+                                message = if (selectedFilter == AppListFilter.SELECTED && prefs.xiaoAiMusicIncludePackages.isEmpty()) {
+                                    "当前尚未手动勾选其他应用"
+                                } else {
+                                    "未找到匹配的应用"
+                                },
+                                showReset = canReset,
+                                onReset = {
+                                    searchQuery = ""
+                                    selectedFilterName = AppListFilter.ALL.name
+                                }
+                            )
                         }
                     } else {
                         groupedCardItemsIndexed(
@@ -438,12 +451,22 @@ private fun MusicSourceAppRow(
     checked: Boolean,
     onToggle: (Boolean) -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     val iconBitmap = rememberShellAppIconBitmap(candidate.packageName)
+    val handleToggle: (Boolean) -> Unit = { enabled ->
+        haptics.tick()
+        onToggle(enabled)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = handleToggle
+            )
             .padding(start = 4.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -451,7 +474,7 @@ private fun MusicSourceAppRow(
         if (iconBitmap != null) {
             Image(
                 bitmap = iconBitmap,
-                contentDescription = candidate.label,
+                contentDescription = null,
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
@@ -493,7 +516,7 @@ private fun MusicSourceAppRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onToggle
+            onCheckedChange = handleToggle
         )
     }
 }
