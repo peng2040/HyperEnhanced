@@ -26,9 +26,11 @@ import android.graphics.Picture
 import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.LruCache
 import android.view.View
 import com.hyper.enhanced.systemuiicons.SystemUiIconsConfig
+import com.hyper.enhanced.systemuiicons.SystemUiIconsConstants
 import com.hyper.enhanced.systemuiicons.SystemUiIconsConstants.IconSlots
 import dev.lackluster.mihelper.hook.rules.systemui.compat.CommonClassUtils
 import dev.lackluster.mihelper.hook.rules.systemui.compat.FlowCompat
@@ -262,9 +264,18 @@ internal class CustomWifiSignalIconHook(
         val sbIcon = runCatching { ReflectCompat.findField(holder.javaClass, "icon")?.get(holder) }.getOrNull() ?: return false
         val fldRealIcon = ReflectCompat.findField(sbIcon.javaClass, "icon") ?: return false
         val fldPkg = ReflectCompat.findField(sbIcon.javaClass, "pkg")
-        runCatching { fldPkg?.set(sbIcon, context.packageName) }
-        runCatching { fldRealIcon.set(sbIcon, icon) }.onFailure { return false }
-        runCatching { metHandleSet.invoke(controller, SLOT, holder) }.onFailure { return false }
+        runCatching { fldPkg?.set(sbIcon, SystemUiIconsConstants.MODULE_PACKAGE) }
+            .onFailure { tr -> Log.w(SystemUiIconsConstants.TAG, "Failed to set pkg for $SLOT: ${tr.message}", tr) }
+        runCatching { fldRealIcon.set(sbIcon, icon) }
+            .onFailure { tr ->
+                Log.w(SystemUiIconsConstants.TAG, "Failed to set bitmap icon for $SLOT: ${tr.message}", tr)
+                return false
+            }
+        runCatching { metHandleSet.invoke(controller, SLOT, holder) }
+            .onFailure { tr ->
+                Log.w(SystemUiIconsConstants.TAG, "handleSet failed for $SLOT: ${tr.message}", tr)
+                return false
+            }
         return true
     }
 

@@ -12,6 +12,7 @@ package com.hyper.enhanced.systemuiicons
  */
 object SystemUiIconsConstants {
     const val TAG = "HyperEnhancedSysUiIcons"
+    const val MODULE_PACKAGE = "com.hyper.enhanced"
     const val PKG_SYSTEMUI = "com.android.systemui"
     const val PLUGIN_ID = "systemui-icons"
     const val UNIT_ID = "systemui_icons"
