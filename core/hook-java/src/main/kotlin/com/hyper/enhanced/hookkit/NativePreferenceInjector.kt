@@ -129,7 +129,10 @@ object NativePreferenceInjector {
             val summaryField = charSeqFields[1]
             for (setter in charSeqSetters) {
                 val p = instantiatePreference(prefClass, prefContext) ?: continue
-                runCatching { setter.invoke(p, "__he_probe__") }
+                try {
+                    setter.invoke(p, "__he_probe__")
+                } catch (_: Throwable) {
+                }
                 if (setTitleMethod == null && titleField.get(p) == "__he_probe__") setTitleMethod = setter
                 if (setSummaryMethod == null && summaryField.get(p) == "__he_probe__") setSummaryMethod = setter
             }
@@ -200,7 +203,10 @@ object NativePreferenceInjector {
             context.startActivity(intent)
         }.onFailure { tr ->
             HyperLog.e(TAG, "Failed to launch bridge activity ($mode): ${tr.message}", tr)
-            runCatching { onError?.invoke(tr) }
+            try {
+                onError?.invoke(tr)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -234,8 +240,14 @@ object NativePreferenceInjector {
                 val testCat = instantiatePreference(baseCatClass, prefContext) ?: continue
                 val p = instantiatePreference(prefClass, prefContext) ?: continue
                 val probeKey = "__he_key_probe__"
-                runCatching { m.invoke(p, probeKey) }
-                runCatching { addPrefMethod.invoke(testCat, p) }
+                try {
+                    m.invoke(p, probeKey)
+                } catch (_: Throwable) {
+                }
+                try {
+                    addPrefMethod.invoke(testCat, p)
+                } catch (_: Throwable) {
+                }
                 val hit = runCatching { findPrefMethod.invoke(testCat, probeKey) }.getOrNull()
                 if (hit === p) {
                     found = m
@@ -250,7 +262,10 @@ object NativePreferenceInjector {
                 found = candidates.firstOrNull { m ->
                     m.isAccessible = true
                     val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
-                    runCatching { m.invoke(p, "__he_key_probe__") }
+                    try {
+                        m.invoke(p, "__he_key_probe__")
+                    } catch (_: Throwable) {
+                    }
                     runCatching { keyField.get(p) == "__he_key_probe__" }.getOrDefault(false)
                 }
             }
@@ -285,7 +300,10 @@ object NativePreferenceInjector {
             }
             m.isAccessible = true
             val p = instantiatePreference(prefClass, prefContext) ?: return@firstOrNull false
-            runCatching { m.invoke(p, 7) }
+            try {
+                m.invoke(p, 7)
+            } catch (_: Throwable) {
+            }
             runCatching { orderField.getInt(p) == 7 }.getOrDefault(false)
         }
     }
@@ -318,11 +336,13 @@ object NativePreferenceInjector {
     }
 
     private fun instantiatePreference(clazz: Class<*>, ctx: Context): Any? {
-        runCatching {
+        try {
             return clazz.getConstructor(Context::class.java).newInstance(ctx)
+        } catch (_: Throwable) {
         }
-        runCatching {
+        try {
             return clazz.getConstructor(Context::class.java, AttributeSet::class.java).newInstance(ctx, null)
+        } catch (_: Throwable) {
         }
         return null
     }

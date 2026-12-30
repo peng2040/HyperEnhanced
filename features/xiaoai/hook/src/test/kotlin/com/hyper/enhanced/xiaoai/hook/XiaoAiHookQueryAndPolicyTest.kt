@@ -154,4 +154,40 @@ class XiaoAiHookQueryAndPolicyTest {
             )
         )
     }
+
+    @Test
+    fun parsesMusicPlayHelperDataJsonWithOriginSongFallbackAndEmptyInputs() {
+        val fullJson = """
+            [
+              {"origin_song": "七里香", "song": "七里香 (Live)", "artist": "周杰伦", "album_name": "七里香"}
+            ]
+        """.trimIndent()
+        val parsed = XiaoAiMusicQueryExtractor.parseMusicPlayHelperDataJson(fullJson, "com.miui.player")
+        assertEquals("七里香", parsed.song)
+        assertEquals("周杰伦", parsed.artist)
+        assertEquals("七里香", parsed.album)
+        assertEquals("com.miui.player", parsed.requestedPackage)
+
+        val fallbackSongJson = """
+            [
+              {"origin_song": "", "song": "稻香", "artist": "周杰伦", "album_name": "魔杰座"}
+            ]
+        """.trimIndent()
+        val fallbackParsed = XiaoAiMusicQueryExtractor.parseMusicPlayHelperDataJson(
+            fallbackSongJson,
+            "com.netease.cloudmusic"
+        )
+        assertEquals("稻香", fallbackParsed.song)
+        assertEquals("周杰伦", fallbackParsed.artist)
+        assertEquals("魔杰座", fallbackParsed.album)
+        assertEquals("com.netease.cloudmusic", fallbackParsed.requestedPackage)
+
+        val emptyParsed = XiaoAiMusicQueryExtractor.parseMusicPlayHelperDataJson("", " com.tencent.qqmusic ")
+        assertEquals("", emptyParsed.song)
+        assertEquals("com.tencent.qqmusic", emptyParsed.requestedPackage)
+
+        val invalidParsed = XiaoAiMusicQueryExtractor.parseMusicPlayHelperDataJson("{not-an-array", "smart")
+        assertEquals("", invalidParsed.song)
+        assertEquals("smart", invalidParsed.requestedPackage)
+    }
 }

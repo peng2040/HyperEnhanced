@@ -313,6 +313,38 @@ internal object XiaoAiMusicQueryExtractor {
         }.getOrNull()
     }
 
+    fun parseMusicPlayHelperDataJson(
+        playDataJson: String?,
+        requestedPkg: String = ""
+    ): MusicPlayRequest {
+        val safePkg = requestedPkg.trim()
+        if (playDataJson.isNullOrBlank()) {
+            return MusicPlayRequest(requestedPackage = safePkg)
+        }
+        return runCatching {
+            val arr = JSONArray(playDataJson)
+            if (arr.length() == 0) {
+                return MusicPlayRequest(requestedPackage = safePkg)
+            }
+            val item = arr.optJSONObject(0)
+                ?: return MusicPlayRequest(requestedPackage = safePkg)
+            val song = firstNonBlank(
+                item.optString("origin_song", ""),
+                item.optString("song", "")
+            )
+            val artist = firstNonBlank(item.optString("artist", ""))
+            val album = firstNonBlank(item.optString("album_name", ""))
+            MusicPlayRequest(
+                song = song,
+                artist = artist,
+                album = album,
+                requestedPackage = safePkg
+            )
+        }.getOrElse {
+            MusicPlayRequest(requestedPackage = safePkg)
+        }
+    }
+
     fun shouldRedirectToCustomApp(
         requestedPkg: String?,
         defaultCustomPkg: String?,

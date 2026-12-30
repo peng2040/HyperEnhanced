@@ -114,15 +114,21 @@ internal class XiaoAiMusicRouteTraceRecorder(
         val payload = serializeSnapshotJson()
         val parent = traceFile.parentFile
         val tmpFile = File(parent, "${traceFile.name}.${System.nanoTime()}.tmp")
-        runCatching {
+        try {
             parent?.mkdirs()
             tmpFile.writeText(payload, Charsets.UTF_8)
             if (!tmpFile.renameTo(traceFile)) {
                 traceFile.writeText(payload, Charsets.UTF_8)
-                runCatching { tmpFile.delete() }
+                try {
+                    tmpFile.delete()
+                } catch (_: Throwable) {
+                }
             }
-        }.onFailure {
-            runCatching { tmpFile.delete() }
+        } catch (_: Throwable) {
+            try {
+                tmpFile.delete()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -137,6 +143,7 @@ internal class XiaoAiMusicRouteTraceRecorder(
         const val CHANNEL_PLAYBACK_CONTROLLER = "PLAYBACK_CONTROLLER"
         const val CHANNEL_SET_AUDIO_SOURCE = "SET_AUDIO_SOURCE"
         const val CHANNEL_SONG_LIST = "SONG_LIST"
+        const val CHANNEL_MUSIC_PLAY_HELPER = "MUSIC_PLAY_HELPER"
 
         private const val MAX_TRACK_SUMMARY_CHARS = 48
 
