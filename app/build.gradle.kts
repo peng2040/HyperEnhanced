@@ -119,6 +119,9 @@ androidComponents {
     beforeVariants(selector().withBuildType("release")) { variantBuilder ->
         variantBuilder.enable = false
     }
+    onVariants(selector().withBuildType("publicStable")) { variant ->
+        variant.applicationId.set("io.github.peng2040.hyperenhanced")
+    }
 }
 
 dependencies {

@@ -21,6 +21,8 @@ object XiaoAiMusicSourcePolicy {
     const val SMART_PACKAGE = "smart"
     const val PKG_XIAOAI = XiaoAiFeatureManifest.PKG_XIAOAI
     const val PKG_SELF = "com.hyper.enhanced"
+    const val PKG_SELF_PUBLIC = "io.github.peng2040.hyperenhanced"
+    val PKG_SELF_PACKAGES: Set<String> = setOf(PKG_SELF, PKG_SELF_PUBLIC)
 
     val OFFICIAL_MUSIC_PACKAGES: Set<String> = setOf(
         "com.miui.player",
@@ -33,6 +35,7 @@ object XiaoAiMusicSourcePolicy {
     val EXCLUDED_SYSTEM_PACKAGES: Set<String> = setOf(
         PKG_XIAOAI,
         PKG_SELF,
+        PKG_SELF_PUBLIC,
         "com.android.musicfx",
         "com.miui.audioeffect",
         "com.android.soundrecorder",
@@ -66,7 +69,7 @@ object XiaoAiMusicSourcePolicy {
         fun isEligible(pkg: String): Boolean {
             if (pkg.isBlank()) return false
             if (pkg == SMART_PACKAGE) return false
-            if (pkg == PKG_XIAOAI || pkg == PKG_SELF) return false
+            if (pkg == PKG_XIAOAI || pkg in PKG_SELF_PACKAGES) return false
             if (pkg in OFFICIAL_MUSIC_PACKAGES) return false
             if (pkg in excluded) return false
             return pkg in installedPackages
@@ -106,7 +109,7 @@ object XiaoAiMusicSourceScanner {
             .filter { raw ->
                 raw.packageName !in XiaoAiMusicSourcePolicy.OFFICIAL_MUSIC_PACKAGES &&
                     raw.packageName != XiaoAiMusicSourcePolicy.PKG_XIAOAI &&
-                    raw.packageName != XiaoAiMusicSourcePolicy.PKG_SELF
+                    raw.packageName !in XiaoAiMusicSourcePolicy.PKG_SELF_PACKAGES
             }
             .map { raw ->
                 LocalMusicAppCandidate(

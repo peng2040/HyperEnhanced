@@ -187,8 +187,13 @@ object NativePreferenceInjector {
         onError: ((Throwable) -> Unit)? = null
     ) {
         runCatching {
+            val pm = context.packageManager
+            val targetPackage = BridgeRoute.ALL_MODULE_PACKAGES.firstOrNull { pkg ->
+                val probe = Intent().setComponent(ComponentName(pkg, BridgeRoute.ACTIVITY_CLASS))
+                pm.resolveActivity(probe, 0) != null
+            } ?: BridgeRoute.MODULE_PACKAGE
             val intent = Intent().apply {
-                component = ComponentName(BridgeRoute.MODULE_PACKAGE, BridgeRoute.ACTIVITY_CLASS)
+                component = ComponentName(targetPackage, BridgeRoute.ACTIVITY_CLASS)
                 putExtra(BridgeRoute.EXTRA_MODE, mode)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

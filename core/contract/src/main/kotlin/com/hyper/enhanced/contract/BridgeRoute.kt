@@ -5,6 +5,8 @@ package com.hyper.enhanced.contract
  */
 object BridgeRoute {
     const val MODULE_PACKAGE = "com.hyper.enhanced"
+    const val PUBLIC_MODULE_PACKAGE = "io.github.peng2040.hyperenhanced"
+    val ALL_MODULE_PACKAGES: List<String> = listOf(PUBLIC_MODULE_PACKAGE, MODULE_PACKAGE)
     const val ACTIVITY_CLASS = "com.hyper.enhanced.IcsImportActivity"
     const val EXTRA_MODE = "he_bridge_mode"
 

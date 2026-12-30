@@ -33,6 +33,8 @@ data class HostCatalogEntry(
  */
 object HostCatalogRegistry {
     const val PKG_SELF = "com.hyper.enhanced"
+    const val PKG_SELF_PUBLIC = "io.github.peng2040.hyperenhanced"
+    val PKG_SELF_PACKAGES: Set<String> = setOf(PKG_SELF, PKG_SELF_PUBLIC)
     const val PKG_SYSTEM = "system"
     const val PKG_SYSTEMUI = "com.android.systemui"
     const val PKG_MIUI_HOME = "com.miui.home"
@@ -88,6 +90,7 @@ object HostCatalogRegistry {
     val XIAOAI_EXCLUDED_SYSTEM_PACKAGES: Set<String> = setOf(
         PKG_XIAOAI,
         PKG_SELF,
+        PKG_SELF_PUBLIC,
         "com.android.musicfx",
         "com.miui.audioeffect",
         "com.android.soundrecorder",
@@ -328,7 +331,7 @@ object HostCatalogRegistry {
     fun isMusicApp(packageName: String): Boolean = packageName in MUSIC_BY_PACKAGE
 
     fun isForceStoppable(packageName: String): Boolean =
-        packageName != PKG_SYSTEM && packageName != PKG_SYSTEMUI && packageName != "android" && packageName != PKG_SELF
+        packageName != PKG_SYSTEM && packageName != PKG_SYSTEMUI && packageName != "android" && packageName !in PKG_SELF_PACKAGES
 
     /**
      * Exact JSON key constants shared between HostConfigJsonCodec and Hook consumers.

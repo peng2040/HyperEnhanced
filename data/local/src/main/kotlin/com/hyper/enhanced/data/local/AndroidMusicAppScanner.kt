@@ -53,7 +53,7 @@ class AndroidMusicAppScanner(
             .filter { raw ->
                 raw.packageName !in HostCatalogRegistry.XIAOAI_OFFICIAL_MUSIC_PACKAGES &&
                     raw.packageName != HostCatalogRegistry.PKG_XIAOAI &&
-                    raw.packageName != HostCatalogRegistry.PKG_SELF
+                    raw.packageName !in HostCatalogRegistry.PKG_SELF_PACKAGES
             }
             .map { raw ->
                 MusicAppCandidate(

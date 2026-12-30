@@ -597,6 +597,7 @@ class IcsImportActivity : ComponentActivity() {
             "com.miui.voiceassist",
             "com.android.deskclock",
             "com.hyper.enhanced",
+            "io.github.peng2040.hyperenhanced",
             "com.android.systemui",
             "android"
         )
