@@ -96,12 +96,15 @@ object BilibiliAdClassifier {
         "cm_double",
         "cm_stock",
         "module_type_ad",
-        "module_ad"
+        "module_ad",
+        "module_type_sneaking_ad",
+        "module_sneaking_ad"
     )
 
     data class SplashAdSignals(
         val isAd: Boolean = false,
         val isAdLoc: Boolean = false,
+        val isEmptyAd: Boolean = false,
         val creativeId: Long = 0L,
         val adCb: String? = null,
         val cmMark: Int = 0,
@@ -113,6 +116,10 @@ object BilibiliAdClassifier {
         val cardType: String? = null,
         val isAd: Boolean = false,
         val isAdLoc: Boolean = false,
+        val isAdCard: Boolean = false,
+        val isNaturalAdCard: Boolean = false,
+        val hasCmInfo: Boolean = false,
+        val cmMark: Int = 0,
         val creativeId: Long = 0L,
         val adCb: String? = null,
         val hasCreativeContent: Boolean = false
@@ -121,13 +128,16 @@ object BilibiliAdClassifier {
     data class DynamicItemSignals(
         val cardTypeName: String? = null,
         val cardTypeValue: Int = -1,
-        val hasModuleAd: Boolean = false
+        val hasModuleAd: Boolean = false,
+        val hasModuleSneakingAd: Boolean = false
     )
 
     data class SearchItemSignals(
         val cardType: String? = null,
         val gotoType: String? = null,
         val linkType: String? = null,
+        val itemClassName: String? = null,
+        val hasCm: Boolean = false,
         val isAd: Boolean = false,
         val creativeId: Long = 0L,
         val adCb: String? = null
@@ -136,6 +146,9 @@ object BilibiliAdClassifier {
     data class DetailAdSignals(
         val gotoType: String? = null,
         val moduleTypeName: String? = null,
+        val relateCardTypeName: String? = null,
+        val hasCm: Boolean = false,
+        val hasCmStock: Boolean = false,
         val isAd: Boolean = false,
         val cmMark: Int = 0,
         val creativeId: Long = 0L,
@@ -143,6 +156,7 @@ object BilibiliAdClassifier {
     )
 
     fun isSplashAd(signals: SplashAdSignals): Boolean {
+        if (signals.isEmptyAd) return true
         if (signals.isAd) return true
         if (!signals.adCb.isNullOrBlank()) return true
         if (signals.cmMark > 0) return true
@@ -152,6 +166,9 @@ object BilibiliAdClassifier {
     }
 
     fun isFeedItemAd(signals: FeedItemSignals): Boolean {
+        if (signals.isAdCard || signals.isNaturalAdCard) return true
+        if (signals.hasCmInfo || signals.cmMark > 0) return true
+
         val gotoNorm = normalize(signals.cardGoto)
         if (gotoNorm in COMMERCIAL_FEED_GOTOS) return true
 
@@ -168,13 +185,16 @@ object BilibiliAdClassifier {
     }
 
     fun isDynamicItemAd(signals: DynamicItemSignals): Boolean {
-        if (signals.hasModuleAd) return true
+        if (signals.hasModuleAd || signals.hasModuleSneakingAd) return true
         if (signals.cardTypeValue == DYNAMIC_TYPE_AD_ENUM_VALUE) return true
         val typeNorm = normalize(signals.cardTypeName)
         return typeNorm in COMMERCIAL_DYNAMIC_TYPES
     }
 
     fun isSearchItemAd(signals: SearchItemSignals): Boolean {
+        if (signals.hasCm) return true
+        val cls = signals.itemClassName.orEmpty()
+        if (cls.endsWith(".SearchAdItem") || cls == "SearchAdItem") return true
         if (signals.isAd) return true
         if (signals.creativeId > 0L) return true
         if (!signals.adCb.isNullOrBlank()) return true
@@ -185,12 +205,14 @@ object BilibiliAdClassifier {
     }
 
     fun isPlayerDetailAd(signals: DetailAdSignals): Boolean {
+        if (signals.hasCm || signals.hasCmStock) return true
         if (signals.isAd) return true
         if (signals.cmMark > 0) return true
         if (signals.creativeId > 0L) return true
         if (!signals.adCb.isNullOrBlank()) return true
         if (normalize(signals.gotoType) in COMMERCIAL_DETAIL_GOTOS) return true
         if (normalize(signals.moduleTypeName) in COMMERCIAL_DETAIL_MODULE_TYPES) return true
+        if (normalize(signals.relateCardTypeName) in COMMERCIAL_DETAIL_MODULE_TYPES) return true
         return false
     }
 

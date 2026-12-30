@@ -16,7 +16,9 @@ class DynamicItem(
 
 class DynamicModule(
     @JvmField val moduleType: String? = null,
-    private val moduleAdFlag: Boolean = false
+    private val moduleAdFlag: Boolean = false,
+    private val moduleSneakingAdFlag: Boolean = false
 ) {
     fun hasModuleAd(): Boolean = moduleAdFlag
+    fun hasModuleSneakingAd(): Boolean = moduleSneakingAdFlag
 }

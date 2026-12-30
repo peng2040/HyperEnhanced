@@ -4,13 +4,33 @@ import com.hyper.enhanced.bilibili.dynamic.DynAllReply
 import com.hyper.enhanced.bilibili.dynamic.DynamicItem
 import com.hyper.enhanced.bilibili.dynamic.DynamicList
 import com.hyper.enhanced.bilibili.dynamic.DynamicModule
+import com.hyper.enhanced.bilibili.okretro.GeneralResponse
+import com.hyper.enhanced.bilibili.okretro.Response
+import com.hyper.enhanced.bilibili.pegasus.FakePegasusFeedResponse
 import com.hyper.enhanced.bilibili.pegasus.FeedItem
 import com.hyper.enhanced.bilibili.pegasus.PegasusFeedResponse
+import com.hyper.enhanced.bilibili.reply.FakeTopCard
+import com.hyper.enhanced.bilibili.reply.KMainListReply
 import com.hyper.enhanced.bilibili.reply.MainListReply
 import com.hyper.enhanced.bilibili.search.SearchAllResponse
 import com.hyper.enhanced.bilibili.search.SearchItem
+import com.hyper.enhanced.bilibili.search2.FakeSearchCmItem
+import com.hyper.enhanced.bilibili.search2.SearchAdItem
+import com.hyper.enhanced.bilibili.search2.SearchResultAll
+import com.hyper.enhanced.bilibili.splash.BrandSplashData
+import com.hyper.enhanced.bilibili.splash.EventSplashData
+import com.hyper.enhanced.bilibili.splash.SplashOrder
+import com.hyper.enhanced.bilibili.splash.SplashShowResponse
+import com.hyper.enhanced.bilibili.splash.SplashShowStrategy
 import com.hyper.enhanced.bilibili.view.RelateItem
 import com.hyper.enhanced.bilibili.view.ViewReply
+import com.hyper.enhanced.bilibili.viewunite.FakeKIntro
+import com.hyper.enhanced.bilibili.viewunite.FakeKModule
+import com.hyper.enhanced.bilibili.viewunite.FakeKRelates
+import com.hyper.enhanced.bilibili.viewunite.FakeKTab
+import com.hyper.enhanced.bilibili.viewunite.FakeKTabModule
+import com.hyper.enhanced.bilibili.viewunite.FakeRelateCard
+import com.hyper.enhanced.bilibili.viewunite.KViewReply
 import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.hookkit.HostConfigStore
 import com.hyper.enhanced.hookkit.HostStatusWriter
@@ -350,6 +370,103 @@ class BilibiliPurifierTest {
     }
 
     @Test
+    fun sanitizerUnwrapsRetrofitResponseAndGeneralResponse() {
+        val organic = FeedItem(cardGoto = "av", isAd = false)
+        val ad = FeedItem(cardGoto = "ad_web_s", isAd = true, creativeId = 555L)
+        val feed = PegasusFeedResponse(mutableListOf(organic, ad))
+        val general = GeneralResponse(feed)
+        val retrofit = Response(general)
+
+        val result = BilibiliPayloadSanitizer.sanitizePayload(retrofit, BilibiliConfig())
+        assertEquals(1, result.removedCount)
+        assertEquals("feed", result.touchedSurface)
+        assertEquals(1, feed.items.size)
+        assertSame(organic, feed.items.first())
+    }
+
+    @Test
+    fun sanitizerDetectsBasicIndexItemMethodsAndSplashOrderWhileKeepingBrandSplash() {
+        val organic = FakeBasicIndexItem(adCard = false, naturalAdCard = false, cmInfo = null)
+        val adByMethod = FakeBasicIndexItem(adCard = true, naturalAdCard = false, cmInfo = null)
+        val adByNatural = FakeBasicIndexItem(adCard = false, naturalAdCard = true, cmInfo = null)
+        val adByCmInfo = FakeBasicIndexItem(adCard = false, naturalAdCard = false, cmInfo = Any())
+        val feed = FakePegasusFeedResponse(mutableListOf(organic, adByMethod, adByNatural, adByCmInfo))
+        val feedRes = BilibiliPayloadSanitizer.sanitizePayload(feed, BilibiliConfig())
+        assertEquals(3, feedRes.removedCount)
+        assertEquals(1, feed.items.size)
+
+        val commercialOrder = SplashOrder(isAd = true, adCb = "cb_917", splashCreativeId = 123L)
+        val nonAdOrder = SplashOrder(isAd = false, adCb = null, splashCreativeId = 0L)
+        assertTrue(BilibiliPayloadSanitizer.isCommercialSplashOrder(commercialOrder))
+        assertFalse(BilibiliPayloadSanitizer.isCommercialSplashOrder(nonAdOrder))
+        assertTrue(BilibiliPayloadSanitizer.isCommercialSplashOrder(SplashShowStrategy(commercialOrder)))
+        assertFalse(BilibiliPayloadSanitizer.isCommercialSplashOrder(BrandSplashData(isAd = true)))
+        assertFalse(BilibiliPayloadSanitizer.isCommercialSplashOrder(EventSplashData(isAd = true)))
+
+        val showResp = SplashShowResponse(mutableListOf(SplashShowStrategy(commercialOrder), SplashShowStrategy(nonAdOrder)))
+        val splashRes = BilibiliPayloadSanitizer.sanitizePayload(showResp, BilibiliConfig())
+        assertEquals(1, splashRes.removedCount)
+        assertEquals(1, showResp.strategyList.size)
+        assertSame(nonAdOrder, showResp.strategyList.first().splashContent)
+    }
+
+    @Test
+    fun sanitizerHandlesObfuscatedKViewReplyKMainListReplyDynamicSneakingAdAndSearchAdItem() {
+        // KViewReply with obfuscated field names (a/b) and immutable list
+        val organicCard = FakeRelateCard(relateCardType = "AV", cm = null, cmStock = null)
+        val adCard = FakeRelateCard(relateCardType = "CM_STOCK", cm = null, cmStock = Any())
+        val adCardCm = FakeRelateCard(relateCardType = "AV", cm = Any(), cmStock = null)
+        val relates = FakeKRelates(java.util.Collections.unmodifiableList(listOf(organicCard, adCard, adCardCm)))
+        val intro = FakeKIntro(listOf(FakeKModule(relates)))
+        val tab = FakeKTab(listOf(FakeKTabModule(intro)))
+        val kViewReply = KViewReply(a = Any(), b = tab)
+
+        val viewRes = BilibiliPayloadSanitizer.sanitizePayload(kViewReply, BilibiliConfig())
+        assertEquals(3, viewRes.removedCount) // top cm + 2 relate ad cards
+        assertEquals(null, kViewReply.getCm())
+        assertEquals(1, relates.getCards().size)
+        assertSame(organicCard, relates.getCards().first())
+
+        // Dynamic ModuleSneakingAd
+        val sneakingDyn = DynamicItem(
+            cardType = "DYNAMIC_TYPE_WORD",
+            modules = listOf(DynamicModule(moduleType = "MODULE_TYPE_SNEAKING_AD", moduleSneakingAdFlag = true))
+        )
+        val dynReply = DynAllReply(DynamicList(mutableListOf(DynamicItem(cardType = "DYNAMIC_TYPE_AV"), sneakingDyn)))
+        val dynRes = BilibiliPayloadSanitizer.sanitizePayload(dynReply, BilibiliConfig())
+        assertEquals(1, dynRes.removedCount)
+        assertEquals(1, dynReply.dynamicList.list.size)
+
+        // SearchAdItem class name & Item.hasCm()
+        val organicSearch = SearchItem(cardType = "video", gotoType = "av", isAd = false)
+        val searchAd = SearchAdItem()
+        val cmSearch = FakeSearchCmItem(cmPresent = true)
+        val searchAll = SearchResultAll(java.util.Collections.unmodifiableList(listOf(organicSearch, searchAd, cmSearch)))
+        val searchRes = BilibiliPayloadSanitizer.sanitizePayload(searchAll, BilibiliConfig())
+        assertEquals(2, searchRes.removedCount)
+        assertEquals(1, searchAll.getItems().size)
+        assertSame(organicSearch, searchAll.getItems().first())
+
+        // KMainListReply with obfuscated fields + subjectTopCards
+        val keepTop = FakeTopCard(cm = null)
+        val adTop = FakeTopCard(cm = Any())
+        val kReply = KMainListReply(a = Any(), b = java.util.Collections.unmodifiableList(listOf(keepTop, adTop)))
+        val replyRes = BilibiliPayloadSanitizer.sanitizePayload(kReply, BilibiliConfig())
+        assertEquals(2, replyRes.removedCount)
+        assertEquals(null, kReply.getCm())
+        assertEquals(1, kReply.getSubjectTopCards().size)
+        assertSame(keepTop, kReply.getSubjectTopCards().first())
+    }
+
+    @Test
+    fun targetResolverMatchesKntrMossCallbackAndClassicServiceSignatures() {
+        val resolver = BilibiliTargetResolver(javaClass.classLoader!!, null, "9.17.0-9170300")
+        assertTrue(resolver.isKntrMossCallbackInterface(FakeKntrCallback::class.java))
+        assertFalse(resolver.isKntrMossCallbackInterface(FakeNonKntrCallback::class.java))
+        assertTrue(resolver.declaresOnNextObject(FakeMossHandler::class.java))
+    }
+
+    @Test
     fun hostConfigStoreLoadsBilibiliConfigFromFile() {
         val dir = tempFolder.newFolder("bili_host")
         val filesDir = File(dir, "files").apply { mkdirs() }
@@ -381,3 +498,25 @@ private class FakeSplashEntry(
 private class FakeSplashData(
     @JvmField val splashList: MutableList<FakeSplashEntry>
 )
+
+private class FakeBasicIndexItem(
+    private val adCard: Boolean,
+    private val naturalAdCard: Boolean,
+    @JvmField val cmInfo: Any?
+) {
+    fun isAdCard(): Boolean = adCard
+    fun isNatualAdCard(): Boolean = naturalAdCard
+}
+
+private interface FakeKntrCallback {
+    fun onNext(value: Any)
+    fun onError(error: Throwable)
+}
+
+private interface FakeNonKntrCallback {
+    fun onNext(value: Any)
+}
+
+private interface FakeMossHandler {
+    fun onNext(value: Any)
+}

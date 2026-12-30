@@ -25,14 +25,42 @@ class BilibiliTargetResolver(
     private val cacheDir: File?,
     private val versionBucket: String
 ) {
+    data class AsyncCallbackTarget(
+        val method: Method,
+        val callbackParamIndex: Int,
+        val callbackInterface: Class<*>,
+        val targetName: String
+    )
+
     data class ResolvedTargets(
         val mossResponseMethods: List<Method> = emptyList(),
+        val mossBlockingMethods: List<Method> = emptyList(),
+        val mossAsyncTargets: List<AsyncCallbackTarget> = emptyList(),
         val httpResponseMethods: List<Method> = emptyList(),
+        val httpResponseArgMethods: List<Pair<Method, Int>> = emptyList(),
         val splashMethods: List<Method> = emptyList(),
+        val splashOrderMethods: List<Method> = emptyList(),
         val missingSurfaces: List<String> = emptyList()
     ) {
+        val hasMossPipeline: Boolean
+            get() = mossResponseMethods.isNotEmpty() ||
+                mossBlockingMethods.isNotEmpty() ||
+                mossAsyncTargets.isNotEmpty()
+
+        val hasHttpPipeline: Boolean
+            get() = httpResponseMethods.isNotEmpty() || httpResponseArgMethods.isNotEmpty()
+
+        val hasSplashPipeline: Boolean
+            get() = splashMethods.isNotEmpty() || splashOrderMethods.isNotEmpty()
+
         val totalMethodCount: Int
-            get() = mossResponseMethods.size + httpResponseMethods.size + splashMethods.size
+            get() = mossResponseMethods.size +
+                mossBlockingMethods.size +
+                mossAsyncTargets.size +
+                httpResponseMethods.size +
+                httpResponseArgMethods.size +
+                splashMethods.size +
+                splashOrderMethods.size
     }
 
     fun resolve(
@@ -40,8 +68,12 @@ class BilibiliTargetResolver(
         token: DexKitCancellationToken? = null
     ): ResolvedTargets {
         val mossMethods = LinkedHashSet<Method>()
+        val mossBlockingMethods = LinkedHashSet<Method>()
+        val mossAsyncTargets = LinkedHashMap<String, AsyncCallbackTarget>()
         val httpMethods = LinkedHashSet<Method>()
+        val httpArgMethods = LinkedHashMap<String, Pair<Method, Int>>()
         val splashMethods = LinkedHashSet<Method>()
+        val splashOrderMethods = LinkedHashSet<Method>()
         val missing = ArrayList<String>()
 
         if (token?.isCancelled == true) {
@@ -50,19 +82,23 @@ class BilibiliTargetResolver(
 
         // 1. Direct stable reflection lookup (fast path, zero DexKit)
         if (config.needsMossGrpcPipeline) {
-            resolveDirectMossMethods(mossMethods)
+            resolveDirectMossMethods(mossMethods, mossBlockingMethods, mossAsyncTargets)
+            resolveKntrMossTargets(mossAsyncTargets)
         }
-        if (config.effectiveRemoveFeedAds || config.effectiveRemoveDynamicSearchAds) {
-            resolveDirectHttpMethods(httpMethods)
+        if (config.effectiveRemoveFeedAds || config.effectiveRemoveDynamicSearchAds || config.effectiveRemoveSplashAds) {
+            resolveDirectHttpMethods(httpMethods, httpArgMethods)
         }
         if (config.effectiveRemoveSplashAds) {
-            resolveDirectSplashMethods(splashMethods)
+            resolveDirectSplashMethods(splashMethods, splashOrderMethods)
         }
 
-        val needDexKitMoss = config.needsMossGrpcPipeline && mossMethods.isEmpty()
-        val needDexKitHttp = (config.effectiveRemoveFeedAds || config.effectiveRemoveDynamicSearchAds) &&
-            httpMethods.isEmpty()
-        val needDexKitSplash = config.effectiveRemoveSplashAds && splashMethods.isEmpty()
+        val hasMoss = mossMethods.isNotEmpty() || mossBlockingMethods.isNotEmpty() || mossAsyncTargets.isNotEmpty()
+        val hasHttp = httpMethods.isNotEmpty() || httpArgMethods.isNotEmpty()
+        val hasSplash = splashMethods.isNotEmpty() || splashOrderMethods.isNotEmpty()
+
+        val needDexKitMoss = config.needsMossGrpcPipeline && !hasMoss
+        val needDexKitHttp = (config.effectiveRemoveFeedAds || config.effectiveRemoveDynamicSearchAds) && !hasHttp
+        val needDexKitSplash = config.effectiveRemoveSplashAds && !hasSplash
 
         // 2. Version-bucketed persistent cache + bounded DexKit fallback (background thread only)
         if ((needDexKitMoss || needDexKitHttp || needDexKitSplash) && token?.isCancelled != true) {
@@ -77,60 +113,221 @@ class BilibiliTargetResolver(
             )
         }
 
-        if (config.effectiveRemoveSplashAds && splashMethods.isEmpty() && mossMethods.isEmpty()) {
+        val finalHasMoss = mossMethods.isNotEmpty() || mossBlockingMethods.isNotEmpty() || mossAsyncTargets.isNotEmpty()
+        val finalHasHttp = httpMethods.isNotEmpty() || httpArgMethods.isNotEmpty()
+        val finalHasSplash = splashMethods.isNotEmpty() || splashOrderMethods.isNotEmpty()
+
+        if (config.effectiveRemoveSplashAds && !finalHasSplash && !finalHasHttp && !finalHasMoss) {
             missing.add("splash")
         }
-        if (config.effectiveRemoveFeedAds && httpMethods.isEmpty()) {
+        if (config.effectiveRemoveFeedAds && !finalHasHttp) {
             missing.add("feed")
         }
-        if (config.effectiveRemoveDynamicSearchAds && mossMethods.isEmpty() && httpMethods.isEmpty()) {
+        if (config.effectiveRemoveDynamicSearchAds && !finalHasMoss && !finalHasHttp) {
             missing.add("dynamic_search")
         }
-        if (config.effectiveRemovePlayerDetailAds && mossMethods.isEmpty()) {
+        if (config.effectiveRemovePlayerDetailAds && !finalHasMoss) {
             missing.add("player_detail")
         }
 
         return ResolvedTargets(
             mossResponseMethods = mossMethods.toList(),
+            mossBlockingMethods = mossBlockingMethods.toList(),
+            mossAsyncTargets = mossAsyncTargets.values.toList(),
             httpResponseMethods = httpMethods.toList(),
+            httpResponseArgMethods = httpArgMethods.values.toList(),
             splashMethods = splashMethods.toList(),
+            splashOrderMethods = splashOrderMethods.toList(),
             missingSurfaces = missing
         )
     }
 
-    private fun resolveDirectMossMethods(out: MutableSet<Method>) {
-        val candidates = listOf(
+    private fun resolveDirectMossMethods(
+        responseOut: MutableSet<Method>,
+        blockingOut: MutableSet<Method>,
+        asyncOut: MutableMap<String, AsyncCallbackTarget>
+    ) {
+        // Legacy wrapper fallback (7.x / 8.x)
+        val legacyCandidates = listOf(
             "com.bilibili.lib.moss.internal.MossResponseHandlerWrapper",
             "com.bilibili.lib.moss.api.MossResponseHandler"
         )
-        for (className in candidates) {
+        for (className in legacyCandidates) {
             val clazz = loadClassOrNull(className) ?: continue
             if (clazz.isInterface) continue
-            findSingleObjectOnNext(clazz)?.let(out::add)
+            findSingleObjectOnNext(clazz)?.let(responseOut::add)
         }
-    }
 
-    private fun resolveDirectHttpMethods(out: MutableSet<Method>) {
-        val candidates = listOf(
-            "com.bilibili.okretro.call.BiliCall" to "execute",
-            "com.bilibili.pegasus.api.PegasusFeedApi" to "getFeed"
+        // Bilibili 9.x stable classic Moss service entries
+        val serviceCandidates = listOf(
+            "com.bilibili.lib.moss.api.MossServiceImp",
+            "com.bilibili.lib.moss.api.KMossServiceImp"
         )
-        for ((className, methodName) in candidates) {
+        for (className in serviceCandidates) {
             val clazz = loadClassOrNull(className) ?: continue
-            clazz.declaredMethods.firstOrNull { m ->
-                m.name == methodName &&
-                    !Modifier.isAbstract(m.modifiers) &&
-                    !Modifier.isNative(m.modifiers) &&
-                    m.returnType != Void.TYPE
-            }?.let { m ->
-                m.isAccessible = true
-                out.add(m)
+            for (method in clazz.declaredMethods) {
+                if (Modifier.isAbstract(method.modifiers) ||
+                    Modifier.isNative(method.modifiers) ||
+                    Modifier.isStatic(method.modifiers) ||
+                    method.isBridge ||
+                    method.isSynthetic
+                ) continue
+                when (method.name) {
+                    "blockingUnaryCall" -> {
+                        if (method.returnType != Void.TYPE) {
+                            method.isAccessible = true
+                            blockingOut.add(method)
+                        }
+                    }
+                    "asyncUnaryCall" -> {
+                        val cbIdx = method.parameterTypes.indexOfFirst { p ->
+                            p.isInterface && declaresOnNextObject(p)
+                        }
+                        if (cbIdx >= 0) {
+                            method.isAccessible = true
+                            val key = encodeMethodRef(method)
+                            asyncOut[key] = AsyncCallbackTarget(
+                                method = method,
+                                callbackParamIndex = cbIdx,
+                                callbackInterface = method.parameterTypes[cbIdx],
+                                targetName = "${clazz.simpleName}.${method.name}"
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun resolveDirectSplashMethods(out: MutableSet<Method>) {
+    /**
+     * Locates Kotlin `kntr.base.moss` service methods purely by structure (zero obfuscated names).
+     */
+    private fun resolveKntrMossTargets(asyncOut: MutableMap<String, AsyncCallbackTarget>) {
+        val mossStubCandidates = listOf(
+            "com.bapis.bilibili.app.viewunite.v1.KViewMoss",
+            "com.bapis.bilibili.main.community.reply.v1.KReplyMoss",
+            "com.bapis.bilibili.app.interfaces.v1.KSearchMoss"
+        )
+        val serviceClasses = LinkedHashSet<Class<*>>()
+        for (stubName in mossStubCandidates) {
+            val stubClass = loadClassOrNull(stubName) ?: continue
+            for (field in stubClass.declaredFields) {
+                if (field.type.isPrimitive) continue
+                if (field.name == "service" || field.type.name.startsWith("kntr.base.moss.")) {
+                    serviceClasses.add(field.type)
+                }
+            }
+        }
+
+        for (serviceClass in serviceClasses) {
+            for (method in serviceClass.declaredMethods) {
+                if (Modifier.isAbstract(method.modifiers) ||
+                    Modifier.isNative(method.modifiers) ||
+                    Modifier.isStatic(method.modifiers) ||
+                    method.isBridge ||
+                    method.isSynthetic
+                ) continue
+                val cbIdx = method.parameterTypes.indexOfFirst { isKntrMossCallbackInterface(it) }
+                if (cbIdx >= 0) {
+                    method.isAccessible = true
+                    val key = encodeMethodRef(method)
+                    asyncOut[key] = AsyncCallbackTarget(
+                        method = method,
+                        callbackParamIndex = cbIdx,
+                        callbackInterface = method.parameterTypes[cbIdx],
+                        targetName = "kntr.${serviceClass.simpleName}.${method.name}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveDirectHttpMethods(
+        returnOut: MutableSet<Method>,
+        argOut: MutableMap<String, Pair<Method, Int>>
+    ) {
+        val biliCallClass = loadClassOrNull("com.bilibili.okretro.call.BiliCall")
+        if (biliCallClass != null) {
+            for (method in biliCallClass.declaredMethods) {
+                if (Modifier.isAbstract(method.modifiers) ||
+                    Modifier.isNative(method.modifiers) ||
+                    method.isBridge ||
+                    method.isSynthetic
+                ) continue
+                // execute() -> retrofit2.Response
+                if (method.name == "execute" && method.parameterCount == 0 && method.returnType != Void.TYPE) {
+                    method.isAccessible = true
+                    returnOut.add(method)
+                }
+                // Structural match for response converter: (okhttp3.Response) -> retrofit2.Response
+                if (method.parameterCount == 1 &&
+                    method.parameterTypes[0].name == "okhttp3.Response" &&
+                    method.returnType.name == "retrofit2.Response"
+                ) {
+                    method.isAccessible = true
+                    returnOut.add(method)
+                }
+            }
+        }
+
+        // Fallback: PegasusFeedApi.getFeed
+        loadClassOrNull("com.bilibili.pegasus.api.PegasusFeedApi")?.declaredMethods?.firstOrNull { m ->
+            m.name == "getFeed" &&
+                !Modifier.isAbstract(m.modifiers) &&
+                !Modifier.isNative(m.modifiers) &&
+                m.returnType != Void.TYPE
+        }?.let { m ->
+            m.isAccessible = true
+            returnOut.add(m)
+        }
+
+        // BiliApiCallback.onResponse(Call, Response) & BiliApiDataCallback.onSuccess(GeneralResponse)
+        loadClassOrNull("com.bilibili.okretro.BiliApiCallback")?.declaredMethods?.firstOrNull { m ->
+            m.name == "onResponse" &&
+                !Modifier.isAbstract(m.modifiers) &&
+                !Modifier.isNative(m.modifiers) &&
+                m.parameterCount == 2 &&
+                m.parameterTypes[1].name == "retrofit2.Response"
+        }?.let { m ->
+            m.isAccessible = true
+            argOut[encodeMethodRef(m)] = m to 1
+        }
+        loadClassOrNull("com.bilibili.okretro.BiliApiDataCallback")?.declaredMethods?.firstOrNull { m ->
+            m.name == "onSuccess" &&
+                !Modifier.isAbstract(m.modifiers) &&
+                !Modifier.isNative(m.modifiers) &&
+                m.parameterCount == 1 &&
+                m.parameterTypes[0].name == "com.bilibili.okretro.GeneralResponse"
+        }?.let { m ->
+            m.isAccessible = true
+            argOut[encodeMethodRef(m)] = m to 0
+        }
+    }
+
+    private fun resolveDirectSplashMethods(
+        responseOut: MutableSet<Method>,
+        orderOut: MutableSet<Method>
+    ) {
+        // 9.17.0 local cache & cold/warm start SplashOrder entry
+        val splashManager = loadClassOrNull("tv.danmaku.bili.splash.ad.core.SplashManager")
+        val splashOrderClass = loadClassOrNull("tv.danmaku.bili.splash.ad.model.SplashOrder")
+        if (splashManager != null && splashOrderClass != null) {
+            for (method in splashManager.declaredMethods) {
+                if (!Modifier.isAbstract(method.modifiers) &&
+                    !Modifier.isNative(method.modifiers) &&
+                    !method.isBridge &&
+                    !method.isSynthetic &&
+                    method.returnType == splashOrderClass
+                ) {
+                    method.isAccessible = true
+                    orderOut.add(method)
+                }
+            }
+        }
+
         val splashClasses = listOf(
+            "tv.danmaku.bili.splash.ad.model.SplashListResponse",
+            "tv.danmaku.bili.splash.ad.model.SplashShowResponse",
             "tv.danmaku.bili.ui.splash.ad.model.SplashData",
             "tv.danmaku.bili.ui.splash.ad.model.SplashShowData"
         )
@@ -144,13 +341,37 @@ class BilibiliTargetResolver(
                     List::class.java.isAssignableFrom(method.returnType) &&
                     (method.name.contains("Splash", ignoreCase = true) ||
                         method.name.contains("Show", ignoreCase = true) ||
+                        method.name.contains("Strategy", ignoreCase = true) ||
                         method.name == "getList")
                 ) {
                     method.isAccessible = true
-                    out.add(method)
+                    responseOut.add(method)
                 }
             }
         }
+    }
+
+    internal fun declaresOnNextObject(iface: Class<*>): Boolean =
+        runCatching {
+            iface.methods.any { m ->
+                m.name == "onNext" && m.parameterCount == 1 && !m.parameterTypes[0].isPrimitive
+            }
+        }.getOrDefault(false)
+
+    internal fun isKntrMossCallbackInterface(type: Class<*>): Boolean {
+        if (!type.isInterface) return false
+        return runCatching {
+            val methods = type.methods
+            val hasOnNext = methods.any { m ->
+                m.name == "onNext" && m.parameterCount == 1 && !m.parameterTypes[0].isPrimitive
+            }
+            val hasOnError = methods.any { m ->
+                m.name == "onError" && m.parameterCount == 1 &&
+                    (m.parameterTypes[0].name.contains("KMossException") ||
+                        Throwable::class.java.isAssignableFrom(m.parameterTypes[0]))
+            }
+            hasOnNext && hasOnError
+        }.getOrDefault(false)
     }
 
     private fun resolveFromCacheOrDexKit(
@@ -280,21 +501,27 @@ class BilibiliTargetResolver(
 
     private fun scanPegasusFeedHandlers(bridge: DexKitBridge): List<Method> {
         val results = ArrayList<Method>()
-        val methods = runCatching {
-            bridge.findMethod {
-                searchPackages("com.bilibili.pegasus")
-                matcher {
-                    returnType("com.bilibili.pegasus.api.model.PegasusFeedResponse")
-                }
-            }
-        }.getOrNull() ?: return results
-
-        for (data in methods) {
+        for (returnTypeName in listOf(
+            "com.bilibili.pegasus.api.modelv2.PegasusFeedResponse",
+            "com.bilibili.pegasus.api.model.PegasusFeedResponse"
+        )) {
             if (results.size >= MAX_HTTP_HANDLERS) break
-            val method = runCatching { data.getMethodInstance(classLoader) }.getOrNull() ?: continue
-            if (!Modifier.isAbstract(method.modifiers) && !Modifier.isNative(method.modifiers)) {
-                method.isAccessible = true
-                results.add(method)
+            val methods = runCatching {
+                bridge.findMethod {
+                    searchPackages("com.bilibili.pegasus")
+                    matcher {
+                        returnType(returnTypeName)
+                    }
+                }
+            }.getOrNull() ?: continue
+
+            for (data in methods) {
+                if (results.size >= MAX_HTTP_HANDLERS) break
+                val method = runCatching { data.getMethodInstance(classLoader) }.getOrNull() ?: continue
+                if (!Modifier.isAbstract(method.modifiers) && !Modifier.isNative(method.modifiers)) {
+                    method.isAccessible = true
+                    results.add(method)
+                }
             }
         }
         return results
@@ -304,7 +531,7 @@ class BilibiliTargetResolver(
         val results = ArrayList<Method>()
         val methods = runCatching {
             bridge.findMethod {
-                searchPackages("tv.danmaku.bili.ui.splash")
+                searchPackages("tv.danmaku.bili.splash", "tv.danmaku.bili.ui.splash")
                 matcher {
                     usingStrings("splash_list")
                 }
@@ -408,9 +635,9 @@ class BilibiliTargetResolver(
 
     private companion object {
         const val TAG = "BilibiliTargetResolver"
-        const val CACHE_KEY_MOSS = "moss_on_next_v1"
-        const val CACHE_KEY_HTTP = "http_feed_v1"
-        const val CACHE_KEY_SPLASH = "splash_data_v1"
+        const val CACHE_KEY_MOSS = "moss_on_next_v2"
+        const val CACHE_KEY_HTTP = "http_feed_v2"
+        const val CACHE_KEY_SPLASH = "splash_data_v2"
         const val MAX_MOSS_HANDLERS = 6
         const val MAX_HTTP_HANDLERS = 4
         const val MAX_SPLASH_HANDLERS = 4
