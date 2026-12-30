@@ -1,8 +1,8 @@
-# HyperEnhanced (`v1.1.0-RC1`)
+# HyperEnhanced
 
-面向小米 **HyperOS 4**（Android 17）的系统应用增强模块，基于 **KernelSU**（`libsu 6.0.0`）、**LSPosed**（`libxposed 102`）与 **MIUIX**（Jetpack Compose）构建，所有增强入口原生融入系统应用设置页，采用原生 Android Picker API 与底部浮层交互，零存储权限依赖。
+面向小米 **HyperOS 4**（Android 17）的系统应用增强模块，基于 **KernelSU**（`libsu`）、**LSPosed**（`libxposed`）与 **MIUIX**（Jetpack Compose）构建，所有增强入口原生融入系统应用设置页，采用原生 Android Picker API 与底部浮层交互，零存储权限依赖。
 
-## 1.1.0-RC1 核心功能
+## 核心功能
 
 ### 1. 系统 `.ics` 文件打开方式与原生底部浮层
 - 注册为系统 `.ics` 打开方式，点击任意 `.ics` 文件直接弹出透明暗底 MIUIX 底部浮层，支持一键 **导入到小米日历** 与 **导入到小爱课程表**。
@@ -106,7 +106,7 @@ HyperEnhanced/
 │   ├── fanqie/                     #   番茄免费小说增强（FanqieHook · MIT）
 │   ├── system-tweaks/              #   系统媒体音量阶数、Google 设置入口、网络助手与通讯录净化
 │   └── superlyric/                 #   超级歌词增强与 7 个封装内部子模块（0 api 泄漏）
-├── entry-xposed/                   # L3：极薄 libxposed 102 入口（HyperEnhancedHookEntry）
+├── entry-xposed/                   # L3：极薄 libxposed 入口（HyperEnhancedHookEntry）
 ├── app/                            # L4：正式全功能极薄组装壳（AppCompositionRoot + MainActivity + IcsImportActivity）
 ├── app-ui/                         # L4：纯 UI 模板预览壳（com.hyper.enhanced.ui，零 .so / Xposed / Root）
 └── docs/                           # 设计文档、开发规范、实施计划与架构蓝图
@@ -135,12 +135,8 @@ HyperEnhanced/
 
 ### 现行规范
 - [新增功能开发规范](docs/feature-development-spec.md)
+- [UI 设计与交互规范](docs/ui-design-spec.md)
 - [本地多对话协作规范（Git Worktree）](docs/local-worktree-workflow.md)
-
-### 历史设计归档（仅供参考）
-- [第一期设计文档（2026-12-23）](docs/superpowers/specs/2026-12-23-hyper-enhanced-phase1-design.md)
-- [第一期实施计划（2026-12-23）](docs/superpowers/plans/2026-12-23-hyper-enhanced-phase1.md)
-- [第二期 A 设计文档（2026-12-23）](docs/superpowers/specs/2026-12-23-hyper-enhanced-phase2a-design.md)
 
 ## 贡献者（Contributors）
 

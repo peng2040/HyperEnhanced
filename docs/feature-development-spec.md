@@ -35,7 +35,7 @@
 | **L2-下层（数据）** | `:data:api`、`:data:local`、`:data:template` | 仅依赖 L0（`contract`/`logging`/`ics`）；`:data:local` 与 `:data:template` 实现 `:data:api` 且彼此隔离 |
 | **L2-上层（UI 轨）** | `:ui:shell`、`:ui:debug` | 仅依赖 `:data:api` + L0（`design`/`contract`/`logging`）；零 Root / Xposed / DexKit / `superlyricapi` / 业务域依赖 |
 | **L2-上层（业务轨）** | `:features:{calendar,xiaoai,reminder}:domain` 与 7 个 Hook 模块（`:features:{calendar,xiaoai,reminder}:hook`、`:features:{passkey,fanqie,system-tweaks,superlyric}`） | Domain 与 Hook 双轨隔离、业务域间 **0 横向依赖**；Domain 仅走 `:platform:root-api`，Hook 仅走 `:core:hook-java`（零 Root/UI）；`:features:superlyric` 0 条 `api(project(...))` |
-| **L3（入口）** | `:entry-xposed` | 极薄 `libxposed 102` 入口（`HyperEnhancedHookEntry`），仅依赖 L0/L1 `hook-catalog` 与 7 个 Hook 模块 |
+| **L3（入口）** | `:entry-xposed` | 极薄 `libxposed` 入口（`HyperEnhancedHookEntry`），仅依赖 L0/L1 `hook-catalog` 与 7 个 Hook 模块 |
 | **L4（双壳）** | `:app`（正式全功能壳）、`:app-ui`（纯 UI 模板预览壳） | `:app` 组装全部真实实现与 `AppCompositionRoot`（禁引 `:data:template`）；`:app-ui` 仅组装 `:ui:*` + `:data:template`（0 `.so` / Xposed / Root） |
 
 必须同时遵守以下 **6 条架构铁律**（由 `:verifyModuleDependencies` 与 `ArchitectureGuardTest` 强制校验）：
@@ -157,7 +157,7 @@
 ## 6. UI / UX 与文案规范（MIUIX HyperOS 风格）
 
 ### 6.1 原生组件与材质基线
-- 统一使用 **MIUIX (`0.9.5-rc06`)** 原生组件：
+- 统一使用 **MIUIX** 原生组件：
   - 页面框架：`Scaffold` + `TopAppBar` + `MiuixScrollBehavior`；
   - 列表与交互：`Switch`、`HyperSwitchPreference`（禁止裸用 `SwitchPreference`）、`ArrowPreference`、`Slider(showKeyPoints = true)`、`OverlayIconDropdownMenu`、`OverlayDialog`；
   - 图标：`MiuixIcons.Symbol.*` 配合 `Symbol(...)`（目标系统应用行左侧通过 `LocalAppIconProvider` 加载真实图标）。
