@@ -52,6 +52,16 @@ internal class CompoundIconHook(
     private val fldIconController by lazy {
         ReflectCompat.findField(clzPolicy, "mIconController", searchSuper = true)
     }
+    private val fldControllerContext by lazy {
+        ReflectCompat.findField(classes.clzStatusBarIconControllerImpl, "mContext", searchSuper = true)
+    }
+    private fun ensureResourcesForController(iconController: Any?, fallbackContext: Context? = null) {
+        val ctx = fallbackContext
+            ?: runCatching { iconController?.let { fldControllerContext?.get(it) as? Context } }.getOrNull()
+        if (ctx != null) {
+            SystemUiResources.ensureInitialized(ctx)
+        }
+    }
     private val clzPrivacyImpl by lazy {
         ReflectCompat.loadClassOrNull(classLoader, "com.android.systemui.statusbar.privacy.MiuiPrivacyControllerImpl")
     }
@@ -81,6 +91,7 @@ internal class CompoundIconHook(
                         val zenVisible = runCatching { fldZenVisible?.get(policy) as? Boolean }.getOrNull() == true
                         val iconController = runCatching { policy?.let { fldIconController?.get(it) } }.getOrNull()
                         if (iconController != null) {
+                            ensureResourcesForController(iconController)
                             getOrPutVm(iconController).setDnd(zenVisible, iconController)
                         }
                     }
@@ -128,6 +139,7 @@ internal class CompoundIconHook(
                         val locCtrl = runCatching { fldLocationController?.get(chain.thisObject) }.getOrNull()
                         val active = runCatching { fldActiveRequests?.get(locCtrl) as? Boolean }.getOrNull() == true
                         if (iconController != null) {
+                            ensureResourcesForController(iconController)
                             getOrPutVm(iconController).setLocating(active, iconController)
                         }
                     }
@@ -174,6 +186,7 @@ internal class CompoundIconHook(
                         val policy = runCatching { fldPolicy?.get(chain.thisObject) }.getOrNull()
                         val iconController = runCatching { policy?.let { fldIconController?.get(it) } }.getOrNull()
                         if (iconController != null) {
+                            ensureResourcesForController(iconController)
                             getOrPutVm(iconController).setNextAlarm(alarm, iconController)
                         }
                     }
@@ -207,6 +220,7 @@ internal class CompoundIconHook(
         }
 
         private var visibleSlot: String? = null
+        private var slotsRegistered = false
         private var priority: List<String> = emptyList()
         private val states = mutableMapOf<String, SlotState>()
 
@@ -250,7 +264,13 @@ internal class CompoundIconHook(
 
         private fun updateIfNeeded(iconController: Any) {
             SysUiIconsExecutor.runOnMain {
-                if (visibleSlot == null) {
+                if (!slotsRegistered) {
+                    val hasAnyRes = SystemUiResources.stat_sys_gps_on != 0 ||
+                        SystemUiResources.stat_sys_alarm != 0 ||
+                        SystemUiResources.stat_sys_quiet_mode != 0 ||
+                        SystemUiResources.stat_sys_ringer_silent != 0 ||
+                        SystemUiResources.stat_sys_ringer_vibrate != 0
+                    if (!hasAnyRes) return@runOnMain
                     iconControllerCompat.setIcon(iconController, null, IconSlots.COMPOUND_ICON_REAL_LOCATION, SystemUiResources.stat_sys_gps_on)
                     iconControllerCompat.setIcon(iconController, null, IconSlots.COMPOUND_ICON_REAL_ALARM_CLOCK, SystemUiResources.stat_sys_alarm)
                     iconControllerCompat.setIcon(iconController, null, IconSlots.COMPOUND_ICON_REAL_ZEN, SystemUiResources.stat_sys_quiet_mode)
@@ -261,6 +281,7 @@ internal class CompoundIconHook(
                     iconControllerCompat.setIconVisibility(iconController, IconSlots.COMPOUND_ICON_REAL_ZEN, false)
                     iconControllerCompat.setIconVisibility(iconController, IconSlots.COMPOUND_ICON_REAL_MUTE, false)
                     iconControllerCompat.setIconVisibility(iconController, IconSlots.COMPOUND_ICON_REAL_VIBRATE, false)
+                    slotsRegistered = true
                 }
                 val nextSlot = resolveVisibleSlot()
                 if (visibleSlot != nextSlot) {

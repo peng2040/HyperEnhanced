@@ -35,6 +35,11 @@ class SystemUiIconsHookPlugin : FeatureHookPlugin {
         }
     }
 
+    override fun onPackageLoaded(context: HookRuntimeContext) {
+        val param = context.packageLoadedParam ?: return
+        getOrCreateCoordinator(context).onPackageLoaded(param, context.processName)
+    }
+
     override fun onPackageReady(context: HookRuntimeContext) {
         val param = context.packageReadyParam ?: return
         getOrCreateCoordinator(context).onPackageReady(param, context.processName)

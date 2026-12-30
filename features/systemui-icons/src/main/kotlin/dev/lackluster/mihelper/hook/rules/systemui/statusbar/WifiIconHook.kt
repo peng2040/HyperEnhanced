@@ -162,8 +162,9 @@ internal class WifiIconHook(
             val interactor = chain.args.firstOrNull { clzInteractor?.isInstance(it) == true }
             val networkFlow = runCatching { interactor?.let { fldNetwork?.get(it) } }.getOrNull()
 
+            val oriIconFlow = runCatching { fldIcon?.get(self) }.getOrNull()
             if (cfg.customWifiEnabled && hiddenInstance != null && fldIcon != null) {
-                val srcIcon = runCatching { fldIcon.get(self) }.getOrNull()
+                val srcIcon = oriIconFlow
                 if (srcIcon != null) {
                     val proxyIcon = MutableStateFlowCompat<Any?>(classes, hiddenInstance)
                     flowCompat.combineFlows(
@@ -207,7 +208,7 @@ internal class WifiIconHook(
 
             if (cfg.wifiStandardMode in 1..3 && fldStandard != null) {
                 val srcStd = runCatching { fldStandard.get(self) }.getOrNull()
-                val srcIcon = runCatching { fldIcon?.get(self) }.getOrNull()
+                val srcIcon = oriIconFlow
                 if (srcStd != null && srcIcon != null && networkFlow != null) {
                     val mapping = cfg.parseWifiStandardMap()
                     val proxyStd = MutableStateFlowCompat(classes, 0)

@@ -12,6 +12,7 @@ class HookRuntimeContext(
     val configStore: HostConfigStore = HostConfigStore(),
     val statusWriter: HostStatusWriter = HostStatusWriter(),
     val systemServerParam: XposedModuleInterface.SystemServerStartingParam? = null,
+    val packageLoadedParam: XposedModuleInterface.PackageLoadedParam? = null,
     val packageReadyParam: XposedModuleInterface.PackageReadyParam? = null
 ) {
     fun withSystemServerParam(
@@ -22,6 +23,19 @@ class HookRuntimeContext(
         configStore = configStore,
         statusWriter = statusWriter,
         systemServerParam = param,
+        packageLoadedParam = null,
+        packageReadyParam = null
+    )
+
+    fun withPackageLoadedParam(
+        param: XposedModuleInterface.PackageLoadedParam
+    ): HookRuntimeContext = HookRuntimeContext(
+        module = module,
+        processName = processName,
+        configStore = configStore,
+        statusWriter = statusWriter,
+        systemServerParam = null,
+        packageLoadedParam = param,
         packageReadyParam = null
     )
 
@@ -33,6 +47,7 @@ class HookRuntimeContext(
         configStore = configStore,
         statusWriter = statusWriter,
         systemServerParam = null,
+        packageLoadedParam = null,
         packageReadyParam = param
     )
 }
@@ -47,5 +62,6 @@ interface FeatureHookPlugin {
     val handlesSystemServer: Boolean get() = false
 
     fun onSystemServerStarting(context: HookRuntimeContext) {}
+    fun onPackageLoaded(context: HookRuntimeContext) {}
     fun onPackageReady(context: HookRuntimeContext) {}
 }

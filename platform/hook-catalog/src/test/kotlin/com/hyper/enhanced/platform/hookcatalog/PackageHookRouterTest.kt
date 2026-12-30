@@ -175,6 +175,35 @@ class PackageHookRouterTest {
     }
 
     @Test
+    fun featureHookPluginSupportsOnPackageLoadedDefaultAndOverride() {
+        val loaded = AtomicInteger(0)
+        val p1 = object : FeatureHookPlugin {
+            override val pluginId = "loaded_override"
+            override val targetPackages = setOf("com.example.host")
+            override fun onPackageLoaded(context: com.hyper.enhanced.hookkit.HookRuntimeContext) {
+                loaded.incrementAndGet()
+            }
+        }
+        val p2 = StubPlugin("loaded_default", targetPackages = setOf("com.example.host"))
+        val catalog = PackageHookCatalog.builder()
+            .registerPlugin(p1)
+            .registerPlugin(p2)
+            .build()
+        val router = PackageHookRouter(catalog)
+        val invoked = mutableListOf<String>()
+
+        val results = router.dispatchPlugins(
+            plugins = catalog.pluginsForPackage("com.example.host"),
+            phase = "onPackageLoaded(com.example.host)"
+        ) { plugin ->
+            invoked += plugin.pluginId
+        }
+        assertEquals(listOf("loaded_override", "loaded_default"), invoked)
+        assertTrue(results.all { it.succeeded })
+        assertEquals(0, loaded.get())
+    }
+
+    @Test
     fun hardTimeoutIsolatesHungPluginTripsCircuitBreakerWritesDegradedStatusAndRunsSiblings() {
         val hung = StubPlugin("hung_plugin", targetPackages = setOf("com.example.host"))
         val sibling = StubPlugin("sibling_plugin", targetPackages = setOf("com.example.host"))

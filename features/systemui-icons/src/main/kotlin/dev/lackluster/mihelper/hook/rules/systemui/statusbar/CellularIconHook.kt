@@ -202,7 +202,7 @@ internal class CellularIconHook(
                         val r2 = runCatching { fldVisibleR2Hd1?.get(chain.thisObject) }.getOrNull()
                         val roaming = runCatching { fldIsRoaming?.get(chain.thisObject) }.getOrNull()
                         if (scope != null && r2 != null && roaming != null) {
-                            return@hookMethod MutableStateFlowCompat(classes, false).toMutableStateFlow()
+                            return@hookMethod MutableStateFlowCompat(classes, false).toMutableStateFlow() ?: ori
                         }
                     }
                     ori
@@ -214,7 +214,7 @@ internal class CellularIconHook(
                     val ori = chain.proceed()
                     val cfg = configProvider()
                     if (cfg.isGateOpen && (cfg.hideCellularRoamGlobal || cfg.hideCellularSmallRoam)) {
-                        return@hookMethod MutableStateFlowCompat(classes, false).toMutableStateFlow()
+                        return@hookMethod MutableStateFlowCompat(classes, false).toMutableStateFlow() ?: ori
                     }
                     ori
                 }

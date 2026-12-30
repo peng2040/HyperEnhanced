@@ -94,7 +94,10 @@ internal class WifiIconRenderEngine private constructor(
 
     private fun ensureEnvironment(context: Context) {
         val metrics = context.resources.displayMetrics
-        val height = if (iconHeightResId != 0) runCatching { context.resources.getDimensionPixelSize(iconHeightResId) }.getOrDefault(0) else 0
+        val resolvedHeight = if (iconHeightResId != 0) {
+            runCatching { context.resources.getDimensionPixelSize(iconHeightResId) }.getOrDefault(0)
+        } else 0
+        val height = if (resolvedHeight > 0) resolvedHeight else (16f * metrics.density).roundToInt().coerceAtLeast(20)
         if (metrics.densityDpi == currentDpi && metrics.density == currentDensity && height == iconHeightPx) return
         finalIcons.evictAll()
         currentDpi = metrics.densityDpi

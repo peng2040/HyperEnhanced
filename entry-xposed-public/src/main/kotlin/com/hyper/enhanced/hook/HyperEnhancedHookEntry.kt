@@ -65,6 +65,11 @@ class HyperEnhancedHookEntry : XposedModule() {
         router.dispatchSystemServerStarting(baseContext().withSystemServerParam(param))
     }
 
+    override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+        if (!param.isFirstPackage) return
+        router.dispatchPackageLoaded(param.packageName, baseContext().withPackageLoadedParam(param))
+    }
+
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (!param.isFirstPackage) return
         router.dispatchPackageReady(param.packageName, baseContext().withPackageReadyParam(param))

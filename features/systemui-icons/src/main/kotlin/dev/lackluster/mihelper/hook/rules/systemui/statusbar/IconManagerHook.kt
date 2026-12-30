@@ -73,7 +73,7 @@ internal class IconManagerHook(
         val config = configProvider()
         if (!config.isIconManagerActive) return false
 
-        var installedAny = false
+        var runtimeHookInstalled = false
         val clzUtils = ReflectCompat.loadClassOrNull(classLoader, "com.android.systemui.statusbar.phone.MiuiIconManagerUtils")
         val fldRightBlockList = ReflectCompat.findStaticField(clzUtils, "RIGHT_BLOCK_LIST")
         val fldCcBlockList = ReflectCompat.findStaticField(clzUtils, "CONTROL_CENTER_BLOCK_LIST")
@@ -86,11 +86,13 @@ internal class IconManagerHook(
         statusBarBlockListFlow.setValue(statusBarBlockList)
         controlCenterBlockListFlow.setValue(controlCenterBlockList)
 
+        // Updating static block lists alone is NOT sufficient to report IconManager as healthy;
+        // only runtime hooks on SystemUI containers/viewmodels count toward runtimeHookInstalled.
         if (fldRightBlockList != null) {
-            runCatching { fldRightBlockList.set(null, statusBarBlockList) }.onSuccess { installedAny = true }
+            runCatching { fldRightBlockList.set(null, statusBarBlockList) }
         }
         if (fldCcBlockList != null) {
-            runCatching { fldCcBlockList.set(null, controlCenterBlockList) }.onSuccess { installedAny = true }
+            runCatching { fldCcBlockList.set(null, controlCenterBlockList) }
         }
 
         // StatusBarIconList ordering & custom slots
@@ -121,7 +123,7 @@ internal class IconManagerHook(
                 }
                 ori
             }
-            installedAny = true
+            runtimeHookInstalled = true
         }
 
         // ControlCenterFakeStatusIcons
@@ -141,7 +143,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
@@ -161,7 +163,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
@@ -179,7 +181,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
             ReflectCompat.findFirstMethod(cls) { it.name == "updateCutoutLocation" }?.let { method ->
                 ReflectCompat.hookMethod(module, method, "systemui-icons:icon-manager:phone-sb-cutout") { chain ->
@@ -196,7 +198,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
@@ -213,7 +215,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
@@ -234,7 +236,7 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
@@ -253,7 +255,7 @@ internal class IconManagerHook(
                         }
                         ori
                     }
-                    installedAny = true
+                    runtimeHookInstalled = true
                 }
             }
             ReflectCompat.findFirstMethod(cls) { it.name == "onAttachedToWindow" }?.let { method ->
@@ -270,11 +272,11 @@ internal class IconManagerHook(
                     }
                     ori
                 }
-                installedAny = true
+                runtimeHookInstalled = true
             }
         }
 
-        return installedAny
+        return runtimeHookInstalled
     }
 
     private fun bindFlow(container: ViewGroup, iconManager: Any, isStatusBar: Boolean) {

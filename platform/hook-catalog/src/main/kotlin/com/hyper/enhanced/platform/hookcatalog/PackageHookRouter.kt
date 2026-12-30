@@ -91,6 +91,20 @@ class PackageHookRouter(
         }
     }
 
+    fun dispatchPackageLoaded(
+        packageName: String,
+        context: HookRuntimeContext
+    ): List<PluginDispatchResult> {
+        return dispatchPlugins(
+            plugins = catalog.pluginsForPackage(packageName),
+            phase = "onPackageLoaded($packageName)",
+            packageName = packageName,
+            statusWriter = context.statusWriter
+        ) { plugin ->
+            plugin.onPackageLoaded(context)
+        }
+    }
+
     fun dispatchPackageReady(
         packageName: String,
         context: HookRuntimeContext

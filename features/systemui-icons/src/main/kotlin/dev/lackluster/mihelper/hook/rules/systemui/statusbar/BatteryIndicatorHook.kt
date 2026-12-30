@@ -45,7 +45,6 @@ internal class BatteryIndicatorHook(
     private data class ViewStyle(val selectedStyle: Int, val realStyle: Int)
 
     private val viewStyles = WeakHashMap<View, ViewStyle>()
-    private val knownViews = WeakHashMap<View, Unit>()
     private val undoMap = WeakHashMap<View, MutableList<() -> Unit>>()
 
     fun installStyle(): Boolean {
@@ -156,8 +155,15 @@ internal class BatteryIndicatorHook(
         clzMeter.declaredConstructors.forEachIndexed { index, ctor ->
             ReflectCompat.hookConstructor(module, ctor, "systemui-icons:battery:capture-$index") { chain ->
                 val ori = chain.proceed()
-                (chain.thisObject as? View)?.let { view ->
-                    synchronized(knownViews) { knownViews[view] = Unit }
+                val view = chain.thisObject as? View
+                if (view != null) {
+                    view.post {
+                        val cfg = configProvider()
+                        if (cfg.isBatteryDetailActive) {
+                            restore(view)
+                            applyMeterAppearance(view, cfg, fldMarkView, fldPercentView, fldChargingView)
+                        }
+                    }
                 }
                 ori
             }

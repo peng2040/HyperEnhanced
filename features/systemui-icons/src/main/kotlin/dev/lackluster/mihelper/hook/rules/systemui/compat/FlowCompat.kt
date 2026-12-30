@@ -19,9 +19,22 @@
  */
 package dev.lackluster.mihelper.hook.rules.systemui.compat
 
+import android.util.Log
 import android.view.View
 import java.lang.reflect.Modifier
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Consumer
+
+private const val FLOW_COMPAT_TAG = "HyperEnhancedSysUiIcons"
+private val loggedFlowWarnings = ConcurrentHashMap.newKeySet<String>()
+
+private fun warnFlowOnce(key: String, message: String, error: Throwable? = null) {
+    if (loggedFlowWarnings.add(key)) {
+        runCatching {
+            if (error != null) Log.w(FLOW_COMPAT_TAG, message, error) else Log.w(FLOW_COMPAT_TAG, message)
+        }
+    }
+}
 
 internal interface IStateFlowCompat<T> {
     var real: Any?
@@ -47,12 +60,20 @@ internal class MutableStateFlowCompat<T>(private val classes: CommonClassUtils) 
     }
     private val ctorReadonlyStateFlow by lazy {
         ReflectCompat.findFirstConstructor(classes.clzReadonlyStateFlow) { it.parameterCount == 1 }
+            ?: ReflectCompat.findFirstConstructor(classes.clzReadonlyStateFlow) { it.parameterCount == 2 }
     }
 
     override var real: Any? = null
 
     constructor(classes: CommonClassUtils, initValue: T?) : this(classes) {
-        real = runCatching { metMutableStateFlow?.invoke(null, initValue) }.getOrNull()
+        val method = metMutableStateFlow
+        if (method == null) {
+            warnFlowOnce("metMutableStateFlow", "StateFlowKt.MutableStateFlow(Object) not found")
+            return
+        }
+        real = runCatching { method.invoke(null, initValue) }
+            .onFailure { warnFlowOnce("invokeMutableStateFlow", "MutableStateFlow invoke failed: ${it.message}", it) }
+            .getOrNull()
     }
 
     fun of(mutableStateFlow: Any?): MutableStateFlowCompat<T> {
@@ -61,13 +82,35 @@ internal class MutableStateFlowCompat<T>(private val classes: CommonClassUtils) 
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun getValue(): T? = real?.let { runCatching { metGetValue?.invoke(it) as? T }.getOrNull() }
-
-    fun setValue(value: T?) {
-        real?.let { runCatching { metSetValue?.invoke(it, value) } }
+    fun getValue(): T? = real?.let {
+        runCatching { metGetValue?.invoke(it) as? T }
+            .onFailure { e -> warnFlowOnce("getValue", "StateFlow.getValue failed: ${e.message}", e) }
+            .getOrNull()
     }
 
-    fun toReadonlyStateFlow(): Any? = real?.let { runCatching { ctorReadonlyStateFlow?.newInstance(it) }.getOrNull() }
+    fun setValue(value: T?) {
+        real?.let {
+            runCatching { metSetValue?.invoke(it, value) }
+                .onFailure { e -> warnFlowOnce("setValue", "StateFlow.setValue failed: ${e.message}", e) }
+        }
+    }
+
+    fun toReadonlyStateFlow(): Any? = real?.let { flow ->
+        val ctor = ctorReadonlyStateFlow
+        if (ctor == null) {
+            warnFlowOnce("ctorReadonlyStateFlow", "ReadonlyStateFlow constructor (1 or 2 args) not found")
+            return null
+        }
+        runCatching {
+            when (ctor.parameterCount) {
+                1 -> ctor.newInstance(flow)
+                2 -> ctor.newInstance(flow, null)
+                else -> null
+            }
+        }.onFailure { e ->
+            warnFlowOnce("newReadonlyStateFlow", "ReadonlyStateFlow instantiation failed: ${e.message}", e)
+        }.getOrNull()
+    }
 
     fun toMutableStateFlow(): Any? = real
 }
@@ -176,8 +219,20 @@ internal class FlowCompat(private val classes: CommonClassUtils) {
         stateFlow: IStateFlowCompat<T>,
         consumer: Consumer<T>
     ): Any? {
-        if (scope == null || collectContext == null || stateFlow.real == null) return null
-        return runCatching { metCollectFlow?.invoke(null, scope, collectContext, stateFlow.real, consumer) }.getOrNull()
+        if (scope == null || stateFlow.real == null) return null
+        val effectiveContext = collectContext ?: emptyCoroutineContext
+        if (effectiveContext == null) {
+            warnFlowOnce("collectContext", "collectFlow skipped: emptyCoroutineContext unavailable")
+            return null
+        }
+        val method = metCollectFlow
+        if (method == null) {
+            warnFlowOnce("metCollectFlow", "JavaAdapterKt.collectFlow(CoroutineScope, ...) not found")
+            return null
+        }
+        return runCatching { method.invoke(null, scope, effectiveContext, stateFlow.real, consumer) }
+            .onFailure { e -> warnFlowOnce("invokeCollectFlow", "collectFlow invoke failed: ${e.message}", e) }
+            .getOrNull()
     }
 
     fun <T> viewCollectFlow(
@@ -187,7 +242,19 @@ internal class FlowCompat(private val classes: CommonClassUtils) {
         consumer: Consumer<T>
     ): Any? {
         if (stateFlow.real == null) return null
-        return runCatching { metViewCollectFlow?.invoke(null, view, stateFlow.real, consumer, collectContext) }.getOrNull()
+        val effectiveContext = collectContext ?: emptyCoroutineContext
+        if (effectiveContext == null) {
+            warnFlowOnce("viewCollectContext", "viewCollectFlow skipped: collectContext and emptyCoroutineContext unavailable")
+            return null
+        }
+        val method = metViewCollectFlow
+        if (method == null) {
+            warnFlowOnce("metViewCollectFlow", "JavaAdapterKt.collectFlow(View, ...) not found")
+            return null
+        }
+        return runCatching { method.invoke(null, view, stateFlow.real, consumer, effectiveContext) }
+            .onFailure { e -> warnFlowOnce("invokeViewCollectFlow", "viewCollectFlow invoke failed: ${e.message}", e) }
+            .getOrNull()
     }
 
     fun <A, B, R> combineFlows(
