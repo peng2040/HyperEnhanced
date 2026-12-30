@@ -139,7 +139,7 @@ fun systemFeatureMasterEnabled(featureId: String, prefs: ModulePreferences): Boo
     SystemFeatureIds.SYSTEM_PURIFY -> prefs.systemPurifyMasterEnabled
     SystemFeatureIds.SCHEDULE_REMINDER -> prefs.scheduleMasterEnabled
     SystemFeatureIds.SUPER_LYRIC -> prefs.superLyricMasterEnabled
-    SystemFeatureIds.XIAOAI_MCP -> prefs.xiaoAiMasterEnabled
+    SystemFeatureIds.XIAOAI_MCP -> true
     else -> false
 }
 
@@ -164,8 +164,7 @@ fun withSystemFeatureMasterEnabled(
         prefs.copy(scheduleMasterEnabled = enabled)
     SystemFeatureIds.SUPER_LYRIC ->
         prefs.copy(superLyricMasterEnabled = enabled)
-    SystemFeatureIds.XIAOAI_MCP ->
-        prefs.copy(xiaoAiMasterEnabled = enabled)
+    SystemFeatureIds.XIAOAI_MCP -> prefs
     else -> prefs
 }
 
@@ -250,7 +249,7 @@ fun countSystemFeatureActive(
         SystemFeatureIds.SUPER_LYRIC ->
             if (prefs.superLyricMasterEnabled && prefs.systemMasterEnabled && prefs.superLyricSystemServiceEnabled) 1 else 0
         SystemFeatureIds.XIAOAI_MCP ->
-            if (prefs.xiaoAiMasterEnabled && env?.xiaoAiInstalled != false) 1 else 0
+            if (env?.xiaoAiInstalled != false) 1 else 0
         else -> 0
     }
 }

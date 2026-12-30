@@ -139,6 +139,10 @@ internal fun SystemFeatureDetailScreen(
 
     var pendingRestart by remember { mutableStateOf<FeatureRestartRequest?>(null) }
     var showUnlockProtectedSchemesDialog by remember { mutableStateOf(false) }
+    val isXiaoAiMcp = featureId == SystemFeatureIds.XIAOAI_MCP
+    var mcpState by remember(featureId) {
+        mutableStateOf(if (isXiaoAiMcp) onGetXiaoAiMcpState() else XiaoAiMcpUiState())
+    }
 
     val featureMasterEnabled = systemFeatureMasterEnabled(featureId, prefs)
     val activeSubCount = countSystemFeatureActive(featureId, prefs, env)
@@ -285,6 +289,28 @@ internal fun SystemFeatureDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "feature_hero_card") {
+                    if (isXiaoAiMcp) {
+                        AppDetailHeroCard(
+                            visualState = if (mcpState.running) HyperHeroVisualState.ACTIVE else HyperHeroVisualState.DISABLED,
+                            title = if (mcpState.running) "服务运行中" else "服务已停止",
+                            statusLabel = if (mcpState.running) "监听中" else "未启动",
+                            subtitle = mcpState.endpointUrl,
+                            onRefreshEnv = {
+                                mcpState = onGetXiaoAiMcpState()
+                                onRefreshEnv()
+                            },
+                            onToggleAreaClick = {
+                                haptics.tick()
+                                val next = !mcpState.running
+                                onToggleXiaoAiMcpService(next)
+                                mcpState = mcpState.copy(running = next)
+                            },
+                            toggleAreaContentDescription = if (mcpState.running) "停止本机 MCP 服务" else "启动本机 MCP 服务",
+                            statusHint = null,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        return@item
+                    }
                     val exactEnvMatch = remember(scopePackages, env, verifiedVersion, isPlaceholder) {
                         if (isPlaceholder || env == null || scopePackages.isEmpty()) false
                         else scopePackages.all { pkg ->
@@ -1325,7 +1351,6 @@ internal fun SystemFeatureDetailScreen(
                     SystemFeatureIds.XIAOAI_MCP -> {
                         item { HyperSmallTitle(text = "本机 MCP 服务（超级小爱工具桥）") }
                         item {
-                            var mcpState by remember { mutableStateOf(onGetXiaoAiMcpState()) }
                             HyperCeilerCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
