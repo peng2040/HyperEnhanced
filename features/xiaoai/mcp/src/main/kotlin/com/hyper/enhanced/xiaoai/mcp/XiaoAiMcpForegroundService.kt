@@ -49,23 +49,11 @@ class XiaoAiMcpForegroundService : Service() {
     private fun startServerIfNeeded() {
         if (serverEngine?.isRunning == true) return
         val token = XiaoAiMcpConfig.getOrCreateBearerToken(this)
+        val provider = toolProviderFactory?.invoke(applicationContext) ?: buildFallbackProvider(applicationContext)
         val engine = XiaoAiMcpServerEngine(
             port = XiaoAiMcpConfig.FIXED_PORT,
             bearerToken = token,
-            listMusicAppsProvider = {
-                XiaoAiMusicSourceScanner.scanEffectiveCustomMusicApps(
-                    context = applicationContext,
-                    includePackages = emptySet(),
-                    excludePackages = emptySet()
-                ).map { app ->
-                    McpMusicAppItem(
-                        packageName = app.packageName,
-                        label = app.label,
-                        versionName = app.versionName,
-                        autoDetected = app.autoDetected
-                    )
-                }
-            }
+            toolProvider = provider
         )
         try {
             engine.start()
@@ -74,6 +62,43 @@ class XiaoAiMcpForegroundService : Service() {
             HyperLog.e(TAG, "Failed to start MCP foreground server: ${t.message}", t)
             stopSelf()
         }
+    }
+
+    private fun buildFallbackProvider(appCtx: Context): XiaoAiMcpToolProvider {
+        val listApps: () -> List<McpMusicAppItem> = {
+            XiaoAiMusicSourceScanner.scanEffectiveCustomMusicApps(
+                context = appCtx,
+                includePackages = emptySet(),
+                excludePackages = emptySet()
+            ).map { app ->
+                McpMusicAppItem(
+                    packageName = app.packageName,
+                    label = app.label,
+                    versionName = app.versionName,
+                    autoDetected = app.autoDetected
+                )
+            }
+        }
+        return DefaultXiaoAiMcpToolProvider(
+            listApps = listApps,
+            playAction = { query, song, artist, pkg ->
+                XiaoAiMcpLocalMusicDispatcher.play(
+                    context = appCtx,
+                    targetPackage = pkg,
+                    query = query,
+                    song = song,
+                    artist = artist,
+                    availableApps = listApps
+                )
+            },
+            resumeAction = { pkg ->
+                XiaoAiMcpLocalMusicDispatcher.resume(
+                    context = appCtx,
+                    targetPackage = pkg,
+                    availableApps = listApps
+                )
+            }
+        )
     }
 
     private fun stopServerAndSelf() {
@@ -111,6 +136,13 @@ class XiaoAiMcpForegroundService : Service() {
 
         const val ACTION_START = "com.hyper.enhanced.action.START_XIAOAI_MCP"
         const val ACTION_STOP = "com.hyper.enhanced.action.STOP_XIAOAI_MCP"
+
+        @Volatile
+        private var toolProviderFactory: ((Context) -> XiaoAiMcpToolProvider)? = null
+
+        fun setToolProviderFactory(factory: ((Context) -> XiaoAiMcpToolProvider)?) {
+            toolProviderFactory = factory
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, XiaoAiMcpForegroundService::class.java).apply {

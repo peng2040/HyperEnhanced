@@ -1,6 +1,9 @@
 package com.hyper.enhanced.xiaoai.mcp
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,26 +33,96 @@ class XiaoAiMcpServerEngineTest {
     }
 
     @Test
-    fun rejectsUnauthorizedRequestsAndServesInitializeListAndCall() {
+    fun rejectsUnauthorizedRequestsAndServesAllEightTools() {
         val token = "test-secret-token"
+        val fakeProvider = object : XiaoAiMcpToolProvider {
+            private var alarmState = McpAlarmStatus(
+                morningEnabled = true,
+                morningLeadMinutes = 40,
+                noonEnabled = true,
+                noonLeadMinutes = 25,
+                countdownEnabled = true,
+                countdownLeadMinutes = 30,
+                lastSyncedMorning = "2026-12-31 07:20",
+                lastSyncSummary = "synced"
+            )
+
+            override fun listMusicApps(): List<McpMusicAppItem> = listOf(
+                McpMusicAppItem(
+                    packageName = "com.salt.music",
+                    label = "椒盐音乐",
+                    versionName = "10.0.0",
+                    autoDetected = true
+                )
+            )
+
+            override fun playMusic(
+                query: String,
+                song: String,
+                artist: String,
+                targetPackage: String?
+            ): McpMusicPlayOutcome = McpMusicPlayOutcome(
+                dispatched = true,
+                targetPackage = targetPackage ?: "com.salt.music",
+                strategy = "play_from_search",
+                message = "playing:$artist $song $query".trim()
+            )
+
+            override fun resumeMusic(targetPackage: String?): McpMusicPlayOutcome =
+                McpMusicPlayOutcome(
+                    dispatched = true,
+                    targetPackage = targetPackage ?: "com.salt.music",
+                    strategy = "media_button_play",
+                    message = "resumed"
+                )
+
+            override suspend fun getScheduleForDay(dayOffset: Int): List<McpCourseItem> =
+                if (dayOffset == 1) {
+                    listOf(
+                        McpCourseItem(
+                            title = "高等数学",
+                            location = "教A-201",
+                            teacher = "张教授",
+                            startTime = "08:00",
+                            endTime = "09:40",
+                            dayOfWeek = 4
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+
+            override suspend fun getNextClass(): McpCourseItem = McpCourseItem(
+                title = "大学物理",
+                location = "教B-302",
+                startTime = "10:00",
+                endTime = "11:40",
+                dayOfWeek = 3
+            )
+
+            override fun getAlarmStatus(): McpAlarmStatus = alarmState
+
+            override fun updateAlarmConfig(patch: McpAlarmPatch): McpAlarmStatus {
+                alarmState = alarmState.copy(
+                    morningEnabled = patch.morningEnabled ?: alarmState.morningEnabled,
+                    morningLeadMinutes = patch.morningLeadMinutes ?: alarmState.morningLeadMinutes,
+                    noonEnabled = patch.noonEnabled ?: alarmState.noonEnabled,
+                    noonLeadMinutes = patch.noonLeadMinutes ?: alarmState.noonLeadMinutes,
+                    countdownEnabled = patch.countdownEnabled ?: alarmState.countdownEnabled,
+                    countdownLeadMinutes = patch.countdownLeadMinutes ?: alarmState.countdownLeadMinutes
+                )
+                return alarmState
+            }
+        }
+
         val engine = XiaoAiMcpServerEngine(
             port = 0,
             bearerToken = token,
-            listMusicAppsProvider = {
-                listOf(
-                    McpMusicAppItem(
-                        packageName = "com.salt.music",
-                        label = "椒盐音乐",
-                        versionName = "10.0.0",
-                        autoDetected = true
-                    )
-                )
-            }
+            toolProvider = fakeProvider
         )
         val boundPort = engine.start()
         val endpoint = XiaoAiMcpConfig.endpointUrl(boundPort)
         try {
-            // 1. Missing token -> 401
             val initBody = """
                 {
                   "jsonrpc": "2.0",
@@ -73,7 +146,6 @@ class XiaoAiMcpServerEngineTest {
                 assertEquals(401, resp.code)
             }
 
-            // 2. Wrong token -> 401
             httpClient.newCall(
                 Request.Builder()
                     .url(endpoint)
@@ -85,7 +157,6 @@ class XiaoAiMcpServerEngineTest {
                 assertEquals(401, resp.code)
             }
 
-            // 3. Initialize -> 200 + session id
             var sessionId: String? = null
             httpClient.newCall(
                 Request.Builder()
@@ -97,11 +168,10 @@ class XiaoAiMcpServerEngineTest {
             ).execute().use { resp ->
                 assertEquals(200, resp.code)
                 sessionId = resp.header("Mcp-Session-Id")
-                val bodyText = resp.body.string()
-                assertTrue("initialize response should mention HyperEnhanced: $bodyText", bodyText.contains("HyperEnhanced"))
+                assertTrue(resp.body.string().contains("HyperEnhanced"))
             }
 
-            fun postRpc(payload: String): String {
+            fun postRpc(payload: String): JsonObject {
                 val builder = Request.Builder()
                     .url(endpoint)
                     .header("Authorization", "Bearer $token")
@@ -113,41 +183,70 @@ class XiaoAiMcpServerEngineTest {
                 }
                 httpClient.newCall(builder.build()).execute().use { resp ->
                     assertEquals(200, resp.code)
-                    return resp.body.string()
+                    return json.parseToJsonElement(extractJsonRpcPayload(resp.body.string())).jsonObject
                 }
             }
 
-            // 4. tools/list
-            val listText = postRpc("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")
-            val listPayload = extractJsonRpcPayload(listText)
-            val toolNames = json.parseToJsonElement(listPayload)
-                .jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
+            fun callTool(id: Int, name: String, argumentsJson: String = "{}"): JsonObject {
+                val result = postRpc(
+                    """{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"$name","arguments":$argumentsJson}}"""
+                )["result"]!!.jsonObject
+                assertFalse(result["isError"]?.jsonPrimitive?.content == "true")
+                val text = result["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+                return json.parseToJsonElement(text).jsonObject
+            }
+
+            val listNames = postRpc("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")["result"]!!
+                .jsonObject["tools"]!!.jsonArray
                 .map { it.jsonObject["name"]!!.jsonPrimitive.content }
                 .toSet()
-            assertTrue(toolNames.contains("ping"))
-            assertTrue(toolNames.contains("list_music_apps"))
-
-            // 5. tools/call ping
-            val pingRaw = postRpc("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ping","arguments":{}}}""")
-            val pingResultObj = json.parseToJsonElement(extractJsonRpcPayload(pingRaw))
-                .jsonObject["result"]!!.jsonObject
-            val pingContentText = pingResultObj["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
-            val pingJson = json.parseToJsonElement(pingContentText).jsonObject
-            assertEquals("ok", pingJson["status"]!!.jsonPrimitive.content)
-            assertEquals("HyperEnhanced", pingJson["server"]!!.jsonPrimitive.content)
-
-            // 6. tools/call list_music_apps
-            val appsRaw = postRpc("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_music_apps","arguments":{}}}""")
-            val appsResultObj = json.parseToJsonElement(extractJsonRpcPayload(appsRaw))
-                .jsonObject["result"]!!.jsonObject
-            assertFalse(appsResultObj["isError"]?.jsonPrimitive?.content == "true")
-            val appsContentText = appsResultObj["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
-            val appsJson = json.parseToJsonElement(appsContentText).jsonObject
-            assertEquals("1", appsJson["count"]!!.jsonPrimitive.content)
             assertEquals(
-                "com.salt.music",
-                appsJson["apps"]!!.jsonArray[0].jsonObject["packageName"]!!.jsonPrimitive.content
+                setOf(
+                    "ping",
+                    "list_music_apps",
+                    "play_music",
+                    "resume_music",
+                    "get_schedule",
+                    "get_next_class",
+                    "get_alarm_status",
+                    "update_class_alarm"
+                ),
+                listNames
             )
+
+            assertEquals("ok", callTool(3, "ping")["status"]!!.jsonPrimitive.content)
+            assertEquals("com.salt.music", callTool(4, "list_music_apps")["apps"]!!.jsonArray[0].jsonObject["packageName"]!!.jsonPrimitive.content)
+
+            val playRes = callTool(5, "play_music", """{"song":"七里香","artist":"周杰伦"}""")
+            assertTrue(playRes["dispatched"]!!.jsonPrimitive.boolean)
+            assertEquals("play_from_search", playRes["strategy"]!!.jsonPrimitive.content)
+
+            val resumeFallback = callTool(6, "play_music", """{}""")
+            assertEquals("media_button_play", resumeFallback["strategy"]!!.jsonPrimitive.content)
+
+            val resumeRes = callTool(7, "resume_music", """{"packageName":"com.salt.music"}""")
+            assertTrue(resumeRes["dispatched"]!!.jsonPrimitive.boolean)
+
+            val tomorrow = callTool(8, "get_schedule", """{"dayOffset":1}""")
+            assertEquals(1, tomorrow["count"]!!.jsonPrimitive.int)
+            assertEquals("高等数学", tomorrow["courses"]!!.jsonArray[0].jsonObject["title"]!!.jsonPrimitive.content)
+
+            val nextClass = callTool(9, "get_next_class")
+            assertTrue(nextClass["hasNextClass"]!!.jsonPrimitive.boolean)
+            assertEquals("大学物理", nextClass["course"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+
+            val statusBefore = callTool(10, "get_alarm_status")
+            assertEquals(40, statusBefore["morningLeadMinutes"]!!.jsonPrimitive.int)
+
+            // Verify leadMinutes clamping (999 -> 120) and boolean toggle
+            val updated = callTool(
+                11,
+                "update_class_alarm",
+                """{"morningEnabled":false,"morningLeadMinutes":999,"noonLeadMinutes":1}"""
+            )
+            assertFalse(updated["morningEnabled"]!!.jsonPrimitive.boolean)
+            assertEquals(120, updated["morningLeadMinutes"]!!.jsonPrimitive.int)
+            assertEquals(5, updated["noonLeadMinutes"]!!.jsonPrimitive.int)
         } finally {
             engine.stop()
         }
