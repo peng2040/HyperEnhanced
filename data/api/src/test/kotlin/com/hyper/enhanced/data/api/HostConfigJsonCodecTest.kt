@@ -199,7 +199,18 @@ class HostConfigJsonCodecTest {
         "intentResolverHiddenSharePackages",
         "intentResolverHiddenOpenPackages",
         "intentResolverAllowProtectedSchemes",
-        "intentResolverSchemeRules"
+        "intentResolverSchemeRules",
+        "intentResolverUiHideMiShare",
+        "intentResolverUiHideDirectShare",
+        "intentResolverUiHideResolverRecommend",
+        "intentResolverUiHideTapShare",
+        "intentResolverUiDisableMiAppStoreIntercept",
+        "intentResolverUiUseAospStyle",
+        "intentResolverUiExpandAllApps",
+        "intentResolverUiDisableAutoLaunchSingle",
+        "intentResolverUiShowTargetPackageInfo",
+        "intentResolverUiShowIntentDebugBanner",
+        "intentResolverUiPinnedPackages"
     )
 
     private fun JSONObject.keysSet(): Set<String> = keys().asSequence().toSet()
@@ -208,7 +219,7 @@ class HostConfigJsonCodecTest {
     @Test
     fun defaultPreferences_emitExact181KeysWithExpectedValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
-        assertEquals(190, expectedKeys.size)
+        assertEquals(201, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.getBoolean("globalEnabled"))
@@ -321,13 +332,24 @@ class HostConfigJsonCodecTest {
                 "intentResolverBypassForceMiAppStore",
                 "intentResolverStripTrackingParams",
                 "intentResolverBypassWakePath",
-                "intentResolverAllowProtectedSchemes"
+                "intentResolverAllowProtectedSchemes",
+                "intentResolverUiHideMiShare",
+                "intentResolverUiHideDirectShare",
+                "intentResolverUiHideResolverRecommend",
+                "intentResolverUiHideTapShare",
+                "intentResolverUiDisableMiAppStoreIntercept",
+                "intentResolverUiUseAospStyle",
+                "intentResolverUiExpandAllApps",
+                "intentResolverUiDisableAutoLaunchSingle",
+                "intentResolverUiShowTargetPackageInfo",
+                "intentResolverUiShowIntentDebugBanner"
             ).all { !json.getBoolean(it) },
             true
         )
         assertEquals(0, json.getJSONArray("intentResolverHiddenSharePackages").length())
         assertEquals(0, json.getJSONArray("intentResolverHiddenOpenPackages").length())
         assertEquals(0, json.getJSONArray("intentResolverSchemeRules").length())
+        assertEquals(0, json.getJSONArray("intentResolverUiPinnedPackages").length())
         assertEquals(0, json.getInt("coolapkHiddenBottomNavMask"))
         assertEquals(0L, json.getLong("hostVerboseLogExpiresAtMs"))
     }
@@ -475,5 +497,39 @@ class HostConfigJsonCodecTest {
         val unlockedArr = JSONObject(HostConfigJsonCodec.buildHookConfigJson(unlocked))
             .getJSONArray("intentResolverSchemeRules")
         assertEquals(2, unlockedArr.length())
+    }
+
+    @Test
+    fun intentResolverUiPinnedPackagesPreserveOrderAndRespectThreeLayerGate() {
+        val prefs = ModulePreferences(
+            globalEnabled = true,
+            intentResolver = IntentResolverPrefs(
+                intentResolverMasterEnabled = true,
+                uiHideMiShare = true,
+                uiShowIntentDebugBanner = true,
+                uiPinnedPackages = listOf("com.zeta", "com.alpha", " com.zeta ", "com.beta", " ")
+            )
+        )
+        val enabledJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs))
+        assertTrue(enabledJson.getBoolean("intentResolverUiHideMiShare"))
+        assertTrue(enabledJson.getBoolean("intentResolverUiShowIntentDebugBanner"))
+        assertFalse(enabledJson.getBoolean("intentResolverUiHideDirectShare"))
+        assertEquals(
+            listOf("com.zeta", "com.alpha", "com.beta"),
+            enabledJson.getJSONArray("intentResolverUiPinnedPackages").toStringList()
+        )
+
+        val masterOffJson = JSONObject(
+            HostConfigJsonCodec.buildHookConfigJson(
+                prefs.withIntentResolver(prefs.intentResolver.copy(intentResolverMasterEnabled = false))
+            )
+        )
+        assertFalse(masterOffJson.getBoolean("intentResolverUiHideMiShare"))
+        assertFalse(masterOffJson.getBoolean("intentResolverUiShowIntentDebugBanner"))
+        assertEquals(0, masterOffJson.getJSONArray("intentResolverUiPinnedPackages").length())
+
+        val globalOffJson = JSONObject(HostConfigJsonCodec.buildHookConfigJson(prefs.copy(globalEnabled = false)))
+        assertFalse(globalOffJson.getBoolean("intentResolverUiHideMiShare"))
+        assertEquals(0, globalOffJson.getJSONArray("intentResolverUiPinnedPackages").length())
     }
 }

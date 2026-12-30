@@ -39,7 +39,19 @@ internal data class IntentResolverHookConfig(
     val hiddenSharePackages: Set<String> = emptySet(),
     val hiddenOpenPackages: Set<String> = emptySet(),
     val allowProtectedSystemSchemes: Boolean = false,
-    val schemeRules: Map<String, SchemeRuleSpec> = emptyMap()
+    val schemeRules: Map<String, SchemeRuleSpec> = emptyMap(),
+    // Panel UI options (com.android.intentresolver)
+    val uiHideMiShare: Boolean = false,
+    val uiHideDirectShare: Boolean = false,
+    val uiHideResolverRecommend: Boolean = false,
+    val uiHideTapShare: Boolean = false,
+    val uiDisableMiAppStoreIntercept: Boolean = false,
+    val uiUseAospStyle: Boolean = false,
+    val uiExpandAllApps: Boolean = false,
+    val uiDisableAutoLaunchSingle: Boolean = false,
+    val uiShowTargetPackageInfo: Boolean = false,
+    val uiShowIntentDebugBanner: Boolean = false,
+    val uiPinnedPackages: List<String> = emptyList()
 ) {
     val isSystemEffective: Boolean
         get() = globalEnabled && masterEnabled && (
@@ -50,6 +62,21 @@ internal data class IntentResolverHookConfig(
                 hiddenSharePackages.isNotEmpty() ||
                 hiddenOpenPackages.isNotEmpty() ||
                 schemeRules.isNotEmpty()
+            )
+
+    val isUiEffective: Boolean
+        get() = globalEnabled && masterEnabled && (
+            uiHideMiShare ||
+                uiHideDirectShare ||
+                uiHideResolverRecommend ||
+                uiHideTapShare ||
+                uiDisableMiAppStoreIntercept ||
+                uiUseAospStyle ||
+                uiExpandAllApps ||
+                uiDisableAutoLaunchSingle ||
+                uiShowTargetPackageInfo ||
+                uiShowIntentDebugBanner ||
+                uiPinnedPackages.isNotEmpty()
             )
 
     companion object {
@@ -82,6 +109,16 @@ internal data class IntentResolverHookConfig(
                 if (item.isNotEmpty()) out.add(item)
             }
             return out
+        }
+
+        private fun readOrderedStringList(arr: JSONArray?): List<String> {
+            if (arr == null) return emptyList()
+            val out = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty()) out.add(item)
+            }
+            return out.toList()
         }
 
         private fun readSchemeRules(arr: JSONArray?): Map<String, SchemeRuleSpec> {
@@ -122,7 +159,18 @@ internal data class IntentResolverHookConfig(
                 hiddenSharePackages = readStringSet(json.optJSONArray("intentResolverHiddenSharePackages")),
                 hiddenOpenPackages = readStringSet(json.optJSONArray("intentResolverHiddenOpenPackages")),
                 allowProtectedSystemSchemes = allowProtected,
-                schemeRules = safeRules
+                schemeRules = safeRules,
+                uiHideMiShare = json.optBoolean("intentResolverUiHideMiShare", false),
+                uiHideDirectShare = json.optBoolean("intentResolverUiHideDirectShare", false),
+                uiHideResolverRecommend = json.optBoolean("intentResolverUiHideResolverRecommend", false),
+                uiHideTapShare = json.optBoolean("intentResolverUiHideTapShare", false),
+                uiDisableMiAppStoreIntercept = json.optBoolean("intentResolverUiDisableMiAppStoreIntercept", false),
+                uiUseAospStyle = json.optBoolean("intentResolverUiUseAospStyle", false),
+                uiExpandAllApps = json.optBoolean("intentResolverUiExpandAllApps", false),
+                uiDisableAutoLaunchSingle = json.optBoolean("intentResolverUiDisableAutoLaunchSingle", false),
+                uiShowTargetPackageInfo = json.optBoolean("intentResolverUiShowTargetPackageInfo", false),
+                uiShowIntentDebugBanner = json.optBoolean("intentResolverUiShowIntentDebugBanner", false),
+                uiPinnedPackages = readOrderedStringList(json.optJSONArray("intentResolverUiPinnedPackages"))
             )
         }
     }

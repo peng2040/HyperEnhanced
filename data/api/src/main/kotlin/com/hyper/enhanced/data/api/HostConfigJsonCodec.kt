@@ -178,6 +178,20 @@ object HostConfigJsonCodec {
                 HookJsonKeys.INTENT_RESOLVER_SCHEME_RULES,
                 if (irOk) IntentResolverPrefs.rulesToJsonArray(ir.schemeRules, ir.allowProtectedSystemSchemes) else JSONArray()
             )
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_HIDE_MISHARE, irOk && ir.uiHideMiShare)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_HIDE_DIRECT_SHARE, irOk && ir.uiHideDirectShare)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_HIDE_RESOLVER_RECOMMEND, irOk && ir.uiHideResolverRecommend)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_HIDE_TAP_SHARE, irOk && ir.uiHideTapShare)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_DISABLE_MI_APP_STORE_INTERCEPT, irOk && ir.uiDisableMiAppStoreIntercept)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_USE_AOSP_STYLE, irOk && ir.uiUseAospStyle)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_EXPAND_ALL_APPS, irOk && ir.uiExpandAllApps)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_DISABLE_AUTO_LAUNCH_SINGLE, irOk && ir.uiDisableAutoLaunchSingle)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_SHOW_TARGET_PACKAGE_INFO, irOk && ir.uiShowTargetPackageInfo)
+            .put(HookJsonKeys.INTENT_RESOLVER_UI_SHOW_INTENT_DEBUG_BANNER, irOk && ir.uiShowIntentDebugBanner)
+            .put(
+                HookJsonKeys.INTENT_RESOLVER_UI_PINNED_PACKAGES,
+                if (irOk) JSONArray(IntentResolverPrefs.normalizeOrderedList(ir.uiPinnedPackages)) else JSONArray()
+            )
         return obj
     }
 

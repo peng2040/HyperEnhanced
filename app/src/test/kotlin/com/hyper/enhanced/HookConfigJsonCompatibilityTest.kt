@@ -219,7 +219,18 @@ class HookConfigJsonCompatibilityTest {
         "intentResolverHiddenSharePackages",
         "intentResolverHiddenOpenPackages",
         "intentResolverAllowProtectedSchemes",
-        "intentResolverSchemeRules"
+        "intentResolverSchemeRules",
+        "intentResolverUiHideMiShare",
+        "intentResolverUiHideDirectShare",
+        "intentResolverUiHideResolverRecommend",
+        "intentResolverUiHideTapShare",
+        "intentResolverUiDisableMiAppStoreIntercept",
+        "intentResolverUiUseAospStyle",
+        "intentResolverUiExpandAllApps",
+        "intentResolverUiDisableAutoLaunchSingle",
+        "intentResolverUiShowTargetPackageInfo",
+        "intentResolverUiShowIntentDebugBanner",
+        "intentResolverUiPinnedPackages"
     )
 
     private fun JSONObject.keysSet(): Set<String> = keys().asSequence().toSet()
@@ -230,7 +241,7 @@ class HookConfigJsonCompatibilityTest {
     fun defaultPreferences_emitExact45KeysWithExpectedTypesAndValues() {
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(ModulePreferences()))
 
-        assertEquals(190, expectedKeys.size)
+        assertEquals(201, expectedKeys.size)
         assertEquals(expectedKeys, json.keysSet())
 
         assertTrue(json.get("globalEnabled") is Boolean && json.getBoolean("globalEnabled"))

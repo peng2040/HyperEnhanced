@@ -44,6 +44,7 @@ import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
 import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
 import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
+import com.hyper.enhanced.ui.shell.settings.IntentPinnedAppsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
 import com.hyper.enhanced.ui.shell.settings.SchemeManagerScreen
 import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
@@ -348,6 +349,10 @@ fun HyperEnhancedRoot(
                                         haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.IntentFilterApps(mode))
                                     },
+                                    onOpenIntentPinnedApps = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.IntentPinnedApps)
+                                    },
                                     onNavigateToRoute = { targetRoute ->
                                         haptics.tap()
                                         navBackStack.navigateToPackage(targetRoute)
@@ -431,6 +436,15 @@ fun HyperEnhancedRoot(
                             entry<HyperRoute.IntentFilterApps>(swipeDismiss = swipeBackDirection) { route ->
                                 IntentFilterAppsScreen(
                                     mode = route.mode,
+                                    prefs = prefs,
+                                    onScanApps = actions::onScanFilterableApps,
+                                    onUpdatePrefs = actions::onUpdatePrefs,
+                                    onShowFeedback = actions::onShowFeedback,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.IntentPinnedApps>(swipeDismiss = swipeBackDirection) {
+                                IntentPinnedAppsScreen(
                                     prefs = prefs,
                                     onScanApps = actions::onScanFilterableApps,
                                     onUpdatePrefs = actions::onUpdatePrefs,

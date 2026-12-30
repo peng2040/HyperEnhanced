@@ -164,7 +164,7 @@ fun totalSystemFeatureCount(featureId: String): Int = when (featureId) {
     SystemFeatureIds.SYSTEM_UI_ICONS -> 3
     SystemFeatureIds.HOME_GESTURE -> 1
     SystemFeatureIds.SYSTEM_TWEAKS -> 2
-    SystemFeatureIds.INTENT_RESOLVER -> 7
+    SystemFeatureIds.INTENT_RESOLVER -> 18
     SystemFeatureIds.PASSKEY -> 4
     SystemFeatureIds.SYSTEM_PURIFY -> 5
     SystemFeatureIds.SCHEDULE_REMINDER -> 7
@@ -271,14 +271,25 @@ fun systemFeatureHealthTargets(
                 }
             }
         SystemFeatureIds.INTENT_RESOLVER ->
-            if (prefs.intentResolver.intentResolverMasterEnabled && prefs.intentResolver.activeFeatureCount() > 0) {
-                listOf(
-                    HealthCheckTarget(
-                        HostCatalogRegistry.PKG_SYSTEM,
-                        HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH
+            if (!prefs.intentResolver.intentResolverMasterEnabled) emptyList()
+            else buildList {
+                if (prefs.intentResolver.hasSystemSideActiveFeatures()) {
+                    add(
+                        HealthCheckTarget(
+                            HostCatalogRegistry.PKG_SYSTEM,
+                            HostCatalogRegistry.KEY_INTENT_RESOLVER_SYSTEM_HEALTH
+                        )
                     )
-                )
-            } else emptyList()
+                }
+                if (prefs.intentResolver.hasUiSideActiveFeatures()) {
+                    add(
+                        HealthCheckTarget(
+                            HostCatalogRegistry.PKG_INTENT_RESOLVER,
+                            HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH
+                        )
+                    )
+                }
+            }
         SystemFeatureIds.PASSKEY ->
             if (!prefs.passkeyMasterEnabled) emptyList()
             else buildList {

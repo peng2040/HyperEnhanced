@@ -38,10 +38,44 @@ data class IntentResolverPrefs(
     val hiddenSharePackages: Set<String> = emptySet(),
     val hiddenOpenPackages: Set<String> = emptySet(),
     val allowProtectedSystemSchemes: Boolean = false,
-    val schemeRules: Map<String, SchemeRuleEntry> = emptyMap()
+    val schemeRules: Map<String, SchemeRuleEntry> = emptyMap(),
+    // Panel UI enhancement (com.android.intentresolver) — all optional, default off
+    val uiHideMiShare: Boolean = false,
+    val uiHideDirectShare: Boolean = false,
+    val uiHideResolverRecommend: Boolean = false,
+    val uiHideTapShare: Boolean = false,
+    val uiDisableMiAppStoreIntercept: Boolean = false,
+    val uiUseAospStyle: Boolean = false,
+    val uiExpandAllApps: Boolean = false,
+    val uiDisableAutoLaunchSingle: Boolean = false,
+    val uiShowTargetPackageInfo: Boolean = false,
+    val uiShowIntentDebugBanner: Boolean = false,
+    val uiPinnedPackages: List<String> = emptyList()
 ) {
     fun configuredSchemeRuleCount(): Int =
         schemeRules.values.count { it.action != SchemeRuleAction.ALLOW }
+
+    fun hasSystemSideActiveFeatures(): Boolean =
+        bypassAppLinkVerify ||
+            bypassForceMiAppStore ||
+            stripTrackingParams ||
+            bypassWakePathChecker ||
+            hiddenSharePackages.isNotEmpty() ||
+            hiddenOpenPackages.isNotEmpty() ||
+            configuredSchemeRuleCount() > 0
+
+    fun hasUiSideActiveFeatures(): Boolean =
+        uiHideMiShare ||
+            uiHideDirectShare ||
+            uiHideResolverRecommend ||
+            uiHideTapShare ||
+            uiDisableMiAppStoreIntercept ||
+            uiUseAospStyle ||
+            uiExpandAllApps ||
+            uiDisableAutoLaunchSingle ||
+            uiShowTargetPackageInfo ||
+            uiShowIntentDebugBanner ||
+            uiPinnedPackages.any { it.isNotBlank() }
 
     fun activeFeatureCount(): Int = listOf(
         bypassAppLinkVerify,
@@ -50,7 +84,18 @@ data class IntentResolverPrefs(
         bypassWakePathChecker,
         hiddenSharePackages.isNotEmpty(),
         hiddenOpenPackages.isNotEmpty(),
-        configuredSchemeRuleCount() > 0
+        configuredSchemeRuleCount() > 0,
+        uiHideMiShare,
+        uiHideDirectShare,
+        uiHideResolverRecommend,
+        uiHideTapShare,
+        uiDisableMiAppStoreIntercept,
+        uiUseAospStyle,
+        uiExpandAllApps,
+        uiDisableAutoLaunchSingle,
+        uiShowTargetPackageInfo,
+        uiShowIntentDebugBanner,
+        uiPinnedPackages.any { it.isNotBlank() }
     ).count { it }
 
     companion object {
@@ -99,6 +144,25 @@ data class IntentResolverPrefs(
                     arr.put(obj)
                 }
             return arr
+        }
+
+        fun normalizeOrderedList(raw: Iterable<String>): List<String> {
+            val out = LinkedHashSet<String>()
+            for (item in raw) {
+                val trimmed = item.trim()
+                if (trimmed.isNotEmpty()) out.add(trimmed)
+            }
+            return out.toList()
+        }
+
+        private fun parseOrderedStringList(arr: JSONArray?): List<String> {
+            if (arr == null) return emptyList()
+            val out = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty()) out.add(item)
+            }
+            return out.toList()
         }
 
         private fun parseStringSet(arr: JSONArray?): Set<String> {
@@ -157,6 +221,17 @@ data class IntentResolverPrefs(
                 .put("hiddenOpenPackages", JSONArray(prefs.hiddenOpenPackages.map { it.trim() }.filter { it.isNotEmpty() }.sorted()))
                 .put("allowProtectedSystemSchemes", prefs.allowProtectedSystemSchemes)
                 .put("schemeRules", rulesArr)
+                .put("uiHideMiShare", prefs.uiHideMiShare)
+                .put("uiHideDirectShare", prefs.uiHideDirectShare)
+                .put("uiHideResolverRecommend", prefs.uiHideResolverRecommend)
+                .put("uiHideTapShare", prefs.uiHideTapShare)
+                .put("uiDisableMiAppStoreIntercept", prefs.uiDisableMiAppStoreIntercept)
+                .put("uiUseAospStyle", prefs.uiUseAospStyle)
+                .put("uiExpandAllApps", prefs.uiExpandAllApps)
+                .put("uiDisableAutoLaunchSingle", prefs.uiDisableAutoLaunchSingle)
+                .put("uiShowTargetPackageInfo", prefs.uiShowTargetPackageInfo)
+                .put("uiShowIntentDebugBanner", prefs.uiShowIntentDebugBanner)
+                .put("uiPinnedPackages", JSONArray(normalizeOrderedList(prefs.uiPinnedPackages)))
                 .toString()
         }
 
@@ -178,7 +253,18 @@ data class IntentResolverPrefs(
                     hiddenSharePackages = parseStringSet(obj.optJSONArray("hiddenSharePackages")),
                     hiddenOpenPackages = parseStringSet(obj.optJSONArray("hiddenOpenPackages")),
                     allowProtectedSystemSchemes = obj.optBoolean("allowProtectedSystemSchemes", false),
-                    schemeRules = parseRulesArray(obj.optJSONArray("schemeRules"))
+                    schemeRules = parseRulesArray(obj.optJSONArray("schemeRules")),
+                    uiHideMiShare = obj.optBoolean("uiHideMiShare", false),
+                    uiHideDirectShare = obj.optBoolean("uiHideDirectShare", false),
+                    uiHideResolverRecommend = obj.optBoolean("uiHideResolverRecommend", false),
+                    uiHideTapShare = obj.optBoolean("uiHideTapShare", false),
+                    uiDisableMiAppStoreIntercept = obj.optBoolean("uiDisableMiAppStoreIntercept", false),
+                    uiUseAospStyle = obj.optBoolean("uiUseAospStyle", false),
+                    uiExpandAllApps = obj.optBoolean("uiExpandAllApps", false),
+                    uiDisableAutoLaunchSingle = obj.optBoolean("uiDisableAutoLaunchSingle", false),
+                    uiShowTargetPackageInfo = obj.optBoolean("uiShowTargetPackageInfo", false),
+                    uiShowIntentDebugBanner = obj.optBoolean("uiShowIntentDebugBanner", false),
+                    uiPinnedPackages = parseOrderedStringList(obj.optJSONArray("uiPinnedPackages"))
                 )
             }.getOrDefault(IntentResolverPrefs(intentResolverMasterEnabled = legacyMasterEnabled))
         }

@@ -108,6 +108,7 @@ internal fun SystemFeatureDetailScreen(
     onOpenXiaoAiMusicSources: () -> Unit = {},
     onOpenSchemeManager: () -> Unit = {},
     onOpenIntentFilterApps: (String) -> Unit = {},
+    onOpenIntentPinnedApps: () -> Unit = {},
     onNavigateToRoute: (HyperRoute) -> Unit = {},
     isFirstPartyOnly: Boolean = false,
     onConfirmRestartApp: (String, String) -> Unit
@@ -835,10 +836,140 @@ internal fun SystemFeatureDetailScreen(
                                 )
                             }
                         }
-                        item { HyperSmallTitle(text = "说明与后续规划") }
+                        item { HyperSmallTitle(text = "面板净化") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "隐藏小米互传区域",
+                                    summary = "关闭分享面板中的小米互传卡片并跳过文件枚举绑定（默认关闭）",
+                                    checked = ir.uiHideMiShare,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiHideMiShare = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏直接分享联系人行",
+                                    summary = "隐藏分享面板顶部的常用联系人/直达快捷方式行（默认关闭）",
+                                    checked = ir.uiHideDirectShare,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiHideDirectShare = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏打开方式推荐卡片",
+                                    summary = "移除国行打开方式中的官方推荐置顶卡片，并将对应应用放回普通列表（默认关闭）",
+                                    checked = ir.uiHideResolverRecommend,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiHideResolverRecommend = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "隐藏碰一碰分享预览",
+                                    summary = "跳过分享面板的 TapShare 预览区域渲染（默认关闭）",
+                                    checked = ir.uiHideTapShare,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiHideTapShare = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "禁用应用商店打开方式拦截",
+                                    summary = "阻止 ResolverActivity 将跳转转交至小米应用商店自定义选择页（默认关闭）",
+                                    checked = ir.uiDisableMiAppStoreIntercept,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiDisableMiAppStoreIntercept = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "体验、样式与排序") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "使用 AOSP 原生面板样式",
+                                    summary = "切换为原生系统分享与打开方式布局，减少小米定制组件（重启面板生效，默认关闭）",
+                                    checked = ir.uiUseAospStyle,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiUseAospStyle = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "默认展开全部应用",
+                                    summary = "禁用分享面板与国际版打开方式的默认折叠状态（默认关闭）",
+                                    checked = ir.uiExpandAllApps,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiExpandAllApps = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "禁止单候选自动跳转",
+                                    summary = "即使仅有 1 个匹配应用，也保留打开方式弹窗供确认（默认关闭）",
+                                    checked = ir.uiDisableAutoLaunchSingle,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiDisableAutoLaunchSingle = it)))
+                                    }
+                                )
+                                ArrowPreference(
+                                    title = "分享与打开方式置顶应用排序",
+                                    summary = if (ir.uiPinnedPackages.isEmpty()) {
+                                        "未设置置顶应用，使用系统默认排序"
+                                    } else {
+                                        "已置顶 ${ir.uiPinnedPackages.size} 个应用（按自定义顺序排在最前）"
+                                    },
+                                    enabled = irEnabled,
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenIntentPinnedApps()
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "调试与信息增强") }
+                        item {
+                            HyperCeilerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                HyperSwitchPreference(
+                                    title = "目标图标显示包名与 Activity",
+                                    summary = "在目标名称下方追加包名/短 Activity，长按图标可复制完整组件名（默认关闭）",
+                                    checked = ir.uiShowTargetPackageInfo,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiShowTargetPackageInfo = it)))
+                                    }
+                                )
+                                HyperSwitchPreference(
+                                    title = "面板顶部显示 Intent 调试横幅",
+                                    summary = "展示 Action、Scheme、Data、MIME、来源包名与 Flags，点击即可复制（默认关闭）",
+                                    checked = ir.uiShowIntentDebugBanner,
+                                    enabled = irEnabled,
+                                    onCheckedChange = {
+                                        onUpdatePrefs(prefs.withIntentResolver(ir.copy(uiShowIntentDebugBanner = it)))
+                                    }
+                                )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "说明") }
                         item {
                             FeatureNoteCard(
-                                text = "当前里程碑 2 已落地系统框架（system）侧规则引擎与全注册 Scheme 管控（参考 ReChronoRain/HyperCeiler AGPL-3.0 思路，首次开启需冷重启手机，规则修改即时热同步）。里程碑 3 将基于 HyperOS 4 真机 APK 精准适配 IntentResolver（com.android.intentresolver）面板 UI 净化、置顶排序与 Intent 调试信息。"
+                                text = "系统框架（system）侧规则引擎与全注册 Scheme 管控需冷重启手机首次生效；IntentResolver（com.android.intentresolver）面板 UI 增强全部为独立可选项、默认关闭，基于 HyperOS 4 真机 APK 真实类名与字段适配，未开启任何 UI 项时不挂载面板 Hook。"
                             )
                         }
                     }

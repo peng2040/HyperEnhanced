@@ -29,6 +29,9 @@ sealed interface HyperRoute : NavKey {
     data class IntentFilterApps(val mode: String) : HyperRoute
 
     @Serializable
+    data object IntentPinnedApps : HyperRoute
+
+    @Serializable
     data class DeveloperOptions(
         val initialTag: String = "",
         val initialSection: Int = 0

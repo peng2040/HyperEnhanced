@@ -154,7 +154,8 @@ object HostCatalogRegistry {
         PKG_SYSTEMUI,
         PKG_SETTINGS,
         PKG_SECURITY_CENTER,
-        PKG_MIUI_HOME
+        PKG_MIUI_HOME,
+        PKG_INTENT_RESOLVER
     )
 
     val CORE_HOSTS: List<HostCatalogEntry> = listOf(
@@ -228,7 +229,7 @@ object HostCatalogRegistry {
             packageName = PKG_INTENT_RESOLVER,
             displayName = "IntentResolver",
             keywords = listOf("intentresolver", "分享", "打开方式", "scheme", "chooser", "resolver"),
-            deConfigSupported = false
+            deConfigSupported = true
         ),
         HostCatalogEntry(
             packageName = PKG_FANQIE,
@@ -533,5 +534,16 @@ object HostCatalogRegistry {
         const val INTENT_RESOLVER_HIDDEN_OPEN_PACKAGES = "intentResolverHiddenOpenPackages"
         const val INTENT_RESOLVER_ALLOW_PROTECTED_SCHEMES = "intentResolverAllowProtectedSchemes"
         const val INTENT_RESOLVER_SCHEME_RULES = "intentResolverSchemeRules"
+        const val INTENT_RESOLVER_UI_HIDE_MISHARE = "intentResolverUiHideMiShare"
+        const val INTENT_RESOLVER_UI_HIDE_DIRECT_SHARE = "intentResolverUiHideDirectShare"
+        const val INTENT_RESOLVER_UI_HIDE_RESOLVER_RECOMMEND = "intentResolverUiHideResolverRecommend"
+        const val INTENT_RESOLVER_UI_HIDE_TAP_SHARE = "intentResolverUiHideTapShare"
+        const val INTENT_RESOLVER_UI_DISABLE_MI_APP_STORE_INTERCEPT = "intentResolverUiDisableMiAppStoreIntercept"
+        const val INTENT_RESOLVER_UI_USE_AOSP_STYLE = "intentResolverUiUseAospStyle"
+        const val INTENT_RESOLVER_UI_EXPAND_ALL_APPS = "intentResolverUiExpandAllApps"
+        const val INTENT_RESOLVER_UI_DISABLE_AUTO_LAUNCH_SINGLE = "intentResolverUiDisableAutoLaunchSingle"
+        const val INTENT_RESOLVER_UI_SHOW_TARGET_PACKAGE_INFO = "intentResolverUiShowTargetPackageInfo"
+        const val INTENT_RESOLVER_UI_SHOW_INTENT_DEBUG_BANNER = "intentResolverUiShowIntentDebugBanner"
+        const val INTENT_RESOLVER_UI_PINNED_PACKAGES = "intentResolverUiPinnedPackages"
     }
 }

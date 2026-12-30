@@ -1,13 +1,11 @@
 package com.hyper.enhanced.intentresolver.hook
 
-import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.hookkit.FeatureHookPlugin
 import com.hyper.enhanced.hookkit.HookRuntimeContext
 
 /**
  * [FeatureHookPlugin] for IntentResolver & Scheme management.
- * Milestone 2 installs the `system_server` rule engine and reserves the
- * `com.android.intentresolver` unit status file for Milestone 3 panel hooks.
+ * Installs the `system_server` rule engine and optional `com.android.intentresolver` panel UI hooks.
  */
 class IntentResolverHookPlugin : FeatureHookPlugin {
     override val pluginId: String = PLUGIN_ID
@@ -16,6 +14,9 @@ class IntentResolverHookPlugin : FeatureHookPlugin {
 
     @Volatile
     private var systemHook: IntentResolverSystemHook? = null
+
+    @Volatile
+    private var uiHook: IntentResolverUiHook? = null
 
     private fun getOrCreateSystemHook(context: HookRuntimeContext): IntentResolverSystemHook {
         systemHook?.let { return it }
@@ -29,27 +30,32 @@ class IntentResolverHookPlugin : FeatureHookPlugin {
         }
     }
 
+    private fun getOrCreateUiHook(context: HookRuntimeContext): IntentResolverUiHook {
+        uiHook?.let { return it }
+        synchronized(this) {
+            uiHook?.let { return it }
+            return IntentResolverUiHook(
+                module = context.module,
+                configStore = context.configStore,
+                statusWriter = context.statusWriter
+            ).also { uiHook = it }
+        }
+    }
+
     override fun onSystemServerStarting(context: HookRuntimeContext) {
         val param = context.systemServerParam ?: return
         getOrCreateSystemHook(context).onSystemServerStarting(param)
     }
 
     override fun onPackageReady(context: HookRuntimeContext) {
-        // Milestone 3 will attach HyperOS 4 IntentResolver UI hooks after inspecting device APK.
-        runCatching {
-            context.statusWriter.writeUnitStatus(
-                packageName = PKG_INTENT_RESOLVER,
-                unitId = UNIT_UI,
-                state = HookHealthState.OK,
-                error = null
-            )
-        }
+        val cl = context.packageReadyParam?.classLoader ?: return
+        getOrCreateUiHook(context).onPackageReady(cl)
     }
 
     companion object {
         const val PLUGIN_ID = "intent-resolver"
-        const val PKG_INTENT_RESOLVER = "com.android.intentresolver"
+        const val PKG_INTENT_RESOLVER = IntentResolverUiHook.PKG_INTENT_RESOLVER
         const val UNIT_SYSTEM = IntentResolverSystemHook.UNIT_SYSTEM
-        const val UNIT_UI = "intentresolver_ui"
+        const val UNIT_UI = IntentResolverUiHook.UNIT_UI
     }
 }

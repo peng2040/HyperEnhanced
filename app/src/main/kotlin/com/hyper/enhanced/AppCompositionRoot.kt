@@ -346,7 +346,8 @@ object AppCompositionRoot {
             HealthProbeSpec(
                 healthKey = HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH,
                 unitId = "intentresolver_ui",
-                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_INTENT_RESOLVER, "intentresolver_ui")
+                ceStatusPath = HookConfigKeys.hostCeStatusPath(HostCatalogRegistry.PKG_INTENT_RESOLVER, "intentresolver_ui"),
+                deStatusPath = HookConfigKeys.hostDeStatusPath(HostCatalogRegistry.PKG_INTENT_RESOLVER, "intentresolver_ui")
             )
         )
 

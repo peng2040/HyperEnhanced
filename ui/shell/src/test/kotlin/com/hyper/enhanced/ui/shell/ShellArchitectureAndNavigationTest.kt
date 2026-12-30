@@ -61,6 +61,7 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.SystemFeature(SystemFeatureIds.INTENT_RESOLVER),
             HyperRoute.SchemeManager,
             HyperRoute.IntentFilterApps("share"),
+            HyperRoute.IntentPinnedApps,
             HyperRoute.ThemeSettings,
             HyperRoute.XiaoAiMusicSources,
             HyperRoute.DeveloperOptions(),
@@ -332,7 +333,7 @@ class ShellArchitectureAndNavigationTest {
         val intentEntry = entries.first { it.featureId == SystemFeatureIds.INTENT_RESOLVER }
         assertFalse(intentEntry.isPlaceholder)
         assertEquals(HookBadgeState.DISABLED, intentEntry.badgeState)
-        assertEquals("0/7", intentEntry.badgeText)
+        assertEquals("0/18", intentEntry.badgeText)
         assertEquals(
             1,
             countSystemFeatureActive(
@@ -345,6 +346,24 @@ class ShellArchitectureAndNavigationTest {
                 ),
                 env
             )
+        )
+        val uiOnlyTargets = com.hyper.enhanced.ui.shell.model.systemFeatureHealthTargets(
+            SystemFeatureIds.INTENT_RESOLVER,
+            ModulePreferences(
+                intentResolver = IntentResolverPrefs(
+                    intentResolverMasterEnabled = true,
+                    uiHideMiShare = true
+                )
+            )
+        )
+        assertEquals(
+            listOf(
+                HealthCheckTarget(
+                    HostCatalogRegistry.PKG_INTENT_RESOLVER,
+                    HostCatalogRegistry.KEY_INTENT_RESOLVER_UI_HEALTH
+                )
+            ),
+            uiOnlyTargets
         )
         assertEquals("IntentResolver", hostLogTagForFeature(SystemFeatureIds.INTENT_RESOLVER))
 

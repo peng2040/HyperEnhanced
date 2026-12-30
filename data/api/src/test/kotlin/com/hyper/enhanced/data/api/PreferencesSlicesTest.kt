@@ -162,11 +162,27 @@ class PreferencesSlicesTest {
                     SchemeRuleAction.BY_CALLER,
                     blockedCallers = setOf("com.bad.app")
                 )
-            )
+            ),
+            uiHideMiShare = true,
+            uiShowIntentDebugBanner = true,
+            uiPinnedPackages = listOf("com.zeta", "com.alpha", "com.beta")
         )
         val restored = IntentResolverPrefs.fromStorageJson(IntentResolverPrefs.toStorageJson(original))
         assertEquals(original, restored)
-        assertEquals(4, restored.activeFeatureCount())
+        assertEquals(listOf("com.zeta", "com.alpha", "com.beta"), restored.uiPinnedPackages)
+        assertEquals(7, restored.activeFeatureCount())
         assertEquals(2, restored.configuredSchemeRuleCount())
+        assertTrue(restored.hasSystemSideActiveFeatures())
+        assertTrue(restored.hasUiSideActiveFeatures())
+
+        val uiOnly = IntentResolverPrefs(intentResolverMasterEnabled = true, uiHideDirectShare = true)
+        assertFalse(uiOnly.hasSystemSideActiveFeatures())
+        assertTrue(uiOnly.hasUiSideActiveFeatures())
+        assertEquals(1, uiOnly.activeFeatureCount())
+
+        val sysOnly = IntentResolverPrefs(intentResolverMasterEnabled = true, bypassWakePathChecker = true)
+        assertTrue(sysOnly.hasSystemSideActiveFeatures())
+        assertFalse(sysOnly.hasUiSideActiveFeatures())
+        assertEquals(1, sysOnly.activeFeatureCount())
     }
 }

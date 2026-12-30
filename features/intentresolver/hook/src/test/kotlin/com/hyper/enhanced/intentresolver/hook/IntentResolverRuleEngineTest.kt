@@ -125,4 +125,58 @@ class IntentResolverRuleEngineTest {
         assertTrue(IntentResolverPolicyEvaluator.shouldFilterResolvedTarget(IntentResolverPolicyEvaluator.ACTION_VIEW, "com.xiaomi.market", enabled))
         assertFalse(IntentResolverPolicyEvaluator.shouldFilterResolvedTarget(IntentResolverPolicyEvaluator.ACTION_VIEW, "com.miui.mishare.connectivity", enabled))
     }
+
+    @Test
+    fun uiHookConfigAndUiLogicSupportPinnedOrderAndDebugFormatting() {
+        val cfgOff = IntentResolverHookConfig.fromJsonObject(
+            JSONObject()
+                .put("globalEnabled", true)
+                .put("intentResolverMasterEnabled", true)
+        )
+        assertFalse(cfgOff.isUiEffective)
+        assertFalse(cfgOff.isSystemEffective)
+
+        val cfgUi = IntentResolverHookConfig.fromJsonObject(
+            JSONObject()
+                .put("globalEnabled", true)
+                .put("intentResolverMasterEnabled", true)
+                .put("intentResolverUiHideMiShare", true)
+                .put("intentResolverUiPinnedPackages", JSONArray(listOf("com.z", "com.a", "com.z", " ")))
+        )
+        assertTrue(cfgUi.isUiEffective)
+        assertFalse(cfgUi.isSystemEffective)
+        assertEquals(listOf("com.z", "com.a"), cfgUi.uiPinnedPackages)
+
+        assertEquals(null, IntentResolverUiLogic.compareByPinnedPackages("com.x", "com.y", cfgUi.uiPinnedPackages))
+        assertEquals(-1, IntentResolverUiLogic.compareByPinnedPackages("com.z", "com.a", cfgUi.uiPinnedPackages))
+        assertEquals(1, IntentResolverUiLogic.compareByPinnedPackages("com.x", "com.a", cfgUi.uiPinnedPackages))
+
+        val items = listOf("com.m1" to "M1", "com.a" to "A1", "com.m2" to "M2", "com.z" to "Z1", "com.a" to "A2")
+        val reordered = IntentResolverUiLogic.reorderByPinnedPackages(items, cfgUi.uiPinnedPackages) { it.first }
+        assertEquals(
+            listOf("com.z" to "Z1", "com.a" to "A1", "com.a" to "A2", "com.m1" to "M1", "com.m2" to "M2"),
+            reordered
+        )
+
+        assertEquals(
+            "微信\ncom.tencent.mm/.ui.tools.ShareImgUI",
+            IntentResolverUiLogic.formatTargetDebugLabel(
+                "微信",
+                "com.tencent.mm",
+                "com.tencent.mm.ui.tools.ShareImgUI"
+            )
+        )
+        val banner = IntentResolverUiLogic.formatIntentDebugSummary(
+            action = "android.intent.action.VIEW",
+            scheme = "https",
+            dataUri = "https://example.com/a",
+            mimeType = null,
+            callerPackage = "com.caller.app",
+            flags = 0x10000000
+        )
+        assertTrue(banner.contains("Action: android.intent.action.VIEW"))
+        assertTrue(banner.contains("Data: [https] https://example.com/a"))
+        assertTrue(banner.contains("Caller: com.caller.app"))
+        assertTrue(banner.contains("0x10000000"))
+    }
 }
