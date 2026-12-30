@@ -6,10 +6,11 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import com.hyper.enhanced.data.api.LocalAppIconProvider
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Caches launcher icons loaded from PackageManager behind the pure :data:api
- * [LocalAppIconProvider] interface.
+ * [LocalAppIconProvider] interface with per-package concurrent de-duplication.
  */
 class AndroidAppIconCache(
     private val context: Context,
@@ -18,16 +19,30 @@ class AndroidAppIconCache(
 ) : LocalAppIconProvider {
 
     private val cache = LruCache<String, Bitmap>(maxEntries.coerceAtLeast(8))
+    private val inFlightLocks = ConcurrentHashMap<String, Any>()
+
+    override fun peekCachedAppIconBitmap(packageName: String): Any? {
+        if (packageName.isBlank()) return null
+        return cache.get(packageName)
+    }
 
     override fun loadAppIconBitmap(packageName: String): Any? {
         if (packageName.isBlank()) return null
         cache.get(packageName)?.let { return it }
-        val drawable = runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-        }.getOrNull() ?: return null
-        val bitmap = drawableToBitmap(drawable, iconSizePx)
-        cache.put(packageName, bitmap)
-        return bitmap
+        val lock = inFlightLocks.computeIfAbsent(packageName) { Any() }
+        return try {
+            synchronized(lock) {
+                cache.get(packageName)?.let { return it }
+                val drawable = runCatching {
+                    context.packageManager.getApplicationIcon(packageName)
+                }.getOrNull() ?: return null
+                val bitmap = drawableToBitmap(drawable, iconSizePx)
+                cache.put(packageName, bitmap)
+                bitmap
+            }
+        } finally {
+            inFlightLocks.remove(packageName, lock)
+        }
     }
 
     override fun clearCache() {
@@ -45,7 +60,7 @@ class AndroidAppIconCache(
     }
 
     companion object {
-        const val DEFAULT_MAX_ENTRIES = 64
-        const val DEFAULT_ICON_SIZE_PX = 144
+        const val DEFAULT_MAX_ENTRIES = 256
+        const val DEFAULT_ICON_SIZE_PX = 96
     }
 }

@@ -39,8 +39,31 @@ class RegisteredSchemeScannerDomain(
     private val resolverPort: ScopedPackageResolverPort,
     private val protectedSchemes: Set<String>
 ) {
+    @Volatile
+    private var cachedSchemes: List<ScannedSchemeEntry>? = null
 
-    suspend fun scanRegisteredSchemes(): List<ScannedSchemeEntry> = withContext(Dispatchers.IO) {
+    @Volatile
+    private var cachedSchemesAtMs: Long = 0L
+
+    @Volatile
+    private var cachedFilterableApps: List<ScannedFilterableApp>? = null
+
+    @Volatile
+    private var cachedFilterableAppsAtMs: Long = 0L
+
+    fun invalidateCache() {
+        cachedSchemes = null
+        cachedSchemesAtMs = 0L
+        cachedFilterableApps = null
+        cachedFilterableAppsAtMs = 0L
+    }
+
+    suspend fun scanRegisteredSchemes(forceRefresh: Boolean = false): List<ScannedSchemeEntry> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existing = cachedSchemes
+        if (!forceRefresh && existing != null && (now - cachedSchemesAtMs) in 0L..CACHE_TTL_MS) {
+            return@withContext existing
+        }
         val pm = context.packageManager
         val appMetaCache = HashMap<String, Pair<String, Boolean>>()
 
@@ -80,7 +103,7 @@ class RegisteredSchemeScannerDomain(
             fallbackScanCommonSchemes(pm)
         }
 
-        schemeMap.entries
+        val result = schemeMap.entries
             .map { (scheme, targets) ->
                 val enriched = targets.map { target ->
                     val (label, isSys) = resolveAppMeta(target.packageName)
@@ -98,9 +121,17 @@ class RegisteredSchemeScannerDomain(
                 )
             }
             .sortedWith(compareBy<ScannedSchemeEntry> { it.isProtectedSystem }.thenBy { it.scheme })
+        cachedSchemes = result
+        cachedSchemesAtMs = System.currentTimeMillis()
+        result
     }
 
-    suspend fun scanFilterableApps(): List<ScannedFilterableApp> = withContext(Dispatchers.IO) {
+    suspend fun scanFilterableApps(forceRefresh: Boolean = false): List<ScannedFilterableApp> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existing = cachedFilterableApps
+        if (!forceRefresh && existing != null && (now - cachedFilterableAppsAtMs) in 0L..CACHE_TTL_MS) {
+            return@withContext existing
+        }
         val pm = context.packageManager
         val flags = PackageManager.ResolveInfoFlags.of(0L)
         val intents = listOf(
@@ -130,7 +161,10 @@ class RegisteredSchemeScannerDomain(
                 )
             }
         }
-        collected.values.sortedWith(compareBy({ it.isSystemApp }, { it.label.lowercase() }, { it.packageName }))
+        val result = collected.values.sortedWith(compareBy({ it.isSystemApp }, { it.label.lowercase() }, { it.packageName }))
+        cachedFilterableApps = result
+        cachedFilterableAppsAtMs = System.currentTimeMillis()
+        result
     }
 
     private fun fallbackScanCommonSchemes(
@@ -155,6 +189,7 @@ class RegisteredSchemeScannerDomain(
 
     private companion object {
         const val TAG = "IntentResolver"
+        const val CACHE_TTL_MS = 60_000L
         val FALLBACK_SCHEMES = listOf(
             "http", "https", "market", "mimarket", "tel", "mailto",
             "sms", "smsto", "geo", "content", "file", "package",

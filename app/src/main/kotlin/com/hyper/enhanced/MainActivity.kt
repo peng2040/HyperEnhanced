@@ -522,6 +522,10 @@ class MainActivity : ComponentActivity() {
 
                     override suspend fun onScanFilterableApps(): List<FilterableAppItem> =
                         AppCompositionRoot.scanFilterableApps()
+
+                    override fun onInvalidateAppScanCache() {
+                        AppCompositionRoot.invalidateAppScanCaches()
+                    }
                 }
             }
 

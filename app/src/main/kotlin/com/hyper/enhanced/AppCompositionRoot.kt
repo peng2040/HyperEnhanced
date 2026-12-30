@@ -1199,9 +1199,16 @@ object AppCompositionRoot {
         error = error
     )
 
-    suspend fun scanRegisteredSchemes(): List<RegisteredSchemeItem> {
+    fun invalidateAppScanCaches() {
+        if (initialized.get()) {
+            registeredSchemeScanner.invalidateCache()
+            musicAppScanner.clearCache()
+        }
+    }
+
+    suspend fun scanRegisteredSchemes(forceRefresh: Boolean = false): List<RegisteredSchemeItem> {
         if (!initialized.get()) return emptyList()
-        return registeredSchemeScanner.scanRegisteredSchemes().map { entry ->
+        return registeredSchemeScanner.scanRegisteredSchemes(forceRefresh = forceRefresh).map { entry ->
             RegisteredSchemeItem(
                 scheme = entry.scheme,
                 isProtectedSystem = entry.isProtectedSystem,
@@ -1217,9 +1224,9 @@ object AppCompositionRoot {
         }
     }
 
-    suspend fun scanFilterableApps(): List<FilterableAppItem> {
+    suspend fun scanFilterableApps(forceRefresh: Boolean = false): List<FilterableAppItem> {
         if (!initialized.get()) return emptyList()
-        return registeredSchemeScanner.scanFilterableApps().map { app ->
+        return registeredSchemeScanner.scanFilterableApps(forceRefresh = forceRefresh).map { app ->
             FilterableAppItem(
                 packageName = app.packageName,
                 label = app.label,

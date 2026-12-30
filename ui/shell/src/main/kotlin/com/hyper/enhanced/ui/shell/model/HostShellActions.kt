@@ -30,6 +30,7 @@ interface HostShellActions {
     suspend fun onScanMusicApps(): List<MusicAppCandidate>
     suspend fun onScanRegisteredSchemes(): List<RegisteredSchemeItem> = emptyList()
     suspend fun onScanFilterableApps(): List<FilterableAppItem> = emptyList()
+    fun onInvalidateAppScanCache() {}
 
     fun onOpenDebugDrawer() {}
     fun onRefreshDiagnostics() {

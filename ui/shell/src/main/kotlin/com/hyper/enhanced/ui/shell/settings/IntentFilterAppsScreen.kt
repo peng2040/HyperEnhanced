@@ -3,13 +3,16 @@ package com.hyper.enhanced.ui.shell.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,7 +44,6 @@ import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
@@ -55,11 +58,24 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private val FILTER_APP_TABS = listOf(
+    AppListFilter.USER,
+    AppListFilter.SYSTEM,
+    AppListFilter.SELECTED,
+    AppListFilter.ALL
+)
+private val FILTER_APP_SORTS = listOf(
+    AppListSort.SELECTED_FIRST,
+    AppListSort.NAME_ASC,
+    AppListSort.PACKAGE_ASC
+)
+
 @Composable
 fun IntentFilterAppsScreen(
     mode: String,
     prefs: ModulePreferences,
     onScanApps: suspend () -> List<FilterableAppItem>,
+    onInvalidateScanCache: () -> Unit = {},
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit,
     onBack: () -> Unit
@@ -77,31 +93,41 @@ fun IntentFilterAppsScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
+    var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
+    var refreshToken by remember { mutableIntStateOf(0) }
     var showClearDialog by remember { mutableStateOf(false) }
+
+    val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
+    val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
+    val debouncedQuery = rememberDebouncedQuery(searchQuery)
 
     BackHandler(enabled = searchQuery.isNotEmpty()) {
         searchQuery = ""
     }
 
-    val appsState by produceState<List<FilterableAppItem>?>(initialValue = null, key1 = onScanApps) {
+    val appsState by produceState<List<FilterableAppItem>?>(
+        initialValue = null,
+        key1 = onScanApps,
+        key2 = refreshToken
+    ) {
+        value = null
         value = runCatching { onScanApps() }.getOrDefault(emptyList())
     }
 
     val irPrefs = prefs.intentResolver
     val selectedSet = if (isShareMode) irPrefs.hiddenSharePackages else irPrefs.hiddenOpenPackages
-    val normalizedQuery = searchQuery.trim().lowercase()
 
-    val filteredApps = remember(appsState, normalizedQuery, selectedSet) {
-        val list = appsState.orEmpty()
-        val matched = if (normalizedQuery.isEmpty()) list
-        else list.filter {
-            it.label.lowercase().contains(normalizedQuery) ||
-                it.packageName.lowercase().contains(normalizedQuery)
-        }
-        matched.sortedWith(
-            compareByDescending<FilterableAppItem> { it.packageName in selectedSet }
-                .thenBy { it.isSystemApp }
-                .thenBy { it.label.lowercase() }
+    val filteredApps = remember(appsState, selectedFilter, selectedSort, debouncedQuery, selectedSet) {
+        filterAndSortApps(
+            items = appsState.orEmpty(),
+            filter = selectedFilter,
+            sort = selectedSort,
+            query = debouncedQuery,
+            labelSelector = { it.label },
+            packageSelector = { it.packageName },
+            isSystemSelector = { it.isSystemApp },
+            isSelectedSelector = { it.packageName in selectedSet }
         )
     }
 
@@ -126,17 +152,16 @@ fun IntentFilterAppsScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = { showClearDialog = true },
-                            enabled = selectedSet.isNotEmpty()
+                            onClick = {
+                                haptics.tap()
+                                onInvalidateScanCache()
+                                refreshToken++
+                            }
                         ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "清空屏蔽列表",
-                                tint = if (selectedSet.isNotEmpty()) {
-                                    MiuixTheme.colorScheme.onBackground
-                                } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-                                },
+                                contentDescription = "重新扫描应用",
+                                tint = MiuixTheme.colorScheme.onBackground,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -153,8 +178,7 @@ fun IntentFilterAppsScreen(
                 contentPadding = PaddingValues(
                     top = paddingValues.calculateTopPadding() + 8.dp,
                     bottom = paddingValues.calculateBottomPadding() + 28.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                )
             ) {
                 item(key = "filter_intro") {
                     HyperCeilerCard(
@@ -163,13 +187,31 @@ fun IntentFilterAppsScreen(
                             .padding(horizontal = 12.dp),
                         insideMargin = PaddingValues(16.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "已屏蔽 ${selectedSet.size} 个应用",
-                                style = MiuixTheme.textStyles.headline2,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "已屏蔽 ${selectedSet.size} 个应用",
+                                    style = MiuixTheme.textStyles.headline2,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                if (selectedSet.isNotEmpty()) {
+                                    Text(
+                                        text = "清空",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { showClearDialog = true }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = description,
                                 style = MiuixTheme.textStyles.footnote1,
@@ -177,20 +219,31 @@ fun IntentFilterAppsScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item(key = "filter_search") {
-                    InputField(
+                item(key = "filter_bar") {
+                    AppListFilterBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
                         onSearch = { focusManager.clearFocus() },
-                        expanded = false,
-                        onExpandedChange = {},
-                        label = "搜索应用名或包名",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                        filters = FILTER_APP_TABS,
+                        selectedFilter = selectedFilter,
+                        onSelectFilter = {
+                            haptics.tick()
+                            selectedFilterName = it.name
+                        },
+                        sorts = FILTER_APP_SORTS,
+                        selectedSort = selectedSort,
+                        onSelectSort = {
+                            haptics.tick()
+                            selectedSortName = it.name
+                        },
+                        resultCount = filteredApps.size,
+                        selectedFilterLabelOverride = "已屏蔽",
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 if (appsState == null) {
@@ -217,89 +270,88 @@ fun IntentFilterAppsScreen(
                             insideMargin = PaddingValues(16.dp)
                         ) {
                             Text(
-                                text = "未找到匹配的应用",
+                                text = if (selectedFilter == AppListFilter.SELECTED && selectedSet.isEmpty()) {
+                                    "当前尚未屏蔽任何应用"
+                                } else {
+                                    "未找到匹配的应用"
+                                },
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                         }
                     }
                 } else {
-                    item(key = "filter_list_card") {
-                        HyperCeilerCard(
+                    groupedCardItemsIndexed(
+                        items = filteredApps,
+                        key = { _, app -> app.packageName }
+                    ) { _, app ->
+                        val blocked = app.packageName in selectedSet
+                        val iconBitmap = rememberShellAppIconBitmap(app.packageName)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
+                                .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            filteredApps.forEach { app ->
-                                val blocked = app.packageName in selectedSet
-                                val iconBitmap = rememberShellAppIconBitmap(app.packageName)
-                                Row(
+                            if (iconBitmap != null) {
+                                Image(
+                                    bitmap = iconBitmap,
+                                    contentDescription = app.label,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(neutralBadgeBg),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    if (iconBitmap != null) {
-                                        Image(
-                                            bitmap = iconBitmap,
-                                            contentDescription = app.label,
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(neutralBadgeBg),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Symbol(
-                                                symbol = MiuixIcons.Symbol.Link,
-                                                contentDescription = null,
-                                                tint = MiuixTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = app.label,
-                                            style = MiuixTheme.textStyles.headline2,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MiuixTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = app.packageName,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
-                                    Switch(
-                                        checked = blocked,
-                                        onCheckedChange = { shouldBlock ->
-                                            haptics.tick()
-                                            val next = selectedSet.toMutableSet().apply {
-                                                if (shouldBlock) add(app.packageName) else remove(app.packageName)
-                                            }
-                                            val updatedIr = if (isShareMode) {
-                                                irPrefs.copy(hiddenSharePackages = next)
-                                            } else {
-                                                irPrefs.copy(hiddenOpenPackages = next)
-                                            }
-                                            onUpdatePrefs(prefs.withIntentResolver(updatedIr))
-                                        }
+                                    Symbol(
+                                        symbol = MiuixIcons.Symbol.Link,
+                                        contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = app.label,
+                                    style = MiuixTheme.textStyles.headline2,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = app.packageName,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                            Switch(
+                                checked = blocked,
+                                onCheckedChange = { shouldBlock ->
+                                    haptics.tick()
+                                    val next = selectedSet.toMutableSet().apply {
+                                        if (shouldBlock) add(app.packageName) else remove(app.packageName)
+                                    }
+                                    val updatedIr = if (isShareMode) {
+                                        irPrefs.copy(hiddenSharePackages = next)
+                                    } else {
+                                        irPrefs.copy(hiddenOpenPackages = next)
+                                    }
+                                    onUpdatePrefs(prefs.withIntentResolver(updatedIr))
+                                }
+                            )
                         }
                     }
                 }

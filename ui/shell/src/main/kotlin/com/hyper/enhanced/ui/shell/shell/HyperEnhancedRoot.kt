@@ -420,6 +420,7 @@ fun HyperEnhancedRoot(
                                 XiaoAiMusicSourcesScreen(
                                     prefs = prefs,
                                     onScanApps = actions::onScanMusicApps,
+                                    onInvalidateScanCache = actions::onInvalidateAppScanCache,
                                     onBack = { navBackStack.popSafe() },
                                     onUpdatePrefs = actions::onUpdatePrefs
                                 )
@@ -428,6 +429,8 @@ fun HyperEnhancedRoot(
                                 SchemeManagerScreen(
                                     prefs = prefs,
                                     onScanSchemes = actions::onScanRegisteredSchemes,
+                                    onScanApps = actions::onScanFilterableApps,
+                                    onInvalidateCache = actions::onInvalidateAppScanCache,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onBack = { navBackStack.popSafe() }
@@ -438,6 +441,7 @@ fun HyperEnhancedRoot(
                                     mode = route.mode,
                                     prefs = prefs,
                                     onScanApps = actions::onScanFilterableApps,
+                                    onInvalidateScanCache = actions::onInvalidateAppScanCache,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onBack = { navBackStack.popSafe() }
@@ -447,6 +451,7 @@ fun HyperEnhancedRoot(
                                 IntentPinnedAppsScreen(
                                     prefs = prefs,
                                     onScanApps = actions::onScanFilterableApps,
+                                    onInvalidateScanCache = actions::onInvalidateAppScanCache,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onBack = { navBackStack.popSafe() }

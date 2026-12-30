@@ -28,6 +28,7 @@ interface MusicAppScanner {
 
 interface LocalAppIconProvider {
     fun loadAppIconBitmap(packageName: String): Any?
+    fun peekCachedAppIconBitmap(packageName: String): Any? = null
     fun clearCache()
 }
 

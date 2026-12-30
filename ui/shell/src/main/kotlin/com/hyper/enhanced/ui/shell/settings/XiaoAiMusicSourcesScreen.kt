@@ -3,6 +3,7 @@ package com.hyper.enhanced.ui.shell.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,7 +46,6 @@ import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -61,10 +61,23 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private val MUSIC_SOURCE_FILTERS = listOf(
+    AppListFilter.USER,
+    AppListFilter.SYSTEM,
+    AppListFilter.SELECTED,
+    AppListFilter.ALL
+)
+private val MUSIC_SOURCE_SORTS = listOf(
+    AppListSort.SELECTED_FIRST,
+    AppListSort.NAME_ASC,
+    AppListSort.PACKAGE_ASC
+)
+
 @Composable
 fun XiaoAiMusicSourcesScreen(
     prefs: ModulePreferences,
     onScanApps: suspend () -> List<MusicAppCandidate>,
+    onInvalidateScanCache: () -> Unit = {},
     onBack: () -> Unit,
     onUpdatePrefs: (ModulePreferences) -> Unit
 ) {
@@ -73,13 +86,25 @@ fun XiaoAiMusicSourcesScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
+    var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
+    var refreshToken by remember { mutableIntStateOf(0) }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
+    val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
+    val debouncedQuery = rememberDebouncedQuery(searchQuery)
 
     BackHandler(enabled = searchQuery.isNotEmpty()) {
         searchQuery = ""
     }
 
-    val appsState by produceState<List<MusicAppCandidate>?>(initialValue = null, key1 = onScanApps) {
+    val appsState by produceState<List<MusicAppCandidate>?>(
+        initialValue = null,
+        key1 = onScanApps,
+        key2 = refreshToken
+    ) {
+        value = null
         value = runCatching { onScanApps() }.getOrDefault(emptyList())
     }
 
@@ -99,32 +124,29 @@ fun XiaoAiMusicSourcesScreen(
     val hasManualOverrides =
         prefs.xiaoAiMusicIncludePackages.isNotEmpty() || prefs.xiaoAiMusicExcludePackages.isNotEmpty()
 
-    val normalizedQuery = searchQuery.trim().lowercase()
-    val filteredAutoApps = remember(appsState, normalizedQuery) {
+    val filteredAutoApps = remember(appsState, debouncedQuery) {
         val list = appsState.orEmpty().filter { it.autoDetected }
-        if (normalizedQuery.isEmpty()) list
+        val q = debouncedQuery.trim().lowercase()
+        if (q.isEmpty()) list
         else list.filter {
-            it.label.lowercase().contains(normalizedQuery) ||
-                it.packageName.lowercase().contains(normalizedQuery)
+            it.label.lowercase().contains(q) ||
+                it.packageName.lowercase().contains(q)
         }
     }
-    val filteredOtherApps = remember(appsState, normalizedQuery, prefs.xiaoAiMusicIncludePackages) {
-        val list = appsState.orEmpty().filter { !it.autoDetected }
-        val matched = if (normalizedQuery.isEmpty()) list
-        else list.filter {
-            it.label.lowercase().contains(normalizedQuery) ||
-                it.packageName.lowercase().contains(normalizedQuery)
-        }
-        matched.sortedWith(
-            compareByDescending<MusicAppCandidate> { it.packageName in prefs.xiaoAiMusicIncludePackages }
-                .thenBy { it.label.lowercase() }
-                .thenBy { it.packageName }
+    val filteredOtherApps = remember(appsState, selectedFilter, selectedSort, debouncedQuery, prefs.xiaoAiMusicIncludePackages) {
+        val others = appsState.orEmpty().filter { !it.autoDetected }
+        filterAndSortApps(
+            items = others,
+            filter = selectedFilter,
+            sort = selectedSort,
+            query = debouncedQuery,
+            labelSelector = { it.label },
+            packageSelector = { it.packageName },
+            isSystemSelector = { it.isSystemApp },
+            isSelectedSelector = { it.packageName in prefs.xiaoAiMusicIncludePackages }
         )
     }
 
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val groupedFillColor = MiuixTheme.colorScheme.surfaceContainer
-    val groupedDividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
     val smallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -145,17 +167,16 @@ fun XiaoAiMusicSourcesScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = { showResetDialog = true },
-                            enabled = hasManualOverrides
+                            onClick = {
+                                haptics.tap()
+                                onInvalidateScanCache()
+                                refreshToken++
+                            }
                         ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "恢复默认识别名单",
-                                tint = if (hasManualOverrides) {
-                                    MiuixTheme.colorScheme.onBackground
-                                } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-                                },
+                                contentDescription = "重新扫描应用",
+                                tint = MiuixTheme.colorScheme.onBackground,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -181,26 +202,61 @@ fun XiaoAiMusicSourcesScreen(
                             .padding(horizontal = 12.dp),
                         insideMargin = PaddingValues(16.dp)
                     ) {
-                        Text(
-                            text = "自动识别声明了 MediaSessionService、MediaBrowserService 或音频播放能力的本机应用（如 MD3music），官方 5 家合作应用仍由超级小爱原生列表管理。调整后将自动同步配置，重启超级小爱即可生效。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasManualOverrides) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "已手动补充 ${prefs.xiaoAiMusicIncludePackages.size} · 排除 ${prefs.xiaoAiMusicExcludePackages.size}",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "恢复默认",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { showResetDialog = true }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "自动识别声明了 MediaSessionService、MediaBrowserService 或音频播放能力的本机应用（如 MD3music），官方 5 家合作应用仍由超级小爱原生列表管理。调整后将自动同步配置，重启超级小爱即可生效。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                item(key = "search") {
-                    InputField(
+                item(key = "filter_bar") {
+                    AppListFilterBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
                         onSearch = { focusManager.clearFocus() },
-                        expanded = false,
-                        onExpandedChange = {},
-                        label = "搜索应用名或包名",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                        filters = MUSIC_SOURCE_FILTERS,
+                        selectedFilter = selectedFilter,
+                        onSelectFilter = {
+                            haptics.tick()
+                            selectedFilterName = it.name
+                        },
+                        sorts = MUSIC_SOURCE_SORTS,
+                        selectedSort = selectedSort,
+                        onSelectSort = {
+                            haptics.tick()
+                            selectedSortName = it.name
+                        },
+                        resultCount = filteredOtherApps.size,
+                        selectedFilterLabelOverride = "已启用",
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
@@ -236,7 +292,7 @@ fun XiaoAiMusicSourcesScreen(
                         ) {
                             if (filteredAutoApps.isEmpty()) {
                                 Text(
-                                    text = if (normalizedQuery.isEmpty()) {
+                                    text = if (debouncedQuery.trim().isEmpty()) {
                                         "未自动识别到其他音乐应用，可在下方列表中手动勾选补充"
                                     } else {
                                         "未找到匹配的自动识别音乐应用"
@@ -288,40 +344,24 @@ fun XiaoAiMusicSourcesScreen(
                                 insideMargin = PaddingValues(16.dp)
                             ) {
                                 Text(
-                                    text = "未找到匹配的应用",
+                                    text = if (selectedFilter == AppListFilter.SELECTED && prefs.xiaoAiMusicIncludePackages.isEmpty()) {
+                                        "当前尚未手动勾选其他应用"
+                                    } else {
+                                        "未找到匹配的应用"
+                                    },
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
                         }
                     } else {
-                        val lastIdx = filteredOtherApps.lastIndex
-                        itemsIndexed(
+                        groupedCardItemsIndexed(
                             items = filteredOtherApps,
-                            key = { _, app -> app.packageName }
-                        ) { index, app ->
-                            val isFirst = index == 0
-                            val isLast = index == lastIdx
-                            val shape = RoundedCornerShape(
-                                topStart = if (isFirst) 16.dp else 0.dp,
-                                topEnd = if (isFirst) 16.dp else 0.dp,
-                                bottomStart = if (isLast) 16.dp else 0.dp,
-                                bottomEnd = if (isLast) 16.dp else 0.dp
-                            )
+                            key = { _, app -> app.packageName },
+                            dividerStartPadding = 70.dp
+                        ) { _, app ->
                             val checked = app.packageName in prefs.xiaoAiMusicIncludePackages
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                                    .clip(shape)
-                                    .background(groupedFillColor, shape)
-                                    .padding(
-                                        start = 14.dp,
-                                        end = 14.dp,
-                                        top = if (isFirst) 6.dp else 0.dp,
-                                        bottom = if (isLast) 6.dp else 0.dp
-                                    )
-                            ) {
+                            Box(modifier = Modifier.padding(horizontal = 14.dp)) {
                                 MusicSourceAppRow(
                                     candidate = app,
                                     checked = checked,
@@ -339,15 +379,6 @@ fun XiaoAiMusicSourcesScreen(
                                         )
                                     }
                                 )
-                                if (!isLast) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 56.dp, end = 4.dp)
-                                            .height(0.5.dp)
-                                            .background(groupedDividerColor)
-                                    )
-                                }
                             }
                         }
                     }

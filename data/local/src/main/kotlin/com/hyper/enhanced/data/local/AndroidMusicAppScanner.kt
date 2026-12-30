@@ -29,11 +29,27 @@ class AndroidMusicAppScanner(
         val category: Int
     )
 
+    @Volatile
+    private var cachedApps: List<MusicAppCandidate>? = null
+
+    @Volatile
+    private var cachedAppsAtMs: Long = 0L
+
+    fun clearCache() {
+        cachedApps = null
+        cachedAppsAtMs = 0L
+    }
+
     override suspend fun scanLaunchableApps(): List<MusicAppCandidate> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existing = cachedApps
+        if (existing != null && (now - cachedAppsAtMs) in 0L..CACHE_TTL_MS) {
+            return@withContext existing
+        }
         val pm = context.packageManager
         val rawMap = queryLaunchableApps(pm)
         val autoDetected = queryAutoDetectedMusicPackages(pm, rawMap.values)
-        rawMap.values
+        val result = rawMap.values
             .filter { raw ->
                 raw.packageName !in HostCatalogRegistry.XIAOAI_OFFICIAL_MUSIC_PACKAGES &&
                     raw.packageName != HostCatalogRegistry.PKG_XIAOAI &&
@@ -54,6 +70,9 @@ class AndroidMusicAppScanner(
                     .thenBy { it.label.lowercase() }
                     .thenBy { it.packageName }
             )
+        cachedApps = result
+        cachedAppsAtMs = System.currentTimeMillis()
+        result
     }
 
     private fun queryLaunchableApps(pm: PackageManager): LinkedHashMap<String, RawAppInfo> {
@@ -138,6 +157,7 @@ class AndroidMusicAppScanner(
     }
 
     private companion object {
+        const val CACHE_TTL_MS = 60_000L
         const val ACTION_MEDIA3_SESSION_SERVICE = "androidx.media3.session.MediaSessionService"
         const val ACTION_MEDIA_BROWSER_SERVICE = "android.media.browse.MediaBrowserService"
     }
