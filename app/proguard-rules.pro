@@ -45,3 +45,7 @@
 -keep class com.hyper.enhanced.superlyric.** { *; }
 -dontwarn android.os.ServiceManager
 -dontwarn de.robv.android.xposed.XposedHelpers
+
+# Ktor IntellijIdeaDebugDetector references desktop-only JVM management classes on Android
+-dontwarn java.lang.management.ManagementFactory
+-dontwarn java.lang.management.RuntimeMXBean
