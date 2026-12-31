@@ -251,6 +251,7 @@ class GatewayBackedRootPorts(
             FpCalibrationPortOp.START_MFP_DAEMON -> FpCalibrationOp.START_MFP_DAEMON
             FpCalibrationPortOp.RESTART_MFP_DAEMON -> FpCalibrationOp.RESTART_MFP_DAEMON
             FpCalibrationPortOp.LAUNCH_GOODIX_CALIBRATION -> FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION
+            FpCalibrationPortOp.RESTORE_FACTORY_CALISTATE -> FpCalibrationOp.RESTORE_FACTORY_CALISTATE
         }
         return RootGateway.dispatch(
             RootAction.ManageFpCalibration(op = mapped, profileId = profileId),

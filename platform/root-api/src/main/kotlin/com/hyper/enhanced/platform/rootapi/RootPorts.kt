@@ -128,7 +128,8 @@ enum class FpCalibrationPortOp {
     STOP_MFP_DAEMON,
     START_MFP_DAEMON,
     RESTART_MFP_DAEMON,
-    LAUNCH_GOODIX_CALIBRATION
+    LAUNCH_GOODIX_CALIBRATION,
+    RESTORE_FACTORY_CALISTATE
 }
 
 /** 面向业务的 HE-systemless-API 强类型网关端口。 */

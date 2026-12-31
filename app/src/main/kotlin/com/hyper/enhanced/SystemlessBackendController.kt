@@ -321,6 +321,7 @@ internal class SystemlessBackendController(
 
         // Only remove rule and clear activeProfileId AFTER confirming overlay is unmounted
         val delRuleRes = port.deleteSystemlessMountRule(FP_RULE_ID)
+        val caliStateRes = port.manageFpCalibration(FpCalibrationPortOp.RESTORE_FACTORY_CALISTATE)
         val startRes = port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
         var metaOk = true
         if (current.fpMetaParseError == null) {
@@ -332,7 +333,8 @@ internal class SystemlessBackendController(
             !delRuleRes.isSuccess -> SystemlessOpOutcome(false, "已卸载但删除挂载规则失败：${delRuleRes.outputText}", refreshed)
             !metaOk -> SystemlessOpOutcome(false, "已回滚但更新元数据失败", refreshed)
             !startRes.isSuccess -> SystemlessOpOutcome(false, "已回滚但重启指纹服务失败", refreshed)
-            else -> SystemlessOpOutcome(true, "已回滚出厂校准并恢复物理 persist 视图", refreshed)
+            !caliStateRes.isSuccess -> SystemlessOpOutcome(false, "已回滚出厂校准，但还原 calistate 失败：${caliStateRes.outputText}", refreshed)
+            else -> SystemlessOpOutcome(true, "已回滚出厂校准、还原 calistate=1 并恢复物理 persist 视图", refreshed)
         }
     }
 

@@ -673,5 +673,15 @@ class RootGatewayPolicyTest {
         val launchScript = fakeExecutor.executedCommands.last().single()
         assertTrue(launchScript.contains("""fs == "overlay" || fs == "tmpfs""""))
         assertTrue(launchScript.contains("com.goodix.fingerprint.producttest/.SPMTActivity --ei spmttype 2"))
+
+        val restoreCaliState = RootGateway.dispatch(
+            RootAction.ManageFpCalibration(FpCalibrationOp.RESTORE_FACTORY_CALISTATE),
+            "app_shell"
+        )
+        assertTrue(restoreCaliState.isSuccess)
+        assertEquals(
+            "setprop persist.vendor.sys.fp.calistate 1",
+            fakeExecutor.executedCommands.last().single()
+        )
     }
 }

@@ -424,6 +424,9 @@ object RootGateway {
                 am start --user 0 -n com.goodix.fingerprint.producttest/.SPMTActivity --ei spmttype 2 || am start --user 0 -n com.goodix.fingerprint.producttest/.MainActivity
                 """.trimIndent()
             }
+            FpCalibrationOp.RESTORE_FACTORY_CALISTATE -> {
+                "setprop persist.vendor.sys.fp.calistate 1"
+            }
         }
     }
 
