@@ -9,9 +9,9 @@ plugins {
     base
 }
 
-val moduleId = "he_zygisk"
-val moduleVersion = "1.1.0-RC1"
-val moduleVersionCode = 5
+val moduleId = "he_systemless_api"
+val moduleVersion = "1.2.0-RC1"
+val moduleVersionCode = 6
 val targetAbi = "arm64-v8a"
 val androidPlatform = "android-35"
 val defaultNdkVersion = "27.2.12479018"
@@ -89,7 +89,7 @@ val isWindowsHost = System.getProperty("os.name").lowercase().contains("win")
 val exeExt = if (isWindowsHost) ".exe" else ""
 val apksOutputDir = file("../APKS")
 
-data class ZygiskChannelSpec(
+data class SystemlessChannelSpec(
     val id: String,
     val taskSuffix: String,
     val zipFileName: String,
@@ -100,31 +100,31 @@ data class ZygiskChannelSpec(
 )
 
 val channels = listOf(
-    ZygiskChannelSpec(
+    SystemlessChannelSpec(
         id = "debug",
         taskSuffix = "Debug",
-        zipFileName = "he-zygisk-debug.zip",
+        zipFileName = "HE-systemless-API-debug.zip",
         cmakeBuildType = "RelWithDebInfo",
         stripBinaries = false,
-        propName = "HE-Zygisk Backend (Debug)",
+        propName = "HE-systemless-API (Debug)",
         propVersion = "v$moduleVersion-debug"
     ),
-    ZygiskChannelSpec(
+    SystemlessChannelSpec(
         id = "private-stable",
         taskSuffix = "PrivateStable",
-        zipFileName = "he-zygisk-private-stable.zip",
+        zipFileName = "HE-systemless-API-private-stable.zip",
         cmakeBuildType = "Release",
         stripBinaries = true,
-        propName = "HE-Zygisk Backend (Private Stable)",
+        propName = "HE-systemless-API (Private Stable)",
         propVersion = "v$moduleVersion-private"
     ),
-    ZygiskChannelSpec(
+    SystemlessChannelSpec(
         id = "public-stable",
         taskSuffix = "PublicStable",
-        zipFileName = "he-zygisk-public-stable.zip",
+        zipFileName = "HE-systemless-API-public-stable.zip",
         cmakeBuildType = "Release",
         stripBinaries = true,
-        propName = "HE-Zygisk Backend",
+        propName = "HE-systemless-API",
         propVersion = "v$moduleVersion"
     )
 )
@@ -135,7 +135,7 @@ val packageTasks = channels.map { spec ->
 
     val configureTask = tasks.register<Exec>("configureNative${spec.taskSuffix}") {
         group = "build"
-        description = "Configure CMake (arm64-v8a) for HE-Zygisk channel ${spec.id}"
+        description = "Configure CMake (arm64-v8a) for HE-systemless-API channel ${spec.id}"
         inputs.dir(file("native"))
         outputs.file(cmakeBuildDir.map { it.file("build.ninja") })
         doFirst {
@@ -169,7 +169,7 @@ val packageTasks = channels.map { spec ->
 
     val buildNativeTask = tasks.register<Exec>("buildNative${spec.taskSuffix}") {
         group = "build"
-        description = "Compile arm64-v8a.so and libhe_zygisk_zn.so for HE-Zygisk channel ${spec.id}"
+        description = "Compile arm64-v8a.so and libhe_zygisk_zn.so for HE-systemless-API channel ${spec.id}"
         dependsOn(configureTask)
         inputs.dir(file("native"))
         outputs.files(
@@ -188,7 +188,7 @@ val packageTasks = channels.map { spec ->
         }
     }
 
-    val stageTask = tasks.register("stageZygisk${spec.taskSuffix}") {
+    val stageTask = tasks.register("stageSystemless${spec.taskSuffix}") {
         group = "build"
         description = "Stage KernelSU module layout for channel ${spec.id}"
         dependsOn(buildNativeTask)
@@ -198,6 +198,7 @@ val packageTasks = channels.map { spec ->
             file("module/customize.sh"),
             file("module/post-fs-data.sh"),
             file("module/service.sh"),
+            file("module/systemless_mount.sh"),
             file("module/zn_modules.txt"),
             file("LICENSE")
         )
@@ -216,12 +217,12 @@ val packageTasks = channels.map { spec ->
                 append("version=${spec.propVersion}\n")
                 append("versionCode=$moduleVersionCode\n")
                 append("author=HyperEnhanced\n")
-                append("description=Generic Zygisk v4 + Zygisk Next hyos_runtime native backend for HyperEnhanced (arm64-v8a, Android 15+, GPL-3.0-or-later).\n")
+                append("description=Unified Systemless Partition Overlay/Bind API + Zygisk v4 & Zygisk Next hyos_runtime backend for HyperEnhanced (arm64-v8a, Android 15+, GPL-3.0-or-later).\n")
             }
             File(root, "module.prop").writeText(moduleProp, Charsets.UTF_8)
 
             // Normalize shell scripts & manifest to Unix LF
-            listOf("customize.sh", "post-fs-data.sh", "service.sh", "zn_modules.txt").forEach { name ->
+            listOf("customize.sh", "post-fs-data.sh", "service.sh", "systemless_mount.sh", "zn_modules.txt").forEach { name ->
                 val text = file("module/$name").readText(Charsets.UTF_8).replace("\r\n", "\n")
                 File(root, name).writeText(text, Charsets.UTF_8)
             }
@@ -255,7 +256,7 @@ val packageTasks = channels.map { spec ->
         }
     }
 
-    tasks.register<Zip>("packageZygisk${spec.taskSuffix}") {
+    tasks.register<Zip>("packageSystemless${spec.taskSuffix}") {
         group = "distribution"
         description = "Build and package ${spec.zipFileName} into ../APKS/"
         dependsOn(stageTask)
@@ -270,7 +271,8 @@ val packageTasks = channels.map { spec ->
                 "lib/arm64-v8a/libhe_zygisk_zn.so",
                 "customize.sh",
                 "post-fs-data.sh",
-                "service.sh"
+                "service.sh",
+                "systemless_mount.sh"
             )
             filePermissions { unix("rw-r--r--") }
             dirPermissions { unix("rwxr-xr-x") }
@@ -281,7 +283,8 @@ val packageTasks = channels.map { spec ->
                 "lib/arm64-v8a/libhe_zygisk_zn.so",
                 "customize.sh",
                 "post-fs-data.sh",
-                "service.sh"
+                "service.sh",
+                "systemless_mount.sh"
             )
             filePermissions { unix("rwxr-xr-x") }
             dirPermissions { unix("rwxr-xr-x") }
@@ -289,8 +292,8 @@ val packageTasks = channels.map { spec ->
     }
 }
 
-tasks.register("packageAllZygisk") {
+tasks.register("packageAllSystemless") {
     group = "distribution"
-    description = "Build and package all HE-Zygisk KernelSU ZIP channels into ../APKS/"
+    description = "Build and package all HE-systemless-API KernelSU ZIP channels into ../APKS/"
     dependsOn(packageTasks)
 }

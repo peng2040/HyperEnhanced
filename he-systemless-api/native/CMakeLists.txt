@@ -3,12 +3,12 @@ cmake_minimum_required(VERSION 3.22)
 project(he_zygisk LANGUAGES C CXX)
 
 if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
-    message(FATAL_ERROR "HE-Zygisk backend requires Android arm64-v8a")
+    message(FATAL_ERROR "HE-systemless-API requires Android arm64-v8a")
 endif()
 
-set(HE_MODULE_VERSION "1.1.0-RC1" CACHE STRING "HE-Zygisk module version")
-set(HE_VERSION_CODE "5" CACHE STRING "HE-Zygisk module versionCode")
-set(HE_BUILD_CHANNEL "debug" CACHE STRING "HE-Zygisk build channel")
+set(HE_MODULE_VERSION "1.2.0-RC1" CACHE STRING "HE-systemless-API module version")
+set(HE_VERSION_CODE "6" CACHE STRING "HE-systemless-API module versionCode")
+set(HE_BUILD_CHANNEL "debug" CACHE STRING "HE-systemless-API build channel")
 
 set(HE_ZYGISK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 

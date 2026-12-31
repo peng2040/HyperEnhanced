@@ -26,6 +26,7 @@ enum class ZygiskBackendState {
  */
 data class ZygiskBackendStatus(
     val state: ZygiskBackendState,
+    val moduleId: String = "",
     val moduleVersion: String = "",
     val apiVersion: Int = 0,
     val expectedApiVersion: Int? = null,
@@ -44,6 +45,10 @@ data class ZygiskBackendStatus(
  */
 object ZygiskStatusProbe {
     const val DEFAULT_STATUS_PATH = "/data/system/hyper_enhanced/zygisk_status.json"
+    const val SYSTEMLESS_API_DIR = "/data/system/hyper_enhanced/systemless_api"
+    const val MOUNT_STATUS_PATH = "$SYSTEMLESS_API_DIR/mount_status.json"
+    const val MODULE_ID = "he_systemless_api"
+    const val LEGACY_MODULE_ID = "he_zygisk"
     const val HEALTH_KEY = "zygisk_backend"
 
     private val jsonParser = Json {
@@ -75,6 +80,7 @@ object ZygiskStatusProbe {
             sourcePath = sourcePath
         )
 
+        val moduleId = (obj["moduleId"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val moduleVersion = (obj["moduleVersion"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val apiVersion = (obj["apiVersion"] as? JsonPrimitive)?.intOrNull
             ?: (obj["apiVersion"] as? JsonPrimitive)?.longOrNull?.toInt()
@@ -118,6 +124,7 @@ object ZygiskStatusProbe {
 
         return ZygiskBackendStatus(
             state = state,
+            moduleId = moduleId,
             moduleVersion = moduleVersion,
             apiVersion = apiVersion,
             expectedApiVersion = expectedApiVersion,

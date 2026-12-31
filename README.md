@@ -67,7 +67,7 @@
 - **系统**：已解锁并运行小米 HyperOS 的 Android 设备
 - **Root**：已安装并配置 **KernelSU**
 - **Hook 框架**：已安装 **LSPosed**（支持现代 `libxposed` API）
-- **可选组件**：如计划使用 `he-zygisk` 双运行时原生后端，需安装 **Zygisk Next** 或 **ReZygisk**
+- **可选组件**：如计划使用 `HE-systemless-API`（分区 systemless overlay/bind 覆写与双运行时 Zygisk 后端），需安装 **Zygisk Next** 或 **ReZygisk**
 
 ### 安装与激活步骤
 1. **下载并安装 APK**
@@ -77,8 +77,8 @@
    - 勾选下方推荐的 **11 个第一方系统作用域**（切勿遗漏需要增强的对应宿主）。
 3. **授予 Root 权限**
    - 打开 KernelSU 管理器 → 超级用户 → 授予 **HyperEnhanced** Root 权限。
-4. **（可选）刷入 `he-zygisk` 后端模块**
-   - 在 KernelSU 模块页刷入 `he-zygisk-public-stable.zip` 并重启设备（详见 [he-zygisk/README.md](he-zygisk/README.md)）。
+4. **（可选）刷入 `HE-systemless-API` 模块**
+   - 在 KernelSU 模块页刷入 `HE-systemless-API-public-stable.zip` 并重启设备（详见 [he-systemless-api/README.md](he-systemless-api/README.md)）。
 5. **检查激活状态并重启作用域**
    - 打开 **HyperEnhanced** 主页，确认顶部 Hero 卡片显示 **`已激活` / `工作中`**（副标题显示 `ROOT` 与 `LSPosed` 均就绪）。
    - 修改功能开关后，点击右上角 **电源图标** 按需执行：
@@ -111,7 +111,7 @@
 | **语言与界面** | Kotlin、Jetpack Compose、MIUIX | 声明式 UI、Edge-to-Edge、预测性返回与动态配色 |
 | **Hook 框架** | LSPosed（`libxposed`）、DexKit | 系统与应用 Hook 注入、按需懒加载特征索引与分桶缓存 |
 | **Native 与双运行时** | C++20、Android NDK、CMake、ShadowHook | `:native-runtime` 16KB 页对齐原生库与 HyperOS `hyos_spawner` 适配 |
-| **Zygisk 后端** | `he-zygisk`（独立 Gradle 工程） | 通用双运行时 Zygisk / Zygisk Next 后端与 Companion 状态守护 |
+| **Systemless 与 Zygisk 底座** | `HE-systemless-API`（独立 Gradle 工程） | 声明式分区 overlay/bind 覆写 API 与双运行时 Zygisk / Zygisk Next 后端 |
 | **Root 网关** | KernelSU、`libsu`、`RootGateway` | 最小权限强类型 Root 端口（一次性策略冻结 + 硬性红线） |
 | **解析与诊断** | 纯 JVM RFC 5545 `.ics` 引擎、`RingLogBuffer`、`LogRedactor` | 课表/日程解析、脱敏日志、健康状态聚合与报告导出 |
 | **工程治理** | `build-logic` 约定插件、`:verifyModuleDependencies` | 五层单向依赖 DAG 静态守卫（0 环、0 白名单、0 违规） |
@@ -127,7 +127,7 @@
 - **JDK**：安装并配置 `JAVA_HOME`，直接使用仓库内置的 `gradlew` / `gradlew.bat` 构建（无需手动安装 Gradle）。
 - **Android SDK**：配置 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）环境变量，或在仓库根目录新建 `local.properties` 写入 `sdk.dir=...`（使用正斜杠 `/`），安装对应 Platform、Build-Tools 与 `adb`。
 - **Android NDK 与 CMake**：
-  - 构建 `:app`（含 `:native-runtime`）及 `he-zygisk/` 时**必需**；
+  - 构建 `:app`（含 `:native-runtime`）及 `he-systemless-api/` 时**必需**；
   - 若仅开发或预览 UI，构建纯 UI 模板壳 **`:app-ui:assembleDebug` 无需 NDK、CMake、Root 或 LSPosed**。
 - **网络访问**：首次构建需要拉取依赖，确保可访问 Google Maven、Maven Central 与 JitPack。
 
@@ -181,7 +181,7 @@ HyperEnhanced/
 ├── entry-xposed-public/            # L3：公开版极薄 libxposed 入口（仅第一方系统 Hook）
 ├── app/                            # L4：正式全功能组装壳（AppCompositionRoot + MainActivity + IcsImportActivity）
 ├── app-ui/                         # L4：纯 UI 模板预览壳（com.hyper.enhanced.ui）
-├── he-zygisk/                      # 独立 Gradle 工程：双运行时 Zygisk 后端模块
+├── he-systemless-api/              # 独立 Gradle 工程：HE-systemless-API（分区覆写 + 双运行时 Zygisk 后端）
 ├── tools/hectl/                    # PC 端命令行管理与诊断工具（配套 scripts/hectl.*）
 └── docs/                           # 现行开发、UI 与协作规范文档
 ```
@@ -203,8 +203,8 @@ HyperEnhanced/
 # 构建对外公开稳定版（需先配置独立签名私钥，产物输出至 APKS/HyperEnhanced-public-stable.apk）
 .\gradlew.bat :app:assemblePublicStable --no-daemon
 
-# 打包 he-zygisk 后端模块（在 he-zygisk/ 目录下执行）
-.\gradlew.bat :packageZygiskPublicStable --no-daemon
+# 打包 HE-systemless-API 模块（在 he-systemless-api/ 目录下执行）
+.\gradlew.bat :packageSystemlessPublicStable --no-daemon
 
 # 调用 PC 端 CLI 工具（需 Python 3 + ADB）
 .\scripts\hectl.ps1 --help
@@ -220,7 +220,7 @@ HyperEnhanced/
 - [新增功能开发规范](docs/feature-development-spec.md)
 - [UI 设计与交互规范（MD3 / Apple HIG / WCAG 2.1 AA / Edge-to-Edge）](docs/ui-design-spec.md)
 - [本地多对话协作规范（Git Worktree）](docs/local-worktree-workflow.md)
-- [HE-Zygisk 后端说明](he-zygisk/README.md)
+- [HE-systemless-API 模块说明](he-systemless-api/README.md)
 
 ### 开源合规与社区
 - [第三方开源声明（THIRD_PARTY_NOTICES.md）](THIRD_PARTY_NOTICES.md)

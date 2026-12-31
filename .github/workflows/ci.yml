@@ -102,7 +102,7 @@ jobs:
 
       - name: Ensure gradlew scripts are executable
         shell: bash
-        run: chmod +x ./gradlew ./he-zygisk/gradlew
+        run: chmod +x ./gradlew ./he-systemless-api/gradlew
 
       - name: Configure optional publicStable signing from GitHub Secrets
         shell: bash
@@ -203,11 +203,11 @@ jobs:
           fi
           echo "Verified: publicStable merged manifest omits DebugCommandProvider and third-party/music queries."
 
-      - name: Build Zygisk publicStable package
+      - name: Build HE-systemless-API publicStable package
         shell: bash
         run: |
           set -euo pipefail
-          (cd he-zygisk && ./gradlew :packageZygiskPublicStable --no-daemon)
+          (cd he-systemless-api && ./gradlew :packageSystemlessPublicStable --no-daemon)
 
       - name: Upload signed publicStable artifacts
         if: env.HAS_PUBLIC_KEYSTORE == 'true'
@@ -217,7 +217,7 @@ jobs:
           path: |
             APKS/HyperEnhanced-public-stable.apk
             app-ui/build/outputs/apk/release/app-ui-release.apk
-            APKS/he-zygisk-public-stable.zip
+            APKS/HE-systemless-API-public-stable.zip
           if-no-files-found: error
 
       - name: Upload unsigned companion artifacts (no signing secrets)
@@ -227,7 +227,7 @@ jobs:
           name: hyperenhanced-public-stable-companions
           path: |
             app-ui/build/outputs/apk/release/app-ui-release.apk
-            APKS/he-zygisk-public-stable.zip
+            APKS/HE-systemless-API-public-stable.zip
           if-no-files-found: error
 
       - name: Upload unit test reports on failure

@@ -369,12 +369,20 @@ class DiagnosticsTest {
     @Test
     fun zygiskProbeParsesDualRuntimesBackwardsCompatibly() {
         val status = ZygiskStatusProbe.parse(
-            rawJson = """{"moduleId":"he_zygisk","moduleVersion":"1.1.0-RC1","apiVersion":4,"active":true,"runtimes":["zygisk_v4","hyos_runtime"],"loadedTargets":["health_beacon","hyos_health_beacon"],"ts":202}""",
+            rawJson = """{"moduleId":"he_systemless_api","moduleVersion":"1.2.0-RC1","apiVersion":4,"active":true,"runtimes":["zygisk_v4","hyos_runtime"],"loadedTargets":["health_beacon","hyos_health_beacon"],"ts":202}""",
             expectedApiVersion = 4
         )
         assertEquals(ZygiskBackendState.ACTIVE, status.state)
+        assertEquals("he_systemless_api", status.moduleId)
         assertEquals(listOf("zygisk_v4", "hyos_runtime"), status.runtimes)
         assertEquals(listOf("health_beacon", "hyos_health_beacon"), status.loadedTargets)
+
+        val prev = ZygiskStatusProbe.parse(
+            rawJson = """{"moduleId":"he_zygisk","moduleVersion":"1.1.0-RC1","apiVersion":4,"active":true,"runtimes":["zygisk_v4","hyos_runtime"],"loadedTargets":["health_beacon","hyos_health_beacon"],"ts":201}""",
+            expectedApiVersion = 4
+        )
+        assertEquals(ZygiskBackendState.ACTIVE, prev.state)
+        assertEquals("he_zygisk", prev.moduleId)
 
         val legacy = ZygiskStatusProbe.parse(
             rawJson = """{"moduleVersion":"1.1.0-RC1","apiVersion":4,"active":true,"loadedTargets":["health_beacon"],"ts":201}""",

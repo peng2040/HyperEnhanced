@@ -77,7 +77,7 @@ D:\HyperEnhanced\
   * Android 资源与清单：`strings.xml`、`AndroidManifest.xml`、`app/src/main/resources/META-INF/xposed/*`、`entry-xposed/consumer-rules.pro`、`app/proguard-rules.pro`
   * 公共底座与契约接口：`:core:contract`、`:core:root`、`:core:hook-java`、`:core:ics`、`:platform:root-api`、`:data:api`（`PreferencesSlices` / `HostCatalogRegistry` / `HostConfigJsonCodec`）的公共签名与数据模型
   * 全局注册与声明：`:entry-xposed`（`HyperEnhancedHookEntry.kt`）、`app/.../AppCompositionRoot.kt`、`ui/shell/.../AboutScreen.kt` 开源版权登记区、导航/路由配置
-  * 原生模块：`native-runtime/`、`he-zygisk/`（含原生构建链，尽量避免两个分支同时修改）
+  * 原生模块：`native-runtime/`、`he-systemless-api/`（含原生构建链，尽量避免两个分支同时修改）
 * **严禁误提交本地敏感/产物/参考文件：**
   * `local.properties`、`keystore.properties`、`*.jks`、`*.keystore`、`*.p12`
   * `APKS/`、`references/`、`build/`、`.gradle/`、`.kotlin/`、`.cxx/`
@@ -190,7 +190,7 @@ mkdir -p /d/HyperEnhanced/.issues/fix-minimize_ROOT /d/HyperEnhanced/.issues/bac
 【开发约束】
 1. 只修改本任务相关文件；建议修改范围：<模块/目录/文件列表>。
 2. 保持当前强隔离即可，不需要执行任何 `git` 命令（不要切换分支、commit、merge、rebase 或 push）。
-3. 未经说明不要修改公共文件（settings.gradle.kts、build.gradle.kts、build-logic/、strings.xml、AndroidManifest.xml、:core:contract/:core:root/:core:hook-java/:core:ics/:platform:*/:data:api 公共接口、:entry-xposed 注册入口、AppCompositionRoot.kt、AboutScreen.kt、native-runtime/、he-zygisk/）；如确需改动，请在完成说明中单独列出。
+3. 未经说明不要修改公共文件（settings.gradle.kts、build.gradle.kts、build-logic/、strings.xml、AndroidManifest.xml、:core:contract/:core:root/:core:hook-java/:core:ics/:platform:*/:data:api 公共接口、:entry-xposed 注册入口、AppCompositionRoot.kt、AboutScreen.kt、native-runtime/、he-systemless-api/）；如确需改动，请在完成说明中单独列出。
 4. 默认不要运行 Gradle 全量构建、测试或打包任务；若本次改动较大或涉及跨模块接口，经确认复制 local.properties 后仅可运行单模块编译检查（如 .\gradlew.bat :<module>:compileDebugKotlin）。
 5. 开发完成后，列出本次改动文件、关键逻辑说明、新增/影响的单元测试点与真机验证点，后续 `git status` / `commit` / Review 统一回到主对话处理。
 ```
@@ -250,7 +250,7 @@ git -C D:\HyperEnhanced\main merge-tree --write-tree main fix/minimize_ROOT
 
 【重点审查项】
 1. 范围与卫生：是否夹带无关修改、调试日志、临时 TODO/注释代码，或误提交 local.properties、keystore.properties、*.jks/*.keystore、APKS/、references/、build/、.cxx/、硬编码密钥、.issues 文件。
-2. 公共文件与高冲突区：settings.gradle.kts、build.gradle.kts、strings.xml（重复 key / 硬编码文案）、AndroidManifest.xml（权限 / exported / 组件注册）、Hook 注册入口、AboutScreen.kt 版权登记区、he-zygisk/。
+2. 公共文件与高冲突区：settings.gradle.kts、build.gradle.kts、strings.xml（重复 key / 硬编码文案）、AndroidManifest.xml（权限 / exported / 组件注册）、Hook 注册入口、AboutScreen.kt 版权登记区、he-systemless-api/。
 3. 正确性与 Android/Hook 风险：空安全与边界条件、主线程阻塞、Context/Activity 生命周期泄漏、协程取消与异常遗漏、反射签名/宿主兼容性、Root 权限与 SELinux 边界、已弃用 API 告警。
 4. 接口与跨分支兼容：是否修改 :core:contract / :core:root / :core:hook-java / :core:ics / :platform:* / :data:api 公共签名或共享模型，可能影响其他并行分支或现有调用方。
 5. 单元测试与真机验证覆盖：核心逻辑是否有对应单测，是否明确列出必须真机验证的宿主/Root/Hook 路径。
@@ -341,7 +341,7 @@ git commit -m "fix: <简短语义化说明>"
 ```
 
 **真机冒烟门禁（由 Owner 执行 / 配合主对话抓 logcat）：**
-* 由于本项目包含 LSPosed Hook（`:entry-xposed` / `:features:*:hook`）、KernelSU Root（`:core:root` / `:platform:root-api`）、Rust Runtime 原生层（`:native-runtime`）与 Zygisk（`he-zygisk/`），反射签名、宿主行为、SELinux/Root 权限等均无法仅靠 JVM 单测覆盖。
+* 由于本项目包含 LSPosed Hook（`:entry-xposed` / `:features:*:hook`）、KernelSU Root（`:core:root` / `:platform:root-api`）、Rust Runtime 原生层（`:native-runtime`）与 Zygisk（`he-systemless-api/`），反射签名、宿主行为、SELinux/Root 权限等均无法仅靠 JVM 单测覆盖。
 * **必须完成装包并真机冒烟通过后，再进入阶段 6 清理 Worktree 与归档 Issue**，避免刚删完 Worktree 复现问题又被迫重建。若真机失败，在 `D:\HyperEnhanced\.issues\<对应分支>\` 补建 `type: smoke-failure` 的 Issue 追踪修复。
 
 ---
@@ -386,7 +386,7 @@ mv /d/HyperEnhanced/.issues/fix-minimize_ROOT /d/HyperEnhanced/.issues/archive/f
 * **磁盘空间与 daemon 争抢：** 全局 Gradle 依赖缓存可复用，但每个执行过编译的 Worktree 都会生成独立 `build\` 目录；默认仅在主目录跑全量构建，子目录最多按需跑单模块 `compileDebugKotlin`。
 * **同设备 Debug APK 覆盖：** 若确需在同一台真机并存不同分支打出的 APK，可在本地调试变体临时配置 `applicationIdSuffix` 区分包名（注意勿误提交正式配置）。
 * **Windows 长路径限制：** 保持 `D:\HyperEnhanced\` 层级扁平、分支与 Worktree 目录名简短。
-* **原生模块隔离：** `he-zygisk/` 涉及原生编译产物与 `.cxx/` 缓存，尽量避免多个分支并行改动。
+* **原生模块隔离：** `he-systemless-api/` 涉及原生编译产物与 `.cxx/` 缓存，尽量避免多个分支并行改动。
 
 ---
 
