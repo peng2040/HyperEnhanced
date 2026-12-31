@@ -417,11 +417,11 @@ object RootGateway {
             FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION -> {
                 val qPersist = RootPolicyEngine.shellQuote(fpPersist)
                 """
-                if ! awk -v tgt=$qPersist '${'$'}2 == tgt { fs=${'$'}3 } END { exit (fs == "overlay" ? 0 : 1) }' /proc/mounts; then
+                if ! awk -v tgt=$qPersist '${'$'}2 == tgt { fs=${'$'}3 } END { exit (fs == "overlay" || fs == "tmpfs" ? 0 : 1) }' /proc/mounts; then
                   echo "OVERLAY_NOT_ACTIVE" >&2
                   exit 42
                 fi
-                am start --user 0 -n com.goodix.fingerprint.producttest/.MainActivity || am start --user 0 -n com.goodix.fingerprint.producttest/.CITActivity
+                am start --user 0 -n com.goodix.fingerprint.producttest/.SPMTActivity --ei spmttype 2 || am start --user 0 -n com.goodix.fingerprint.producttest/.MainActivity
                 """.trimIndent()
             }
         }

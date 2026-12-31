@@ -173,7 +173,7 @@ internal class SystemlessBackendController(
         val conf = buildString {
             append("ID=$FP_RULE_ID\n")
             append("ENABLED=1\n")
-            append("MODE=overlay\n")
+            append("MODE=tmpfs_bind\n")
             append("TARGET=$FP_TARGET_DIR\n")
             append("UPPER=$upperPath\n")
             append("OWNER=$FP_OWNER\n")
@@ -197,7 +197,7 @@ internal class SystemlessBackendController(
         if (!applyRes.isSuccess) {
             return@withLock SystemlessOpOutcome(
                 false,
-                applyRes.outputText.ifBlank { "挂载 overlayfs 失败" },
+                applyRes.outputText.ifBlank { "挂载 tmpfs_bind 失败" },
                 readStateUnlocked()
             )
         }
@@ -255,11 +255,11 @@ internal class SystemlessBackendController(
     suspend fun launchFpCalibration(): SystemlessOpOutcome = opMutex.withLock {
         val state = readStateUnlocked()
         if (!state.fpOverlayActive) {
-            return@withLock SystemlessOpOutcome(false, "请先激活一个快照以启用 Overlayfs 隔离", state)
+            return@withLock SystemlessOpOutcome(false, "请先激活一个快照以启用 Systemless 隔离", state)
         }
         val res = port.manageFpCalibration(FpCalibrationPortOp.LAUNCH_GOODIX_CALIBRATION)
         if (res.isSuccess) {
-            SystemlessOpOutcome(true, "已拉起 GFDelmarSetting；校准完成后请返回点击保存快照", state)
+            SystemlessOpOutcome(true, "已拉起小米 CIT 同款售后校准界面；校准完成后请返回点击保存快照", state)
         } else {
             SystemlessOpOutcome(false, res.outputText.ifBlank { "拉起校准界面失败" }, state)
         }
@@ -412,7 +412,7 @@ internal class SystemlessBackendController(
             val cols = line.trim().split(Regex("\\s+"))
             if (cols.size >= 3 && cols[1] == FP_TARGET_DIR) cols[2] else null
         }.lastOrNull()
-        val fpOverlayActive = fpTopFsType == "overlay"
+        val fpOverlayActive = fpTopFsType == "overlay" || fpTopFsType == "tmpfs"
 
         val fpProps = mutableMapOf<String, String>()
         sections["FP_PROPS"]?.forEach { line ->

@@ -217,6 +217,16 @@ ensure_overlay_tmpfs() {
   return 0
 }
 
+copy_dir_mode() {
+  _ref="$1"
+  _dst="$2"
+  _m=$(stat -c %a "$_ref" 2>/dev/null || echo "")
+  case "$_m" in
+    [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) chmod "$_m" "$_dst" 2>/dev/null || true ;;
+    *) chmod 0755 "$_dst" 2>/dev/null || true ;;
+  esac
+}
+
 copy_regular_tree() {
   # Copy regular directories and regular files only (skip overlayfs 0,0 whiteout char devices
   # and avoid copying tmpfs temporary SELinux / trusted.overlay.* xattrs).
@@ -358,7 +368,7 @@ inspect_rule_status() {
         append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "$_en" "true" "mounted" "" "overlay"
         return 0
       fi
-    elif [ "$R_MODE" = "bind" ]; then
+    elif [ "$R_MODE" = "bind" ] || [ "$R_MODE" = "tmpfs_bind" ]; then
       if is_target_mounted "$R_TARGET"; then
         _fs=$(get_top_fstype "$R_TARGET")
         append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "$_en" "true" "mounted" "" "$_fs"
@@ -396,7 +406,7 @@ apply_rule() {
     if is_allowed_target "$R_TARGET"; then
       if [ "$R_MODE" = "overlay" ] && is_overlay_mounted "$R_TARGET"; then
         _act="true"; _fs="overlay"
-      elif [ "$R_MODE" = "bind" ] && is_target_mounted "$R_TARGET"; then
+      elif { [ "$R_MODE" = "bind" ] || [ "$R_MODE" = "tmpfs_bind" ]; } && is_target_mounted "$R_TARGET"; then
         _act="true"; _fs=$(get_top_fstype "$R_TARGET")
       fi
     fi
@@ -404,7 +414,7 @@ apply_rule() {
     return 0
   fi
 
-  if [ "$R_MODE" != "overlay" ] && [ "$R_MODE" != "bind" ]; then
+  if [ "$R_MODE" != "overlay" ] && [ "$R_MODE" != "bind" ] && [ "$R_MODE" != "tmpfs_bind" ]; then
     append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "invalid_config" "unsupported MODE" ""
     return 0
   fi
@@ -487,7 +497,7 @@ apply_rule() {
       append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "error" "failed to create tmpfs staging dirs" ""
       return 0
     }
-    chmod --reference="$R_TARGET" "$_rt_upper" 2>/dev/null || chmod 0755 "$_rt_upper" 2>/dev/null || true
+    copy_dir_mode "$R_TARGET" "$_rt_upper"
     chmod 0755 "$_rt_work" 2>/dev/null || true
 
     if [ -n "$(ls -A "$R_UPPER" 2>/dev/null)" ]; then
@@ -509,6 +519,86 @@ apply_rule() {
     _rc=$?
     if [ "$_rc" -eq 0 ] && is_overlay_mounted "$R_TARGET"; then
       append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "true" "mounted" "" "overlay"
+    else
+      rm -rf "$_rt_root" 2>/dev/null || true
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "mount_failed" "rc=$_rc $_err_out" ""
+    fi
+  elif [ "$R_MODE" = "tmpfs_bind" ]; then
+    if is_target_mounted "$R_TARGET"; then
+      _fs=$(get_top_fstype "$R_TARGET")
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "true" "already_mounted" "" "$_fs"
+      return 0
+    fi
+    if [ ! -d "$R_TARGET" ]; then
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "invalid_config" "tmpfs_bind TARGET must be a directory" ""
+      return 0
+    fi
+    if ! is_allowed_data_path "$R_UPPER"; then
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "rejected" "UPPER not under $SYS_DIR or is symlink" ""
+      return 0
+    fi
+    if [ ! -d "$R_UPPER" ]; then
+      if [ "$R_ALLOW_EMPTY_UPPER" != "1" ]; then
+        append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "missing_upper" "UPPER directory missing" ""
+        return 0
+      fi
+      mkdir -p "$R_UPPER" 2>/dev/null || {
+        append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "error" "failed to mkdir UPPER" ""
+        return 0
+      }
+    fi
+    if [ "$R_ALLOW_EMPTY_UPPER" != "1" ] && [ -z "$(ls -A "$R_UPPER" 2>/dev/null)" ]; then
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "empty_upper" "UPPER is empty and ALLOW_EMPTY_UPPER!=1" ""
+      return 0
+    fi
+    if [ -n "$R_VERIFY_FILE" ]; then
+      if [ -e "$R_UPPER/$R_VERIFY_FILE" ] && [ ! -s "$R_UPPER/$R_VERIFY_FILE" ]; then
+        append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "verify_failed" "UPPER VERIFY_FILE is empty/corrupt" ""
+        return 0
+      fi
+      if [ ! -s "$R_UPPER/$R_VERIFY_FILE" ] && [ ! -s "$R_TARGET/$R_VERIFY_FILE" ]; then
+        append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "verify_failed" "VERIFY_FILE missing or empty" ""
+        return 0
+      fi
+    fi
+
+    if ! ensure_overlay_tmpfs; then
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "tmpfs_mount_failed" "$TMPFS_ERR" ""
+      return 0
+    fi
+
+    _rt_root="$TMPFS_MNT/$R_ID"
+    _rt_bind="$_rt_root/bind"
+    rm -rf "$_rt_root" 2>/dev/null || true
+    mkdir -p "$_rt_bind" 2>/dev/null || {
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "error" "failed to create tmpfs bind dir" ""
+      return 0
+    }
+    if ! copy_regular_tree "$R_TARGET" "$_rt_bind" "1"; then
+      rm -rf "$_rt_root" 2>/dev/null || true
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "error" "failed to seed tmpfs bind from TARGET" ""
+      return 0
+    fi
+    if [ -n "$(ls -A "$R_UPPER" 2>/dev/null)" ]; then
+      if ! copy_regular_tree "$R_UPPER" "$_rt_bind" "1"; then
+        rm -rf "$_rt_root" 2>/dev/null || true
+        append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "error" "failed to apply UPPER onto tmpfs bind" ""
+        return 0
+      fi
+    fi
+    copy_dir_mode "$R_TARGET" "$_rt_bind"
+    if [ -n "$R_OWNER" ]; then
+      chown -R "$R_OWNER" "$_rt_bind" 2>/dev/null || true
+    fi
+    if [ -n "$R_SECONTEXT" ]; then
+      chcon -R "$R_SECONTEXT" "$_rt_bind" 2>/dev/null || true
+    fi
+
+    _err_out=$(mount --bind "$_rt_bind" "$R_TARGET" 2>&1)
+    _rc=$?
+    if [ "$_rc" -eq 0 ] && is_target_mounted "$R_TARGET"; then
+      _fs=$(get_top_fstype "$R_TARGET")
+      append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "true" "mounted" "" "$_fs"
     else
       rm -rf "$_rt_root" 2>/dev/null || true
       append_entry_json "$R_ID" "$R_MODE" "$R_TARGET" "true" "false" "mount_failed" "rc=$_rc $_err_out" ""
@@ -578,17 +668,20 @@ case "$ACTION" in
       exit 3
     fi
     parse_conf "$_conf" || exit 4
-    if [ "$R_MODE" != "overlay" ]; then
-      echo "ERROR: sync only applies to overlay rules" >&2
+    if [ "$R_MODE" = "overlay" ]; then
+      _rt_src="$TMPFS_MNT/$R_ID/upper"
+    elif [ "$R_MODE" = "tmpfs_bind" ]; then
+      _rt_src="$TMPFS_MNT/$R_ID/bind"
+    else
+      echo "ERROR: sync only applies to overlay or tmpfs_bind rules" >&2
       exit 5
     fi
     if ! is_allowed_data_path "$R_UPPER"; then
       echo "ERROR: UPPER not under $SYS_DIR or is symlink" >&2
       exit 6
     fi
-    _rt_upper="$TMPFS_MNT/$R_ID/upper"
-    if [ ! -d "$_rt_upper" ]; then
-      echo "ERROR: runtime tmpfs upper not found for $R_ID" >&2
+    if [ ! -d "$_rt_src" ]; then
+      echo "ERROR: runtime tmpfs dir not found for $R_ID" >&2
       exit 7
     fi
     _stage="${R_UPPER}.sync.$$"
@@ -596,7 +689,7 @@ case "$ACTION" in
     rm -rf "$_stage" "$_old" 2>/dev/null || true
     mkdir -p "$(dirname "$R_UPPER")" "$_stage" || exit 8
     chmod 0755 "$_stage" 2>/dev/null || true
-    if ! copy_regular_tree "$_rt_upper" "$_stage" "1"; then
+    if ! copy_regular_tree "$_rt_src" "$_stage" "1"; then
       rm -rf "$_stage" 2>/dev/null || true
       echo "ERROR: failed to copy regular overlay files" >&2
       exit 9
@@ -633,6 +726,11 @@ case "$ACTION" in
     fi
     if [ "$R_MODE" = "overlay" ]; then
       if is_overlay_mounted "$R_TARGET"; then
+        umount "$R_TARGET" || exit 6
+      fi
+      rm -rf "$TMPFS_MNT/$R_ID" 2>/dev/null || true
+    elif [ "$R_MODE" = "tmpfs_bind" ]; then
+      if is_target_mounted "$R_TARGET"; then
         umount "$R_TARGET" || exit 6
       fi
       rm -rf "$TMPFS_MNT/$R_ID" 2>/dev/null || true

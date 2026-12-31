@@ -664,5 +664,14 @@ class RootGatewayPolicyTest {
         )
         assertTrue(okMount.isSuccess)
         assertTrue(fakeExecutor.executedCommands.last().single().contains("systemless_mount.sh' sync 'fp_calibration'"))
+
+        val launchCali = RootGateway.dispatch(
+            RootAction.ManageFpCalibration(FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION),
+            "app_shell"
+        )
+        assertTrue(launchCali.isSuccess)
+        val launchScript = fakeExecutor.executedCommands.last().single()
+        assertTrue(launchScript.contains("""fs == "overlay" || fs == "tmpfs""""))
+        assertTrue(launchScript.contains("com.goodix.fingerprint.producttest/.SPMTActivity --ei spmttype 2"))
     }
 }
