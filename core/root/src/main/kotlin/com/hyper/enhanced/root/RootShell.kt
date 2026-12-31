@@ -167,7 +167,10 @@ internal object RootShell {
 
     suspend fun writeSystemConfig(
         targetPath: String,
-        content: String
+        content: String,
+        dirMode: String = "700",
+        fileMode: String = "600",
+        keepRootOwner: Boolean = false
     ): RootCommandResult = withContext(Dispatchers.IO) {
         if (!isValidAbsolutePath(targetPath) || !targetPath.startsWith(SYSTEM_CONFIG_ROOT)) {
             return@withContext RootCommandResult(
@@ -178,6 +181,8 @@ internal object RootShell {
             )
         }
 
+        val safeDirMode = if (dirMode.matches(Regex("^[0-7]{3,4}$"))) dirMode else "700"
+        val safeFileMode = if (fileMode.matches(Regex("^[0-7]{3,4}$"))) fileMode else "600"
         val encoded = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val parentDir = targetPath.substringBeforeLast('/')
         val tmpPath = "$parentDir/.he_tmp_${UUID.randomUUID()}"
@@ -189,14 +194,18 @@ internal object RootShell {
         val script = buildString {
             appendLine("set -e")
             appendLine("mkdir -p $qParent")
-            appendLine("chown 1000:1000 $qParent 2>/dev/null || true")
-            appendLine("chmod 700 $qParent")
+            if (!keepRootOwner) {
+                appendLine("chown 1000:1000 $qParent 2>/dev/null || true")
+            }
+            appendLine("chmod $safeDirMode $qParent")
             appendLine("chcon --reference=/data/system $qParent 2>/dev/null || restorecon $qParent 2>/dev/null || true")
             appendLine("cat <<'HE_B64_EOF' | base64 -d > $qTmp")
             encoded.chunked(76).forEach { appendLine(it) }
             appendLine("HE_B64_EOF")
-            appendLine("chown 1000:1000 $qTmp")
-            appendLine("chmod 600 $qTmp")
+            if (!keepRootOwner) {
+                appendLine("chown 1000:1000 $qTmp")
+            }
+            appendLine("chmod $safeFileMode $qTmp")
             appendLine("restorecon $qTmp 2>/dev/null || true")
             appendLine("mv -f $qTmp $qTarget")
         }

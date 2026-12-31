@@ -257,6 +257,8 @@ internal object RootPolicyEngine {
                         } else null
                     }
                     FpCalibrationOp.CLEAR_RUNTIME_CACHE,
+                    FpCalibrationOp.STOP_MFP_DAEMON,
+                    FpCalibrationOp.START_MFP_DAEMON,
                     FpCalibrationOp.RESTART_MFP_DAEMON,
                     FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION -> null
                 }

@@ -3,6 +3,7 @@
  */
 #include "atomic_io.h"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -45,15 +46,18 @@ bool write_atomic_file(const char *dir,
         return false;
     }
 
+    static std::atomic<uint32_t> g_tmp_seq{0};
+    const uint32_t seq = g_tmp_seq.fetch_add(1u, std::memory_order_relaxed);
     const char *prefix = (tmp_prefix && tmp_prefix[0] != '\0') ? tmp_prefix : ".tmp";
     char tmp_path[320]{};
     const int n = std::snprintf(
         tmp_path,
         sizeof(tmp_path),
-        "%s/.%s.%d.tmp",
+        "%s/.%s.%d.%u.tmp",
         dir,
         prefix,
-        static_cast<int>(getpid()));
+        static_cast<int>(getpid()),
+        seq);
     if (n <= 0 || static_cast<size_t>(n) >= sizeof(tmp_path)) {
         return false;
     }

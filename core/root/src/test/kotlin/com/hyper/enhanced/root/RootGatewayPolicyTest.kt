@@ -57,7 +57,10 @@ class RootGatewayPolicyTest {
 
         override suspend fun writeSystemConfig(
             targetPath: String,
-            content: String
+            content: String,
+            dirMode: String,
+            fileMode: String,
+            keepRootOwner: Boolean
         ): RootCommandResult {
             writtenSystem += targetPath to content
             return RootCommandResult(isSuccess = true, code = 0, stdout = emptyList(), stderr = emptyList())
@@ -475,8 +478,13 @@ class RootGatewayPolicyTest {
                 RootCommandResult(true, 0, emptyList(), emptyList())
             override suspend fun writeDeviceProtectedFileForPackage(targetPackage: String, targetPath: String, content: String) =
                 RootCommandResult(true, 0, emptyList(), emptyList())
-            override suspend fun writeSystemConfig(targetPath: String, content: String) =
-                RootCommandResult(true, 0, emptyList(), emptyList())
+            override suspend fun writeSystemConfig(
+                targetPath: String,
+                content: String,
+                dirMode: String,
+                fileMode: String,
+                keepRootOwner: Boolean
+            ) = RootCommandResult(true, 0, emptyList(), emptyList())
         }
 
         RootGateway.resetForTesting(snapshot = snapshot, customExecutor = logExecutor)
@@ -639,6 +647,16 @@ class RootGatewayPolicyTest {
 
         val okState = RootGateway.dispatch(RootAction.ReadSystemlessBackendState, "app_shell")
         assertTrue(okState.isSuccess)
+        val stateScript = fakeExecutor.executedCommands.last().single()
+        assertTrue(stateScript.contains("""cat '${RootPolicyEngine.FP_PROFILES_META_PATH}'; echo """""))
+
+        val stopDaemon = RootGateway.dispatch(RootAction.ManageFpCalibration(FpCalibrationOp.STOP_MFP_DAEMON), "app_shell")
+        assertTrue(stopDaemon.isSuccess)
+        assertEquals("stop mfp-daemon", fakeExecutor.executedCommands.last().single())
+
+        val startDaemon = RootGateway.dispatch(RootAction.ManageFpCalibration(FpCalibrationOp.START_MFP_DAEMON), "app_shell")
+        assertTrue(startDaemon.isSuccess)
+        assertEquals("start mfp-daemon", fakeExecutor.executedCommands.last().single())
 
         val okMount = RootGateway.dispatch(
             RootAction.RunSystemlessMount(SystemlessMountOp.SYNC, "fp_calibration"),

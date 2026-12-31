@@ -18,7 +18,10 @@ internal interface RootShellExecutor {
 
     suspend fun writeSystemConfig(
         targetPath: String,
-        content: String
+        content: String,
+        dirMode: String = "700",
+        fileMode: String = "600",
+        keepRootOwner: Boolean = false
     ): RootCommandResult
 }
 
@@ -40,6 +43,15 @@ internal object LibSuRootShellExecutor : RootShellExecutor {
 
     override suspend fun writeSystemConfig(
         targetPath: String,
-        content: String
-    ): RootCommandResult = RootShell.writeSystemConfig(targetPath, content)
+        content: String,
+        dirMode: String,
+        fileMode: String,
+        keepRootOwner: Boolean
+    ): RootCommandResult = RootShell.writeSystemConfig(
+        targetPath = targetPath,
+        content = content,
+        dirMode = dirMode,
+        fileMode = fileMode,
+        keepRootOwner = keepRootOwner
+    )
 }

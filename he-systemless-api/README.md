@@ -20,7 +20,7 @@
 | `ENABLED` | 是 | `1` 启用，其余值跳过 |
 | `MODE` | 否 | `overlay`（默认）或 `bind` |
 | `TARGET` | 是 | 仅允许 `/mnt/vendor/persist/`、`/system/`、`/vendor/`、`/odm/`、`/product/`、`/system_ext/` 下的绝对路径 |
-| `UPPER` | `overlay` | 必须位于 `/data/system/hyper_enhanced/` 下。作为跨重启持久化目录，运行时自动同步进 `/data/system/hyper_enhanced/systemless_api/overlay_tmpfs/<ID>/upper`（`tmpfs` 暂存层）以规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制；写入后调用 `systemless_mount.sh sync <ID>` 持久化回 `UPPER` |
+| `UPPER` | `overlay` | 必须位于 `/data/system/hyper_enhanced/` 下。作为跨重启持久化目录，运行时自动同步进 `/data/system/hyper_enhanced/systemless_api/overlay_tmpfs/<ID>/upper`（共享 `32M` `tmpfs` 暂存层）以规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制；写入后调用 `systemless_mount.sh sync <ID>` 原子持久化回 `UPPER` |
 | `WORK` | 否 | 预留字段（`overlay` 模式下自动使用 `overlay_tmpfs/<ID>/work`） |
 | `SRC` | `bind` | 必须位于 `/data/system/hyper_enhanced/` 下 |
 | `OWNER` | 否 | 例如 `system:system` |

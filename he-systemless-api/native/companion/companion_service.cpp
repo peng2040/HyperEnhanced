@@ -13,7 +13,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <mutex>
+#include <sys/file.h>
+#include <unistd.h>
 
 namespace he::companion {
 
@@ -63,10 +66,80 @@ void send_reply(int fd, core::CompanionStatus status, const void *payload, uint3
     }
 }
 
+void merge_existing_status_from_disk_locked() {
+    char buf[2048]{};
+    size_t len = 0;
+    if (!core::read_bounded_file(core::kZygiskStatusPath, buf, sizeof(buf) - 1, len) || len == 0) {
+        return;
+    }
+    buf[len] = '\0';
+
+    if (const char *rt_key = std::strstr(buf, "\"runtimes\":[")) {
+        const char *rt_end = std::strchr(rt_key, ']');
+        if (rt_end) {
+            const size_t span = static_cast<size_t>(rt_end - rt_key);
+            char rt_slice[256]{};
+            const size_t copy_len = (span < sizeof(rt_slice) - 1) ? span : (sizeof(rt_slice) - 1);
+            std::memcpy(rt_slice, rt_key, copy_len);
+            rt_slice[copy_len] = '\0';
+            if (std::strstr(rt_slice, core::kRuntimeZygiskV4) != nullptr) {
+                g_merged_status.runtime_mask |= core::kRuntimeFlagZygiskV4;
+            }
+            if (std::strstr(rt_slice, core::kRuntimeHyos) != nullptr) {
+                g_merged_status.runtime_mask |= core::kRuntimeFlagHyos;
+            }
+        }
+    }
+
+    if (std::strstr(buf, "\"active\":true") != nullptr && !g_merged_status.disabled) {
+        g_merged_status.active = 1u;
+    }
+
+    if (const char *tgt_key = std::strstr(buf, "\"loadedTargets\":[")) {
+        const char *p = std::strchr(tgt_key, '[');
+        const char *end = p ? std::strchr(p, ']') : nullptr;
+        if (p && end) {
+            ++p;
+            while (p < end) {
+                const char *q1 = std::strchr(p, '"');
+                if (!q1 || q1 >= end) break;
+                const char *q2 = std::strchr(q1 + 1, '"');
+                if (!q2 || q2 > end) break;
+                const size_t name_len = static_cast<size_t>(q2 - (q1 + 1));
+                if (name_len > 0 && name_len < core::kMaxTargetNameLen) {
+                    char name[core::kMaxTargetNameLen]{};
+                    std::memcpy(name, q1 + 1, name_len);
+                    name[name_len] = '\0';
+                    merge_target_name_locked(name);
+                }
+                p = q2 + 1;
+            }
+        }
+    }
+}
+
+struct FlockGuard {
+    int fd = -1;
+    explicit FlockGuard(const char *path) {
+        fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        if (fd >= 0) flock(fd, LOCK_EX);
+    }
+    ~FlockGuard() {
+        if (fd >= 0) {
+            flock(fd, LOCK_UN);
+            close(fd);
+        }
+    }
+};
+
 bool format_and_write_status(const core::WriteStatusRequest &req, int64_t ts_ms) {
+    core::ensure_dir(core::kSystemConfigDir, 0755);
+    FlockGuard file_lock("/data/system/hyper_enhanced/.zygisk_status.lock");
+
     MergedRuntimeStatus snapshot{};
     {
         std::lock_guard<std::mutex> lock(g_status_mutex);
+        merge_existing_status_from_disk_locked();
         if (req.runtime_mask != 0) {
             g_merged_status.runtime_mask |= req.runtime_mask;
         }

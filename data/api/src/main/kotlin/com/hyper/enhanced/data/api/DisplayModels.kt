@@ -274,6 +274,7 @@ data class ZygiskStatusView(
     val expectedApiVersion: Int? = null,
     val active: Boolean = false,
     val loadedTargets: List<String> = emptyList(),
+    val runtimes: List<String> = emptyList(),
     val timestampMs: Long = 0L,
     val error: String? = null
 )
@@ -413,7 +414,8 @@ data class SystemlessBackendView(
     val fpProfiles: List<FpCalibrationProfileView> = emptyList(),
     val activeFpProfileId: String = "",
     val isBusy: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val fpMetaParseError: String? = null
 ) {
     val isGoodixUltrasonicSupported: Boolean
         get() = fpSensorVendor.startsWith("goodix_us", ignoreCase = true)

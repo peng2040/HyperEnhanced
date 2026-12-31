@@ -247,6 +247,8 @@ class GatewayBackedRootPorts(
             FpCalibrationPortOp.CREATE_PROFILE -> FpCalibrationOp.CREATE_PROFILE
             FpCalibrationPortOp.DELETE_PROFILE -> FpCalibrationOp.DELETE_PROFILE
             FpCalibrationPortOp.CLEAR_RUNTIME_CACHE -> FpCalibrationOp.CLEAR_RUNTIME_CACHE
+            FpCalibrationPortOp.STOP_MFP_DAEMON -> FpCalibrationOp.STOP_MFP_DAEMON
+            FpCalibrationPortOp.START_MFP_DAEMON -> FpCalibrationOp.START_MFP_DAEMON
             FpCalibrationPortOp.RESTART_MFP_DAEMON -> FpCalibrationOp.RESTART_MFP_DAEMON
             FpCalibrationPortOp.LAUNCH_GOODIX_CALIBRATION -> FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION
         }

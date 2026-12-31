@@ -33,7 +33,8 @@ else
 fi
 
 if [ -d "/data/adb/modules/he_zygisk" ]; then
-  ui_print "- Detected legacy module he_zygisk; scheduling removal on next reboot"
+  ui_print "- Detected legacy module he_zygisk; disabling and scheduling removal on next reboot"
+  touch "/data/adb/modules/he_zygisk/disable" 2>/dev/null || true
   touch "/data/adb/modules/he_zygisk/remove" 2>/dev/null || true
 fi
 

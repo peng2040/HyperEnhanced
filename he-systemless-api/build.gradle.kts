@@ -16,7 +16,6 @@ val targetAbi = "arm64-v8a"
 val androidPlatform = "android-35"
 val defaultNdkVersion = "27.2.12479018"
 val defaultCmakeVersion = "3.22.1"
-val fallbackNdkPath = "D:/Libs/android-sdk/ndk/$defaultNdkVersion"
 
 fun loadPropertiesIfExists(file: File): Properties = Properties().apply {
     if (file.isFile) {
@@ -51,13 +50,12 @@ fun resolveNdkDir(sdkDir: File): File {
             ?.let { add(File(it, "ndk/$defaultNdkVersion")) }
         System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }
             ?.let { add(File(it, "ndk/$defaultNdkVersion")) }
-        add(File(fallbackNdkPath))
         File(sdkDir, "ndk").listFiles()?.filter { it.isDirectory }?.sortedDescending()?.forEach { add(it) }
     }
     return candidates.firstOrNull {
         File(it, "build/cmake/android.toolchain.cmake").isFile
     } ?: throw GradleException(
-        "Unable to locate Android NDK ($defaultNdkVersion). Checked sdk.dir/ndk, ANDROID_NDK_HOME, and $fallbackNdkPath."
+        "Unable to locate Android NDK ($defaultNdkVersion). Checked sdk.dir/ndk and ANDROID_NDK_HOME."
     )
 }
 

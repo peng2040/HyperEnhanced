@@ -163,6 +163,12 @@ internal fun SystemlessBackendScreen(
                                 ZygiskStatusModel.NOT_INSTALLED -> "未激活"
                             }
                         )
+                        if (state.zygisk.runtimes.isNotEmpty()) {
+                            StatusKeyValueRow(
+                                label = "双运行时",
+                                value = state.zygisk.runtimes.joinToString(", ")
+                            )
+                        }
                         if (state.zygisk.loadedTargets.isNotEmpty()) {
                             StatusKeyValueRow(
                                 label = "已加载目标",

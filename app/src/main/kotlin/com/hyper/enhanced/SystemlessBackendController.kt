@@ -10,6 +10,8 @@ import com.hyper.enhanced.platform.diagnostics.ZygiskStatusProbe
 import com.hyper.enhanced.platform.rootapi.FpCalibrationPortOp
 import com.hyper.enhanced.platform.rootapi.SystemlessApiPort
 import com.hyper.enhanced.platform.rootapi.SystemlessMountPortOp
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import java.security.SecureRandom
 
 @Serializable
 private data class StoredFpProfile(
@@ -52,14 +55,18 @@ internal class SystemlessBackendController(
         const val FP_OWNER = "system:system"
         const val FP_SECONTEXT = "u:object_r:vendor_fingerprint_data_file:s0"
         private val SAFE_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+        private val RANDOM = SecureRandom()
     }
 
+    private val opMutex = Mutex()
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
     }
 
-    suspend fun refreshState(): SystemlessBackendView {
+    suspend fun refreshState(): SystemlessBackendView = readStateUnlocked()
+
+    private suspend fun readStateUnlocked(): SystemlessBackendView {
         val res = port.readSystemlessBackendState()
         if (!res.isSuccess) {
             return SystemlessBackendView(
@@ -69,10 +76,10 @@ internal class SystemlessBackendController(
         return parseBackendState(res.stdout)
     }
 
-    suspend fun applyAllMounts(): SystemlessOpOutcome {
+    suspend fun applyAllMounts(): SystemlessOpOutcome = opMutex.withLock {
         val res = port.runSystemlessMount(SystemlessMountPortOp.APPLY)
-        val refreshed = refreshState()
-        return if (res.isSuccess) {
+        val refreshed = readStateUnlocked()
+        if (res.isSuccess) {
             val active = refreshed.mountEntries.count { it.active }
             SystemlessOpOutcome(true, "已应用挂载规则（当前生效 $active 项）", refreshed)
         } else {
@@ -80,19 +87,28 @@ internal class SystemlessBackendController(
         }
     }
 
-    suspend fun createFpProfile(rawName: String): SystemlessOpOutcome {
+    suspend fun createFpProfile(rawName: String): SystemlessOpOutcome = opMutex.withLock {
         val name = rawName.trim()
+        val initial = readStateUnlocked()
         if (name.isEmpty()) {
-            return SystemlessOpOutcome(false, "快照名称不能为空", refreshState())
+            return@withLock SystemlessOpOutcome(false, "快照名称不能为空", initial)
         }
-        val currentMeta = loadProfilesMeta(refreshState())
-        val profileId = "p_${System.currentTimeMillis()}"
+        if (initial.fpMetaParseError != null) {
+            return@withLock SystemlessOpOutcome(
+                false,
+                "快照元数据损坏（已阻止覆写）：${initial.fpMetaParseError}",
+                initial
+            )
+        }
+        val currentMeta = loadProfilesMeta(initial)
+        val suffix = RANDOM.nextInt(0x10000).toString(16).padStart(4, '0')
+        val profileId = "p_${System.currentTimeMillis()}_$suffix"
         val mkdirRes = port.manageFpCalibration(FpCalibrationPortOp.CREATE_PROFILE, profileId)
         if (!mkdirRes.isSuccess) {
-            return SystemlessOpOutcome(
+            return@withLock SystemlessOpOutcome(
                 false,
                 mkdirRes.outputText.ifBlank { "创建快照目录失败" },
-                refreshState()
+                readStateUnlocked()
             )
         }
         val updatedMeta = currentMeta.copy(
@@ -103,33 +119,54 @@ internal class SystemlessBackendController(
             )
         )
         val metaRes = port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), updatedMeta))
-        val refreshed = refreshState()
-        return if (metaRes.isSuccess) {
-            SystemlessOpOutcome(true, "已创建快照「$name」", refreshed)
-        } else {
-            SystemlessOpOutcome(false, metaRes.outputText.ifBlank { "写入快照元数据失败" }, refreshed)
+        if (!metaRes.isSuccess) {
+            // Compensate orphan directory creation on metadata write failure
+            port.manageFpCalibration(FpCalibrationPortOp.DELETE_PROFILE, profileId)
+            return@withLock SystemlessOpOutcome(
+                false,
+                metaRes.outputText.ifBlank { "写入快照元数据失败" },
+                readStateUnlocked()
+            )
         }
+        SystemlessOpOutcome(true, "已创建快照「$name」", readStateUnlocked())
     }
 
-    suspend fun activateFpProfile(profileId: String): SystemlessOpOutcome {
+    suspend fun activateFpProfile(profileId: String): SystemlessOpOutcome = opMutex.withLock {
+        val initial = readStateUnlocked()
         if (!SAFE_ID.matches(profileId)) {
-            return SystemlessOpOutcome(false, "非法快照 ID", refreshState())
+            return@withLock SystemlessOpOutcome(false, "非法快照 ID", initial)
         }
-        val initial = refreshState()
         if (!initial.moduleInstalled) {
-            return SystemlessOpOutcome(false, "未检测到 HE-systemless-API 模块", initial)
+            return@withLock SystemlessOpOutcome(false, "未检测到 HE-systemless-API 模块", initial)
         }
         if (!initial.isGoodixUltrasonicSupported) {
-            return SystemlessOpOutcome(false, "当前设备不支持汇顶超声波指纹校准", initial)
+            return@withLock SystemlessOpOutcome(false, "当前设备不支持汇顶超声波指纹校准", initial)
+        }
+        if (initial.fpMetaParseError != null) {
+            return@withLock SystemlessOpOutcome(
+                false,
+                "快照元数据损坏（已阻止切换）：${initial.fpMetaParseError}",
+                initial
+            )
         }
         val meta = loadProfilesMeta(initial)
         if (meta.profiles.none { it.id == profileId }) {
-            return SystemlessOpOutcome(false, "目标快照不存在", initial)
+            return@withLock SystemlessOpOutcome(false, "目标快照不存在", initial)
         }
 
-        // Unmount previous overlay cleanly before switching profiles
+        // Transactional switch: stop mfp-daemon -> unmount old overlay (verify!) -> write new conf -> apply -> start mfp-daemon
+        port.manageFpCalibration(FpCalibrationPortOp.STOP_MFP_DAEMON)
         if (initial.fpOverlayActive) {
-            port.runSystemlessMount(SystemlessMountPortOp.UMOUNT, FP_RULE_ID)
+            val umountRes = port.runSystemlessMount(SystemlessMountPortOp.UMOUNT, FP_RULE_ID)
+            val afterUmount = readStateUnlocked()
+            if (!umountRes.isSuccess || afterUmount.fpOverlayActive) {
+                port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
+                return@withLock SystemlessOpOutcome(
+                    false,
+                    umountRes.outputText.ifBlank { "旧 overlay 卸载失败（可能被占用），已中止切换" },
+                    readStateUnlocked()
+                )
+            }
         }
 
         val upperPath = "$FP_PROFILES_ROOT/$profileId/upper"
@@ -147,97 +184,155 @@ internal class SystemlessBackendController(
 
         val writeRes = port.writeSystemlessMountRule(FP_RULE_ID, conf)
         if (!writeRes.isSuccess) {
-            return SystemlessOpOutcome(false, writeRes.outputText.ifBlank { "写入挂载规则失败" }, refreshState())
+            port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
+            return@withLock SystemlessOpOutcome(
+                false,
+                writeRes.outputText.ifBlank { "写入挂载规则失败" },
+                readStateUnlocked()
+            )
         }
 
         val applyRes = port.runSystemlessMount(SystemlessMountPortOp.APPLY)
+        val startRes = port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
         if (!applyRes.isSuccess) {
-            return SystemlessOpOutcome(false, applyRes.outputText.ifBlank { "挂载 overlayfs 失败" }, refreshState())
+            return@withLock SystemlessOpOutcome(
+                false,
+                applyRes.outputText.ifBlank { "挂载 overlayfs 失败" },
+                readStateUnlocked()
+            )
         }
 
-        port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
-
         val updatedMeta = meta.copy(activeProfileId = profileId)
-        port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), updatedMeta))
-
-        val refreshed = refreshState()
+        val metaRes = port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), updatedMeta))
+        val refreshed = readStateUnlocked()
         val label = refreshed.fpProfiles.firstOrNull { it.id == profileId }?.name ?: profileId
-        return if (refreshed.fpOverlayActive) {
-            SystemlessOpOutcome(true, "已激活快照「$label」并重启指纹守护进程", refreshed)
-        } else {
-            SystemlessOpOutcome(false, "挂载未生效，请前往后端模块管理查看报错", refreshed)
+        when {
+            !refreshed.fpOverlayActive -> SystemlessOpOutcome(false, "挂载未生效，请前往后端模块管理查看报错", refreshed)
+            !metaRes.isSuccess -> SystemlessOpOutcome(false, "已挂载但更新快照元数据失败：${metaRes.outputText}", refreshed)
+            !startRes.isSuccess -> SystemlessOpOutcome(false, "已激活快照「$label」，但重启指纹服务失败", refreshed)
+            else -> SystemlessOpOutcome(true, "已激活快照「$label」并重启指纹守护进程", refreshed)
         }
     }
 
-    suspend fun deleteFpProfile(profileId: String): SystemlessOpOutcome {
+    suspend fun deleteFpProfile(profileId: String): SystemlessOpOutcome = opMutex.withLock {
+        val initial = readStateUnlocked()
         if (!SAFE_ID.matches(profileId)) {
-            return SystemlessOpOutcome(false, "非法快照 ID", refreshState())
+            return@withLock SystemlessOpOutcome(false, "非法快照 ID", initial)
         }
-        val initial = refreshState()
+        if (initial.fpMetaParseError != null) {
+            return@withLock SystemlessOpOutcome(
+                false,
+                "快照元数据损坏（已阻止删除）：${initial.fpMetaParseError}",
+                initial
+            )
+        }
         val meta = loadProfilesMeta(initial)
         if (meta.activeProfileId == profileId && initial.fpOverlayActive) {
-            val rollback = rollbackFpToFactory()
-            if (!rollback.ok) return rollback
+            val rollback = rollbackUnlocked()
+            if (!rollback.ok) return@withLock rollback
         }
         val delRes = port.manageFpCalibration(FpCalibrationPortOp.DELETE_PROFILE, profileId)
         if (!delRes.isSuccess) {
-            return SystemlessOpOutcome(false, delRes.outputText.ifBlank { "删除快照目录失败" }, refreshState())
+            return@withLock SystemlessOpOutcome(
+                false,
+                delRes.outputText.ifBlank { "删除快照目录失败" },
+                readStateUnlocked()
+            )
         }
         val updatedMeta = meta.copy(
             activeProfileId = if (meta.activeProfileId == profileId) "" else meta.activeProfileId,
             profiles = meta.profiles.filterNot { it.id == profileId }
         )
-        port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), updatedMeta))
-        return SystemlessOpOutcome(true, "已删除快照", refreshState())
+        val metaRes = port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), updatedMeta))
+        val refreshed = readStateUnlocked()
+        if (!metaRes.isSuccess) {
+            SystemlessOpOutcome(false, "目录已删除，但更新快照元数据失败：${metaRes.outputText}", refreshed)
+        } else {
+            SystemlessOpOutcome(true, "已删除快照", refreshed)
+        }
     }
 
-    suspend fun launchFpCalibration(): SystemlessOpOutcome {
-        val state = refreshState()
+    suspend fun launchFpCalibration(): SystemlessOpOutcome = opMutex.withLock {
+        val state = readStateUnlocked()
         if (!state.fpOverlayActive) {
-            return SystemlessOpOutcome(false, "请先激活一个快照以启用 Overlayfs 隔离", state)
+            return@withLock SystemlessOpOutcome(false, "请先激活一个快照以启用 Overlayfs 隔离", state)
         }
         val res = port.manageFpCalibration(FpCalibrationPortOp.LAUNCH_GOODIX_CALIBRATION)
-        return if (res.isSuccess) {
+        if (res.isSuccess) {
             SystemlessOpOutcome(true, "已拉起 GFDelmarSetting；校准完成后请返回点击保存快照", state)
         } else {
             SystemlessOpOutcome(false, res.outputText.ifBlank { "拉起校准界面失败" }, state)
         }
     }
 
-    suspend fun syncFpCalibration(): SystemlessOpOutcome {
+    suspend fun syncFpCalibration(): SystemlessOpOutcome = opMutex.withLock {
         val syncRes = port.runSystemlessMount(SystemlessMountPortOp.SYNC, FP_RULE_ID)
         if (!syncRes.isSuccess) {
-            return SystemlessOpOutcome(false, syncRes.outputText.ifBlank { "同步快照失败" }, refreshState())
+            return@withLock SystemlessOpOutcome(
+                false,
+                syncRes.outputText.ifBlank { "同步快照失败" },
+                readStateUnlocked()
+            )
         }
-        port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
-        return SystemlessOpOutcome(true, "校准数据已持久化到当前快照并重启指纹服务", refreshState())
+        val restartRes = port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
+        val refreshed = readStateUnlocked()
+        if (!restartRes.isSuccess) {
+            SystemlessOpOutcome(false, "快照已保存，但重启指纹服务失败", refreshed)
+        } else {
+            SystemlessOpOutcome(true, "校准数据已持久化到当前快照并重启指纹服务", refreshed)
+        }
     }
 
-    suspend fun clearFpRuntimeCache(): SystemlessOpOutcome {
+    suspend fun clearFpRuntimeCache(): SystemlessOpOutcome = opMutex.withLock {
         val res = port.manageFpCalibration(FpCalibrationPortOp.CLEAR_RUNTIME_CACHE)
         if (!res.isSuccess) {
-            return SystemlessOpOutcome(false, res.outputText.ifBlank { "清理缓存失败" }, refreshState())
+            return@withLock SystemlessOpOutcome(
+                false,
+                res.outputText.ifBlank { "清理缓存失败" },
+                readStateUnlocked()
+            )
         }
-        port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
-        return SystemlessOpOutcome(true, "已清理动态校准缓存（已录指纹未受影响）", refreshState())
+        val restartRes = port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
+        val refreshed = readStateUnlocked()
+        if (!restartRes.isSuccess) {
+            SystemlessOpOutcome(false, "缓存已清理，但重启指纹服务失败", refreshed)
+        } else {
+            SystemlessOpOutcome(true, "已清理动态校准缓存（已录指纹未受影响）", refreshed)
+        }
     }
 
-    suspend fun rollbackFpToFactory(): SystemlessOpOutcome {
-        val current = refreshState()
+    suspend fun rollbackFpToFactory(): SystemlessOpOutcome = opMutex.withLock {
+        rollbackUnlocked()
+    }
+
+    private suspend fun rollbackUnlocked(): SystemlessOpOutcome {
+        val current = readStateUnlocked()
+        port.manageFpCalibration(FpCalibrationPortOp.STOP_MFP_DAEMON)
         val umountRes = port.runSystemlessMount(SystemlessMountPortOp.UMOUNT, FP_RULE_ID)
-        port.deleteSystemlessMountRule(FP_RULE_ID)
-        port.manageFpCalibration(FpCalibrationPortOp.RESTART_MFP_DAEMON)
-        val meta = loadProfilesMeta(current).copy(activeProfileId = "")
-        port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), meta))
-        val refreshed = refreshState()
-        return if (!refreshed.fpOverlayActive) {
-            SystemlessOpOutcome(true, "已回滚出厂校准并恢复物理 persist 视图", refreshed)
-        } else {
-            SystemlessOpOutcome(
+        val afterUmount = readStateUnlocked()
+        if (!umountRes.isSuccess || afterUmount.fpOverlayActive) {
+            port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
+            return SystemlessOpOutcome(
                 false,
-                umountRes.outputText.ifBlank { "卸载挂载失败，请重启设备后检查" },
-                refreshed
+                umountRes.outputText.ifBlank { "卸载挂载失败（保留配置防孤儿挂载），请重启设备后检查" },
+                readStateUnlocked()
             )
+        }
+
+        // Only remove rule and clear activeProfileId AFTER confirming overlay is unmounted
+        val delRuleRes = port.deleteSystemlessMountRule(FP_RULE_ID)
+        val startRes = port.manageFpCalibration(FpCalibrationPortOp.START_MFP_DAEMON)
+        var metaOk = true
+        if (current.fpMetaParseError == null) {
+            val meta = loadProfilesMeta(current).copy(activeProfileId = "")
+            metaOk = port.writeFpProfilesMeta(json.encodeToString(StoredFpProfilesMeta.serializer(), meta)).isSuccess
+        }
+        val refreshed = readStateUnlocked()
+        return when {
+            !delRuleRes.isSuccess -> SystemlessOpOutcome(false, "已卸载但删除挂载规则失败：${delRuleRes.outputText}", refreshed)
+            !metaOk -> SystemlessOpOutcome(false, "已回滚但更新元数据失败", refreshed)
+            !startRes.isSuccess -> SystemlessOpOutcome(false, "已回滚但重启指纹服务失败", refreshed)
+            else -> SystemlessOpOutcome(true, "已回滚出厂校准并恢复物理 persist 视图", refreshed)
         }
     }
 
@@ -256,7 +351,9 @@ internal class SystemlessBackendController(
         for (line in lines) {
             if (line.startsWith("===") && line.endsWith("===")) {
                 currentKey = line.removeSurrounding("===").takeUnless { it == "END" }
-                if (currentKey != null) sections.getOrPut(currentKey) { mutableListOf() }
+                if (currentKey != null && !sections.containsKey(currentKey)) {
+                    sections[currentKey] = mutableListOf()
+                }
             } else if (currentKey != null) {
                 sections.getOrPut(currentKey) { mutableListOf() }.add(line)
             }
@@ -283,6 +380,7 @@ internal class SystemlessBackendController(
             expectedApiVersion = parsedZygisk.expectedApiVersion,
             active = parsedZygisk.active,
             loadedTargets = parsedZygisk.loadedTargets,
+            runtimes = parsedZygisk.runtimes,
             timestampMs = parsedZygisk.timestampMs,
             error = parsedZygisk.error
         )
@@ -310,10 +408,11 @@ internal class SystemlessBackendController(
         }
 
         val procMounts = sections["PROC_MOUNTS"].orEmpty()
-        val fpOverlayActive = procMounts.any { line ->
+        val fpTopFsType = procMounts.mapNotNull { line ->
             val cols = line.trim().split(Regex("\\s+"))
-            cols.size >= 3 && cols[1] == FP_TARGET_DIR && cols[2] == "overlay"
-        }
+            if (cols.size >= 3 && cols[1] == FP_TARGET_DIR) cols[2] else null
+        }.lastOrNull()
+        val fpOverlayActive = fpTopFsType == "overlay"
 
         val fpProps = mutableMapOf<String, String>()
         sections["FP_PROPS"]?.forEach { line ->
@@ -324,9 +423,13 @@ internal class SystemlessBackendController(
         val fpSha = sections["FP_SHA256"]?.firstOrNull()?.trim().orEmpty()
 
         val metaRaw = sections["FP_META"]?.joinToString("\n")?.trim().orEmpty()
+        var fpMetaParseError: String? = null
         val meta = if (metaRaw.isNotEmpty()) {
             runCatching { json.decodeFromString(StoredFpProfilesMeta.serializer(), metaRaw) }
-                .getOrDefault(StoredFpProfilesMeta())
+                .getOrElse { tr ->
+                    fpMetaParseError = tr.message ?: tr.javaClass.simpleName
+                    StoredFpProfilesMeta()
+                }
         } else {
             StoredFpProfilesMeta()
         }
@@ -370,7 +473,8 @@ internal class SystemlessBackendController(
             fpCaliSha256 = fpSha,
             fpOverlayActive = fpOverlayActive,
             fpProfiles = profiles,
-            activeFpProfileId = meta.activeProfileId
+            activeFpProfileId = meta.activeProfileId,
+            fpMetaParseError = fpMetaParseError
         )
     }
 }

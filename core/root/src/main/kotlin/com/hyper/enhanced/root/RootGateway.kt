@@ -314,12 +314,13 @@ object RootGateway {
             is RootAction.WriteSystemlessMountRule -> {
                 val dir = RootPolicyEngine.SYSTEMLESS_MOUNTS_DIR
                 val target = "$dir/${action.ruleId}.conf"
-                val mkdirRes = executor.exec("mkdir -p ${RootPolicyEngine.shellQuote(dir)} && chmod 0755 ${RootPolicyEngine.shellQuote(dir)}")
-                if (!mkdirRes.isSuccess) {
-                    mkdirRes.toDispatchResult()
-                } else {
-                    executor.writeSystemConfig(target, action.content).toDispatchResult()
-                }
+                executor.writeSystemConfig(
+                    targetPath = target,
+                    content = action.content,
+                    dirMode = "755",
+                    fileMode = "644",
+                    keepRootOwner = true
+                ).toDispatchResult()
             }
 
             is RootAction.DeleteSystemlessMountRule -> {
@@ -328,14 +329,15 @@ object RootGateway {
             }
 
             is RootAction.WriteFpProfilesMeta -> {
-                val dir = RootPolicyEngine.FP_CALIBRATION_DIR
                 val target = RootPolicyEngine.FP_PROFILES_META_PATH
-                val mkdirRes = executor.exec("mkdir -p ${RootPolicyEngine.shellQuote(dir)} && chmod 0755 ${RootPolicyEngine.shellQuote(dir)}")
-                if (!mkdirRes.isSuccess) {
-                    mkdirRes.toDispatchResult()
-                } else {
-                    executor.writeSystemConfig(target, action.content).toDispatchResult()
-                }
+                val normalized = action.content.trimEnd() + "\n"
+                executor.writeSystemConfig(
+                    targetPath = target,
+                    content = normalized,
+                    dirMode = "755",
+                    fileMode = "644",
+                    keepRootOwner = true
+                ).toDispatchResult()
             }
 
             is RootAction.ManageFpCalibration -> {
@@ -345,31 +347,32 @@ object RootGateway {
     }
 
     private fun buildReadSystemlessStateScript(): String {
-        val modProp = "${RootPolicyEngine.SYSTEMLESS_MODULE_DIR}/module.prop"
-        val zygiskJson = RootPolicyEngine.ZYGISK_STATUS_PATH
-        val mountJson = RootPolicyEngine.SYSTEMLESS_MOUNT_STATUS_PATH
-        val fpMeta = RootPolicyEngine.FP_PROFILES_META_PATH
-        val fpProfiles = RootPolicyEngine.FP_PROFILES_DIR
-        val fpPersist = RootPolicyEngine.FP_PERSIST_DIR
+        val qModProp = RootPolicyEngine.shellQuote("${RootPolicyEngine.SYSTEMLESS_MODULE_DIR}/module.prop")
+        val qZygiskJson = RootPolicyEngine.shellQuote(RootPolicyEngine.ZYGISK_STATUS_PATH)
+        val qMountJson = RootPolicyEngine.shellQuote(RootPolicyEngine.SYSTEMLESS_MOUNT_STATUS_PATH)
+        val qFpMeta = RootPolicyEngine.shellQuote(RootPolicyEngine.FP_PROFILES_META_PATH)
+        val qFpProfiles = RootPolicyEngine.shellQuote(RootPolicyEngine.FP_PROFILES_DIR)
+        val qFpPersist = RootPolicyEngine.shellQuote(RootPolicyEngine.FP_PERSIST_DIR)
+        val qFpCali = RootPolicyEngine.shellQuote("${RootPolicyEngine.FP_PERSIST_DIR}/cali_data_0.so")
         return """
             echo "===MOD_PROP==="
-            if [ -f "$modProp" ]; then cat "$modProp"; fi
+            if [ -f $qModProp ]; then cat $qModProp; echo ""; fi
             echo "===ZYGISK_JSON==="
-            if [ -f "$zygiskJson" ]; then cat "$zygiskJson"; fi
+            if [ -f $qZygiskJson ]; then cat $qZygiskJson; echo ""; fi
             echo "===MOUNT_JSON==="
-            if [ -f "$mountJson" ]; then cat "$mountJson"; fi
+            if [ -f $qMountJson ]; then cat $qMountJson; echo ""; fi
             echo "===PROC_MOUNTS==="
-            grep -E "overlay_tmpfs|$fpPersist" /proc/mounts 2>/dev/null || true
+            awk -v p=$qFpPersist '${'$'}2 == p || index(${'$'}2, "overlay_tmpfs") > 0 { print }' /proc/mounts 2>/dev/null || true
             echo "===FP_PROPS==="
             echo "vendor=$(getprop persist.vendor.sys.fp.vendor)"
             echo "calistate=$(getprop persist.vendor.sys.fp.calistate)"
             echo "===FP_SHA256==="
-            if [ -f "$fpPersist/cali_data_0.so" ]; then sha256sum "$fpPersist/cali_data_0.so" 2>/dev/null | awk '{print $1}'; fi
+            if [ -f $qFpCali ]; then sha256sum $qFpCali 2>/dev/null | awk '{print ${'$'}1}'; fi
             echo "===FP_META==="
-            if [ -f "$fpMeta" ]; then cat "$fpMeta"; fi
+            if [ -f $qFpMeta ]; then cat $qFpMeta; echo ""; fi
             echo "===FP_PROFILES_FS==="
-            if [ -d "$fpProfiles" ]; then
-              for d in "$fpProfiles"/*; do
+            if [ -d $qFpProfiles ]; then
+              for d in $qFpProfiles/*; do
                 [ -d "${'$'}d" ] || continue
                 pid=$(basename "${'$'}d")
                 f="${'$'}d/upper/cali_data_0.so"
@@ -402,17 +405,23 @@ object RootGateway {
                 // 硬编码白名单：仅清理动态校准缓存，严禁触碰 finger_*.so 与 auth_token_*.so
                 "rm -f /data/vendor_de/0/fpdata/cali_*.so /data/vendor_de/0/fpdata/sys_cached_*.so"
             }
+            FpCalibrationOp.STOP_MFP_DAEMON -> {
+                "stop mfp-daemon"
+            }
+            FpCalibrationOp.START_MFP_DAEMON -> {
+                "start mfp-daemon"
+            }
             FpCalibrationOp.RESTART_MFP_DAEMON -> {
                 "stop mfp-daemon && sleep 1 && start mfp-daemon"
             }
             FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION -> {
                 val qPersist = RootPolicyEngine.shellQuote(fpPersist)
                 """
-                if ! awk -v tgt=$qPersist '${'$'}2 == tgt && ${'$'}3 == "overlay" { found=1; exit 0 } END { exit (found ? 0 : 1) }' /proc/mounts; then
+                if ! awk -v tgt=$qPersist '${'$'}2 == tgt { fs=${'$'}3 } END { exit (fs == "overlay" ? 0 : 1) }' /proc/mounts; then
                   echo "OVERLAY_NOT_ACTIVE" >&2
                   exit 42
                 fi
-                am start -n com.goodix.fingerprint.producttest/.MainActivity || am start -n com.goodix.fingerprint.producttest/.CITActivity
+                am start --user 0 -n com.goodix.fingerprint.producttest/.MainActivity || am start --user 0 -n com.goodix.fingerprint.producttest/.CITActivity
                 """.trimIndent()
             }
         }
