@@ -30,6 +30,7 @@ object SystemFeatureIds {
     const val SCHEDULE_REMINDER = "schedule_reminder"
     const val SUPER_LYRIC = "super_lyric"
     const val XIAOAI_MCP = "xiaoai_mcp"
+    const val FINGERPRINT_CALIBRATION = "fingerprint_calibration"
 
     val ALL: List<String> = listOf(
         SYSTEM_UI_ICONS,
@@ -40,7 +41,8 @@ object SystemFeatureIds {
         SYSTEM_PURIFY,
         SCHEDULE_REMINDER,
         SUPER_LYRIC,
-        XIAOAI_MCP
+        XIAOAI_MCP,
+        FINGERPRINT_CALIBRATION
     )
 }
 
@@ -68,6 +70,7 @@ fun systemFeatureDisplayName(featureId: String): String = when (featureId) {
     SystemFeatureIds.SCHEDULE_REMINDER -> "课程表与提醒联动"
     SystemFeatureIds.SUPER_LYRIC -> "超级歌词服务"
     SystemFeatureIds.XIAOAI_MCP -> "超级小爱 MCP 服务"
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> "超声波指纹校准"
     else -> featureId
 }
 
@@ -77,7 +80,8 @@ fun systemFeatureGroup(featureId: String): SystemFeatureGroup = when (featureId)
     SystemFeatureIds.SYSTEM_TWEAKS -> SystemFeatureGroup.VISUAL_INTERACTION
     SystemFeatureIds.INTENT_RESOLVER,
     SystemFeatureIds.PASSKEY,
-    SystemFeatureIds.SYSTEM_PURIFY -> SystemFeatureGroup.SYSTEM_SECURITY
+    SystemFeatureIds.SYSTEM_PURIFY,
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> SystemFeatureGroup.SYSTEM_SECURITY
     SystemFeatureIds.SCHEDULE_REMINDER,
     SystemFeatureIds.SUPER_LYRIC,
     SystemFeatureIds.XIAOAI_MCP -> SystemFeatureGroup.PRODUCTIVITY_EXT
@@ -94,6 +98,7 @@ fun systemFeatureSymbol(featureId: String): VariableSymbol = when (featureId) {
     SystemFeatureIds.SCHEDULE_REMINDER -> MiuixIcons.Symbol.Alarm
     SystemFeatureIds.SUPER_LYRIC -> MiuixIcons.Symbol.Music1
     SystemFeatureIds.XIAOAI_MCP -> MiuixIcons.Symbol.Link
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> MiuixIcons.Symbol.Key
     else -> MiuixIcons.Symbol.Key
 }
 
@@ -127,6 +132,7 @@ fun systemFeatureScopePackages(featureId: String): List<String> = when (featureI
     )
     SystemFeatureIds.SUPER_LYRIC -> listOf(HostCatalogRegistry.PKG_SYSTEM)
     SystemFeatureIds.XIAOAI_MCP -> listOf(HostCatalogRegistry.PKG_XIAOAI)
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> emptyList()
     else -> emptyList()
 }
 
@@ -140,6 +146,7 @@ fun systemFeatureMasterEnabled(featureId: String, prefs: ModulePreferences): Boo
     SystemFeatureIds.SCHEDULE_REMINDER -> prefs.scheduleMasterEnabled
     SystemFeatureIds.SUPER_LYRIC -> prefs.superLyricMasterEnabled
     SystemFeatureIds.XIAOAI_MCP -> true
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> true
     else -> false
 }
 
@@ -165,6 +172,7 @@ fun withSystemFeatureMasterEnabled(
     SystemFeatureIds.SUPER_LYRIC ->
         prefs.copy(superLyricMasterEnabled = enabled)
     SystemFeatureIds.XIAOAI_MCP -> prefs
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> prefs
     else -> prefs
 }
 
@@ -178,6 +186,7 @@ fun totalSystemFeatureCount(featureId: String): Int = when (featureId) {
     SystemFeatureIds.SCHEDULE_REMINDER -> 7
     SystemFeatureIds.SUPER_LYRIC -> 1
     SystemFeatureIds.XIAOAI_MCP -> 1
+    SystemFeatureIds.FINGERPRINT_CALIBRATION -> 1
     else -> 0
 }
 
@@ -250,6 +259,7 @@ fun countSystemFeatureActive(
             if (prefs.superLyricMasterEnabled && prefs.systemMasterEnabled && prefs.superLyricSystemServiceEnabled) 1 else 0
         SystemFeatureIds.XIAOAI_MCP ->
             if (env?.xiaoAiInstalled != false) 1 else 0
+        SystemFeatureIds.FINGERPRINT_CALIBRATION -> 0
         else -> 0
     }
 }
@@ -353,6 +363,7 @@ fun systemFeatureHealthTargets(
                 listOf(HealthCheckTarget(HostCatalogRegistry.PKG_SYSTEM, HostCatalogRegistry.KEY_SUPERLYRIC_SYSTEM_HEALTH))
             } else emptyList()
         SystemFeatureIds.XIAOAI_MCP -> emptyList()
+        SystemFeatureIds.FINGERPRINT_CALIBRATION -> emptyList()
         else -> emptyList()
     }
 }
@@ -433,6 +444,11 @@ fun buildSystemFeatureEntries(
             featureId = SystemFeatureIds.XIAOAI_MCP,
             subtitle = "本机回环 MCP 工具桥（音乐 / 课表 / 闹钟）",
             keywords = "超级小爱 mcp 服务 工具桥 音乐 课表 闹钟 loopback 28765 bearer token com.miui.voiceassist"
+        ),
+        makeEntry(
+            featureId = SystemFeatureIds.FINGERPRINT_CALIBRATION,
+            subtitle = "Systemless Overlay 多档校准快照与原生校准入口",
+            keywords = "超声波指纹 指纹校准 goodix delmar overlay systemless 快照 贴膜 裸屏 persist"
         )
     )
 }

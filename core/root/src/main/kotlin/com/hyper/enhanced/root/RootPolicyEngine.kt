@@ -12,6 +12,17 @@ import com.hyper.enhanced.contract.RootFileSlotSpec
 internal object RootPolicyEngine {
 
     private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default")
+    val SAFE_SYSTEMLESS_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+    const val SYSTEMLESS_MODULE_DIR = "/data/adb/modules/he_systemless_api"
+    const val SYSTEMLESS_MOUNT_SCRIPT = "$SYSTEMLESS_MODULE_DIR/systemless_mount.sh"
+    const val SYSTEMLESS_API_DIR = "/data/system/hyper_enhanced/systemless_api"
+    const val SYSTEMLESS_MOUNTS_DIR = "$SYSTEMLESS_API_DIR/mounts.d"
+    const val SYSTEMLESS_MOUNT_STATUS_PATH = "$SYSTEMLESS_API_DIR/mount_status.json"
+    const val ZYGISK_STATUS_PATH = "/data/system/hyper_enhanced/zygisk_status.json"
+    const val FP_CALIBRATION_DIR = "/data/system/hyper_enhanced/fp_calibration"
+    const val FP_PROFILES_DIR = "$FP_CALIBRATION_DIR/profiles"
+    const val FP_PROFILES_META_PATH = "$FP_CALIBRATION_DIR/profiles_meta.json"
+    const val FP_PERSIST_DIR = "/mnt/vendor/persist/fingerprint"
 
     fun validate(
         snapshot: RootPolicySnapshot?,
@@ -197,7 +208,66 @@ internal object RootPolicyEngine {
                     "RootGateway 策略拒绝：调用方 $callerId 无权重启设备"
                 } else null
             }
+
+            RootAction.ReadSystemlessBackendState -> {
+                validateSystemlessCaller(snapshot, callerId)
+            }
+
+            is RootAction.RunSystemlessMount -> {
+                validateSystemlessCaller(snapshot, callerId) ?: when (action.op) {
+                    SystemlessMountOp.SYNC, SystemlessMountOp.UMOUNT -> {
+                        val id = action.ruleId
+                        if (id.isNullOrEmpty() || !SAFE_SYSTEMLESS_ID_REGEX.matches(id)) {
+                            "RootGateway 安全底线拒绝：非法挂载规则 ID=${action.ruleId}"
+                        } else null
+                    }
+                    SystemlessMountOp.APPLY, SystemlessMountOp.STATUS -> null
+                }
+            }
+
+            is RootAction.WriteSystemlessMountRule -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: if (!SAFE_SYSTEMLESS_ID_REGEX.matches(action.ruleId)) {
+                        "RootGateway 安全底线拒绝：非法挂载规则 ID=${action.ruleId}"
+                    } else if (action.content.isBlank() || action.content.length > 8192) {
+                        "RootGateway 策略拒绝：挂载规则内容为空或超长"
+                    } else null
+            }
+
+            is RootAction.DeleteSystemlessMountRule -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: if (!SAFE_SYSTEMLESS_ID_REGEX.matches(action.ruleId)) {
+                        "RootGateway 安全底线拒绝：非法挂载规则 ID=${action.ruleId}"
+                    } else null
+            }
+
+            is RootAction.WriteFpProfilesMeta -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: if (action.content.isBlank() || action.content.length > 32768) {
+                        "RootGateway 策略拒绝：指纹快照元数据为空或超长"
+                    } else null
+            }
+
+            is RootAction.ManageFpCalibration -> {
+                validateSystemlessCaller(snapshot, callerId) ?: when (action.op) {
+                    FpCalibrationOp.CREATE_PROFILE, FpCalibrationOp.DELETE_PROFILE -> {
+                        val pid = action.profileId
+                        if (pid.isNullOrEmpty() || !SAFE_SYSTEMLESS_ID_REGEX.matches(pid)) {
+                            "RootGateway 安全底线拒绝：非法指纹快照 ID=${action.profileId}"
+                        } else null
+                    }
+                    FpCalibrationOp.CLEAR_RUNTIME_CACHE,
+                    FpCalibrationOp.RESTART_MFP_DAEMON,
+                    FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION -> null
+                }
+            }
         }
+    }
+
+    private fun validateSystemlessCaller(snapshot: RootPolicySnapshot, callerId: String): String? {
+        return if (callerId !in snapshot.systemlessApiCallers) {
+            "RootGateway 策略拒绝：调用方 $callerId 无权调用 HE-systemless-API"
+        } else null
     }
 
     private enum class SlotOp { READ, WRITE, DELETE }

@@ -607,4 +607,44 @@ class RootGatewayPolicyTest {
         // Ensure default snapshot stays clean
         assertTrue(base.packageResolverDumpCallers.isEmpty())
     }
+
+    @Test
+    fun `systemless api actions enforce caller whitelist and safe ids`() = runBlocking {
+        val snapshot = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(callerId = "app_shell"),
+                RootPolicyDescriptor(callerId = "untrusted")
+            ),
+            systemlessApiCallers = setOf("app_shell")
+        )
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
+
+        val deniedCaller = RootGateway.dispatch(RootAction.ReadSystemlessBackendState, "untrusted")
+        assertFalse(deniedCaller.isSuccess)
+        assertTrue(deniedCaller.rejectedByPolicy)
+
+        val badRuleId = RootGateway.dispatch(
+            RootAction.RunSystemlessMount(SystemlessMountOp.SYNC, "../evil"),
+            "app_shell"
+        )
+        assertFalse(badRuleId.isSuccess)
+        assertTrue(badRuleId.rejectedByPolicy)
+
+        val badProfileId = RootGateway.dispatch(
+            RootAction.ManageFpCalibration(FpCalibrationOp.CREATE_PROFILE, "a;rm -rf /"),
+            "app_shell"
+        )
+        assertFalse(badProfileId.isSuccess)
+        assertTrue(badProfileId.rejectedByPolicy)
+
+        val okState = RootGateway.dispatch(RootAction.ReadSystemlessBackendState, "app_shell")
+        assertTrue(okState.isSuccess)
+
+        val okMount = RootGateway.dispatch(
+            RootAction.RunSystemlessMount(SystemlessMountOp.SYNC, "fp_calibration"),
+            "app_shell"
+        )
+        assertTrue(okMount.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("systemless_mount.sh' sync 'fp_calibration'"))
+    }
 }

@@ -113,3 +113,28 @@ interface ScopedDiagnosticsLogPort {
 interface ScopedPackageResolverPort {
     suspend fun dumpPackageResolvers(): RootPortResult
 }
+
+enum class SystemlessMountPortOp {
+    APPLY,
+    STATUS,
+    SYNC,
+    UMOUNT
+}
+
+enum class FpCalibrationPortOp {
+    CREATE_PROFILE,
+    DELETE_PROFILE,
+    CLEAR_RUNTIME_CACHE,
+    RESTART_MFP_DAEMON,
+    LAUNCH_GOODIX_CALIBRATION
+}
+
+/** 面向业务的 HE-systemless-API 强类型网关端口。 */
+interface SystemlessApiPort {
+    suspend fun readSystemlessBackendState(): RootPortResult
+    suspend fun runSystemlessMount(op: SystemlessMountPortOp, ruleId: String? = null): RootPortResult
+    suspend fun writeSystemlessMountRule(ruleId: String, content: String): RootPortResult
+    suspend fun deleteSystemlessMountRule(ruleId: String): RootPortResult
+    suspend fun writeFpProfilesMeta(content: String): RootPortResult
+    suspend fun manageFpCalibration(op: FpCalibrationPortOp, profileId: String? = null): RootPortResult
+}

@@ -19,6 +19,21 @@ data class ContentBindValue(
     val value: String
 )
 
+enum class SystemlessMountOp(val cliArg: String) {
+    APPLY("apply"),
+    STATUS("status"),
+    SYNC("sync"),
+    UMOUNT("umount")
+}
+
+enum class FpCalibrationOp {
+    CREATE_PROFILE,
+    DELETE_PROFILE,
+    CLEAR_RUNTIME_CACHE,
+    RESTART_MFP_DAEMON,
+    LAUNCH_GOODIX_CALIBRATION
+}
+
 /**
  * 通用、业务无关的 Root 原语动作集合。
  */
@@ -156,6 +171,49 @@ sealed interface RootAction {
     data object RebootDevice : RootAction {
         override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
         override val auditName = "RebootDevice"
+    }
+
+    data object ReadSystemlessBackendState : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadSystemlessBackendState"
+    }
+
+    data class RunSystemlessMount(
+        val op: SystemlessMountOp,
+        val ruleId: String? = null
+    ) : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "RunSystemlessMount"
+    }
+
+    data class WriteSystemlessMountRule(
+        val ruleId: String,
+        val content: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "WriteSystemlessMountRule"
+    }
+
+    data class DeleteSystemlessMountRule(
+        val ruleId: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "DeleteSystemlessMountRule"
+    }
+
+    data class WriteFpProfilesMeta(
+        val content: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "WriteFpProfilesMeta"
+    }
+
+    data class ManageFpCalibration(
+        val op: FpCalibrationOp,
+        val profileId: String? = null
+    ) : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "ManageFpCalibration"
     }
 }
 

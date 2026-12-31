@@ -1,0 +1,313 @@
+package com.hyper.enhanced.ui.shell.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.data.api.SystemlessBackendView
+import com.hyper.enhanced.data.api.SystemlessMountEntryView
+import com.hyper.enhanced.data.api.ZygiskStatusModel
+import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val BACKEND_TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
+
+@Composable
+internal fun SystemlessBackendScreen(
+    state: SystemlessBackendView,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onApplyMounts: () -> Unit
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+
+    LaunchedEffect(Unit) {
+        onRefresh()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "后端模块管理",
+                scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Back,
+                            contentDescription = "返回",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onRefresh, enabled = !state.isBusy) {
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "刷新",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { HyperSmallTitle(text = "HE-systemless-API 健康总览") }
+
+            item {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = state.moduleName.ifBlank { "HE-systemless-API" },
+                                    style = MiuixTheme.textStyles.headline2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (state.moduleInstalled) {
+                                        "ID: ${state.moduleId.ifBlank { "he_systemless_api" }} · ${state.moduleVersion} (${state.moduleVersionCode})"
+                                    } else {
+                                        "未检测到已安装的 KernelSU 模块"
+                                    },
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                            HyperStatusBadge(
+                                text = if (state.moduleInstalled) "已安装" else "未安装",
+                                containerColor = if (state.moduleInstalled) {
+                                    MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                } else {
+                                    MiuixTheme.colorScheme.error.copy(alpha = 0.14f)
+                                },
+                                contentColor = if (state.moduleInstalled) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        if (!state.moduleInstalled) {
+                            Text(
+                                text = "请在 KernelSU 管理器中刷入 HE-systemless-API-*.zip 并重启设备，以启用声明式分区覆写与双运行时 Zygisk 后端。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+
+                        StatusKeyValueRow(
+                            label = "Zygisk 运行时",
+                            value = when (state.zygisk.state) {
+                                ZygiskStatusModel.ACTIVE -> "已激活 (API v${state.zygisk.apiVersion})"
+                                ZygiskStatusModel.VERSION_MISMATCH -> "版本不匹配 (API v${state.zygisk.apiVersion})"
+                                ZygiskStatusModel.ERROR -> "异常：${state.zygisk.error ?: "未知错误"}"
+                                ZygiskStatusModel.NOT_INSTALLED -> "未激活"
+                            }
+                        )
+                        if (state.zygisk.loadedTargets.isNotEmpty()) {
+                            StatusKeyValueRow(
+                                label = "已加载目标",
+                                value = state.zygisk.loadedTargets.joinToString(", ")
+                            )
+                        }
+                        if (state.zygisk.timestampMs > 0L) {
+                            StatusKeyValueRow(
+                                label = "心跳时间",
+                                value = BACKEND_TIME_FMT.format(Instant.ofEpochMilli(state.zygisk.timestampMs))
+                            )
+                        }
+                        if (!state.error.isNullOrBlank()) {
+                            Text(
+                                text = state.error.orEmpty(),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+
+            item { HyperSmallTitle(text = "Systemless 挂载状态（mounts.d）") }
+
+            item {
+                HyperCeilerCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (state.mountEntries.isEmpty()) {
+                            Text(
+                                text = "当前没有已声明的挂载规则。",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        } else {
+                            state.mountEntries.forEachIndexed { idx, entry ->
+                                if (idx > 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                }
+                                MountEntryBlock(entry)
+                            }
+                        }
+
+                        if (state.mountStatusTsMs > 0L) {
+                            StatusKeyValueRow(
+                                label = "状态更新时间",
+                                value = BACKEND_TIME_FMT.format(Instant.ofEpochMilli(state.mountStatusTsMs))
+                            )
+                        }
+
+                        TextButton(
+                            text = if (state.isBusy) "处理中…" else "立即应用全部挂载 (apply)",
+                            onClick = onApplyMounts,
+                            enabled = state.moduleInstalled && !state.isBusy,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MountEntryBlock(entry: SystemlessMountEntryView) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${entry.id} (${entry.mode})",
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            HyperStatusBadge(
+                text = if (entry.active) entry.fsType.ifBlank { "已挂载" } else entry.status,
+                containerColor = if (entry.active) {
+                    MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+                },
+                contentColor = if (entry.active) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                }
+            )
+        }
+        Text(
+            text = entry.target,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (entry.error.isNotBlank()) {
+            Text(
+                text = entry.error,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StatusKeyValueRow(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        Text(
+            text = value,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp)
+        )
+    }
+}

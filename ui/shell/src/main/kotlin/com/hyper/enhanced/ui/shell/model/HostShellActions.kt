@@ -56,4 +56,14 @@ interface HostShellActions {
     fun onCopyXiaoAiMcpConfigJson() {}
     fun onRotateXiaoAiMcpToken(): XiaoAiMcpUiState = onGetXiaoAiMcpState()
     suspend fun onSyncXiaoAiMcpViaRoot(): String = "当前预览模式不支持 Root 同步"
+
+    fun onRefreshSystemlessBackend() {}
+    fun onApplySystemlessMounts() {}
+    fun onCreateFpProfile(name: String) {}
+    fun onActivateFpProfile(profileId: String) {}
+    fun onDeleteFpProfile(profileId: String) {}
+    fun onLaunchFpCalibration() {}
+    fun onSyncFpCalibration() {}
+    fun onClearFpRuntimeCache() {}
+    fun onRollbackFpToFactory() {}
 }

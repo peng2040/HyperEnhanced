@@ -30,12 +30,14 @@ import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LocalAppIconProvider
 import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
 import com.hyper.enhanced.design.HyperFeedbackPillOverlay
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.model.HostShellActions
 import com.hyper.enhanced.ui.shell.model.HyperRoute
+import com.hyper.enhanced.ui.shell.model.SystemFeatureIds
 import com.hyper.enhanced.ui.shell.model.computeEnabledFeatureCount
 import com.hyper.enhanced.ui.shell.model.navigateToPackage
 import com.hyper.enhanced.ui.shell.model.popSafe
@@ -45,10 +47,12 @@ import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconDetailScreen
 import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconPositionScreen
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
 import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
+import com.hyper.enhanced.ui.shell.settings.FingerprintCalibrationScreen
 import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
 import com.hyper.enhanced.ui.shell.settings.IntentPinnedAppsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
 import com.hyper.enhanced.ui.shell.settings.SchemeManagerScreen
+import com.hyper.enhanced.ui.shell.settings.SystemlessBackendScreen
 import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
 import com.hyper.enhanced.ui.shell.settings.XiaoAiMusicSourcesScreen
 import kotlinx.coroutines.Job
@@ -80,7 +84,8 @@ fun HyperEnhancedRoot(
     actions: HostShellActions,
     appIconProvider: LocalAppIconProvider? = null,
     feedbackBanner: FeedbackBannerMessage? = null,
-    diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot()
+    diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot(),
+    systemlessBackend: SystemlessBackendView = SystemlessBackendView()
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
@@ -233,7 +238,11 @@ fun HyperEnhancedRoot(
                                                         actions.onUpdatePrefs(prefs.copy(globalEnabled = enabled))
                                                     },
                                                     onOpenSystemFeature = { featureId ->
-                                                        navBackStack.pushUnique(HyperRoute.SystemFeature(featureId))
+                                                        if (featureId == SystemFeatureIds.FINGERPRINT_CALIBRATION) {
+                                                            navBackStack.pushUnique(HyperRoute.FingerprintCalibration)
+                                                        } else {
+                                                            navBackStack.pushUnique(HyperRoute.SystemFeature(featureId))
+                                                        }
                                                     },
                                                     onOpenHostApp = { pkg ->
                                                         navBackStack.pushUnique(HyperRoute.HostApp(pkg))
@@ -257,9 +266,14 @@ fun HyperEnhancedRoot(
                                                     env = env,
                                                     buildInfo = buildInfo,
                                                     bottomNavPadding = bottomNavPadding,
+                                                    systemlessBackend = systemlessBackend,
                                                     onOpenThemeSettings = {
                                                         haptics.tap()
                                                         navBackStack.pushUnique(HyperRoute.ThemeSettings)
+                                                    },
+                                                    onOpenSystemlessBackend = {
+                                                        haptics.tap()
+                                                        navBackStack.pushUnique(HyperRoute.SystemlessBackend)
                                                     },
                                                     onOpenDeveloperOptions = {
                                                         haptics.tap()
@@ -445,6 +459,56 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     onBack = { navBackStack.popSafe() },
                                     onUpdatePrefs = actions::onUpdatePrefs
+                                )
+                            }
+                            entry<HyperRoute.SystemlessBackend>(swipeDismiss = swipeBackDirection) {
+                                SystemlessBackendScreen(
+                                    state = systemlessBackend,
+                                    onBack = { navBackStack.popSafe() },
+                                    onRefresh = actions::onRefreshSystemlessBackend,
+                                    onApplyMounts = {
+                                        haptics.confirm()
+                                        actions.onApplySystemlessMounts()
+                                    }
+                                )
+                            }
+                            entry<HyperRoute.FingerprintCalibration>(swipeDismiss = swipeBackDirection) {
+                                FingerprintCalibrationScreen(
+                                    state = systemlessBackend,
+                                    onBack = { navBackStack.popSafe() },
+                                    onOpenBackendSettings = {
+                                        haptics.tap()
+                                        navBackStack.pushUnique(HyperRoute.SystemlessBackend)
+                                    },
+                                    onRefresh = actions::onRefreshSystemlessBackend,
+                                    onCreateProfile = { name ->
+                                        haptics.confirm()
+                                        actions.onCreateFpProfile(name)
+                                    },
+                                    onActivateProfile = { profileId ->
+                                        haptics.confirm()
+                                        actions.onActivateFpProfile(profileId)
+                                    },
+                                    onDeleteProfile = { profileId ->
+                                        haptics.confirm()
+                                        actions.onDeleteFpProfile(profileId)
+                                    },
+                                    onLaunchCalibration = {
+                                        haptics.confirm()
+                                        actions.onLaunchFpCalibration()
+                                    },
+                                    onSyncCalibration = {
+                                        haptics.confirm()
+                                        actions.onSyncFpCalibration()
+                                    },
+                                    onClearRuntimeCache = {
+                                        haptics.confirm()
+                                        actions.onClearFpRuntimeCache()
+                                    },
+                                    onRollbackToFactory = {
+                                        haptics.confirm()
+                                        actions.onRollbackFpToFactory()
+                                    }
                                 )
                             }
                             entry<HyperRoute.XiaoAiMusicSources>(swipeDismiss = swipeBackDirection) {

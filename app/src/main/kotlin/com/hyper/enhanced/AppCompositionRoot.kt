@@ -176,6 +176,10 @@ object AppCompositionRoot {
         private set
 
     @Volatile
+    internal lateinit var systemlessBackendController: SystemlessBackendController
+        private set
+
+    @Volatile
     private lateinit var xiaoAiStoragePort: ScopedStoragePort
 
     @Volatile
@@ -456,6 +460,7 @@ object AppCompositionRoot {
         // 3. Construct per-caller typed ports and wire into domain singletons
         val appPorts = GatewayBackedRootPorts.forCaller(CALLER_APP_SHELL)
         scopedDiagnosticsLogPort = appPorts
+        systemlessBackendController = SystemlessBackendController(appPorts)
         val calendarPorts = GatewayBackedRootPorts.forCaller(CalendarFeatureManifest.CALLER_ID)
         val xiaoAiPorts = GatewayBackedRootPorts.forCaller(XiaoAiFeatureManifest.CALLER_ID)
         xiaoAiStoragePort = xiaoAiPorts
@@ -541,7 +546,8 @@ object AppCompositionRoot {
             healthScanCallers = setOf(CALLER_APP_SHELL),
             diagnosticsLogCallers = setOf(CALLER_APP_SHELL),
             packageResolverDumpCallers = setOf(IntentResolverFeatureManifest.CALLER_ID, CALLER_APP_SHELL),
-            allowedLogcatTags = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS
+            allowedLogcatTags = DiagnosticsLogWhitelist.ALLOWED_LOGCAT_TAGS,
+            systemlessApiCallers = setOf(CALLER_APP_SHELL)
         )
     }
 

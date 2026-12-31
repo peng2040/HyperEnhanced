@@ -24,6 +24,8 @@ import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.AppThemeMode
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.api.SystemlessBackendView
+import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -45,8 +47,10 @@ internal fun SettingsTab(
     env: HostEnvironmentSnapshot?,
     buildInfo: AppBuildInfo,
     bottomNavPadding: Dp,
+    systemlessBackend: SystemlessBackendView = SystemlessBackendView(),
     listState: LazyListState = rememberLazyListState(),
     onOpenThemeSettings: () -> Unit,
+    onOpenSystemlessBackend: () -> Unit = {},
     onOpenDeveloperOptions: () -> Unit = {},
     onOpenDebugDrawer: () -> Unit = {},
     onGrantPermissionsRoot: () -> Unit
@@ -115,6 +119,33 @@ internal fun SettingsTab(
                             title = "主题设置",
                             summary = themeSummary,
                             onClick = onOpenThemeSettings
+                        )
+                    }
+                }
+
+                item { HyperSmallTitle(text = "底层模块") }
+
+                item {
+                    val activeMountCount = systemlessBackend.mountEntries.count { it.active }
+                    val backendSummary = buildList {
+                        add(if (systemlessBackend.moduleInstalled) "HE-systemless-API ${systemlessBackend.moduleVersion}" else "HE-systemless-API")
+                        when (systemlessBackend.zygisk.state) {
+                            ZygiskStatusModel.ACTIVE -> add("Zygisk 已激活")
+                            ZygiskStatusModel.VERSION_MISMATCH -> add("Zygisk 版本不匹配")
+                            ZygiskStatusModel.ERROR -> add("Zygisk 异常")
+                            ZygiskStatusModel.NOT_INSTALLED -> if (!systemlessBackend.moduleInstalled) add("未检测到模块") else add("Zygisk 待激活")
+                        }
+                        if (activeMountCount > 0) add("${activeMountCount} 项挂载")
+                    }.joinToString(" · ")
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        ArrowPreference(
+                            title = "后端模块管理",
+                            summary = backendSummary,
+                            onClick = onOpenSystemlessBackend
                         )
                     }
                 }

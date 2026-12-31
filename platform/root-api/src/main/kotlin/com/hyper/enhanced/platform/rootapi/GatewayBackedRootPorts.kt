@@ -3,9 +3,11 @@ package com.hyper.enhanced.platform.rootapi
 import com.hyper.enhanced.root.ContentBindValue
 import com.hyper.enhanced.root.ContentColumnType
 import com.hyper.enhanced.root.DiagnosticsLogWhitelist
+import com.hyper.enhanced.root.FpCalibrationOp
 import com.hyper.enhanced.root.RootAction
 import com.hyper.enhanced.root.RootDispatchResult
 import com.hyper.enhanced.root.RootGateway
+import com.hyper.enhanced.root.SystemlessMountOp
 
 /**
  * 唯一默认实现：所有操作仅经由 [RootGateway.dispatch] 执行，禁止直连 `libsu` 或 Shell。
@@ -19,7 +21,8 @@ class GatewayBackedRootPorts(
     ScopedBroadcastPort,
     ScopedContentPort,
     ScopedDiagnosticsLogPort,
-    ScopedPackageResolverPort {
+    ScopedPackageResolverPort,
+    SystemlessApiPort {
 
     suspend fun isRootGranted(): Boolean = RootGateway.isRootGranted(callerId)
 
@@ -193,6 +196,64 @@ class GatewayBackedRootPorts(
 
     override suspend fun dumpPackageResolvers(): RootPortResult {
         return RootGateway.dispatch(RootAction.DumpPackageResolvers, callerId).toPortResult()
+    }
+
+    override suspend fun readSystemlessBackendState(): RootPortResult {
+        return RootGateway.dispatch(RootAction.ReadSystemlessBackendState, callerId).toPortResult()
+    }
+
+    override suspend fun runSystemlessMount(
+        op: SystemlessMountPortOp,
+        ruleId: String?
+    ): RootPortResult {
+        val mapped = when (op) {
+            SystemlessMountPortOp.APPLY -> SystemlessMountOp.APPLY
+            SystemlessMountPortOp.STATUS -> SystemlessMountOp.STATUS
+            SystemlessMountPortOp.SYNC -> SystemlessMountOp.SYNC
+            SystemlessMountPortOp.UMOUNT -> SystemlessMountOp.UMOUNT
+        }
+        return RootGateway.dispatch(
+            RootAction.RunSystemlessMount(op = mapped, ruleId = ruleId),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun writeSystemlessMountRule(ruleId: String, content: String): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.WriteSystemlessMountRule(ruleId = ruleId, content = content),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun deleteSystemlessMountRule(ruleId: String): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.DeleteSystemlessMountRule(ruleId = ruleId),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun writeFpProfilesMeta(content: String): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.WriteFpProfilesMeta(content = content),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun manageFpCalibration(
+        op: FpCalibrationPortOp,
+        profileId: String?
+    ): RootPortResult {
+        val mapped = when (op) {
+            FpCalibrationPortOp.CREATE_PROFILE -> FpCalibrationOp.CREATE_PROFILE
+            FpCalibrationPortOp.DELETE_PROFILE -> FpCalibrationOp.DELETE_PROFILE
+            FpCalibrationPortOp.CLEAR_RUNTIME_CACHE -> FpCalibrationOp.CLEAR_RUNTIME_CACHE
+            FpCalibrationPortOp.RESTART_MFP_DAEMON -> FpCalibrationOp.RESTART_MFP_DAEMON
+            FpCalibrationPortOp.LAUNCH_GOODIX_CALIBRATION -> FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION
+        }
+        return RootGateway.dispatch(
+            RootAction.ManageFpCalibration(op = mapped, profileId = profileId),
+            callerId
+        ).toPortResult()
     }
 
     private fun RootDispatchResult.toPortResult(): RootPortResult {

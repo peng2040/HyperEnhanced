@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LogEntryView
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
             var env by remember { mutableStateOf<HostEnvironmentSnapshot?>(null) }
             var diagnostics by remember { mutableStateOf(DiagnosticsViewSnapshot()) }
+            var systemlessBackend by remember { mutableStateOf(SystemlessBackendView()) }
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDiagnosticsDrawer by remember { mutableStateOf(false) }
@@ -563,6 +565,104 @@ class MainActivity : ComponentActivity() {
 
                     override suspend fun onSyncXiaoAiMcpViaRoot(): String =
                         AppCompositionRoot.syncXiaoAiMcpToVoiceAssistViaRoot()
+
+                    override fun onRefreshSystemlessBackend() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val updated = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.refreshState()
+                            }
+                            systemlessBackend = updated
+                        }
+                    }
+
+                    override fun onApplySystemlessMounts() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.applyAllMounts()
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onCreateFpProfile(name: String) {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.createFpProfile(name)
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onActivateFpProfile(profileId: String) {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.activateFpProfile(profileId)
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onDeleteFpProfile(profileId: String) {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.deleteFpProfile(profileId)
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onLaunchFpCalibration() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.launchFpCalibration()
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onSyncFpCalibration() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.syncFpCalibration()
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onClearFpRuntimeCache() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.clearFpRuntimeCache()
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onRollbackFpToFactory() {
+                        scope.launch {
+                            systemlessBackend = systemlessBackend.copy(isBusy = true, error = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.systemlessBackendController.rollbackFpToFactory()
+                            }
+                            systemlessBackend = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
                 }
             }
 
@@ -578,7 +678,8 @@ class MainActivity : ComponentActivity() {
                     actions = actions,
                     appIconProvider = AppCompositionRoot.appIconCache,
                     feedbackBanner = feedback,
-                    diagnostics = diagnostics
+                    diagnostics = diagnostics,
+                    systemlessBackend = systemlessBackend
                 )
 
                 if (devOptionsVisible) {

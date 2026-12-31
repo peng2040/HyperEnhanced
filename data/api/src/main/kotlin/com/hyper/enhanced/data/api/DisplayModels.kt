@@ -374,3 +374,47 @@ data class DiagnosticsViewSnapshot(
     val redactedBundleJson: String = "",
     val redactedBundleMarkdown: String = ""
 )
+
+// ==================== HE-systemless-API & FP calibration view models ====================
+
+data class SystemlessMountEntryView(
+    val id: String,
+    val mode: String,
+    val target: String,
+    val enabled: Boolean,
+    val active: Boolean,
+    val status: String,
+    val fsType: String = "",
+    val error: String = ""
+)
+
+data class FpCalibrationProfileView(
+    val id: String,
+    val name: String,
+    val hasCaliData: Boolean = false,
+    val caliSizeBytes: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    val isActive: Boolean = false
+)
+
+data class SystemlessBackendView(
+    val moduleInstalled: Boolean = false,
+    val moduleId: String = "",
+    val moduleName: String = "",
+    val moduleVersion: String = "",
+    val moduleVersionCode: Int = 0,
+    val zygisk: ZygiskStatusView = ZygiskStatusView(),
+    val mountEntries: List<SystemlessMountEntryView> = emptyList(),
+    val mountStatusTsMs: Long = 0L,
+    val fpSensorVendor: String = "",
+    val fpCaliState: String = "",
+    val fpCaliSha256: String = "",
+    val fpOverlayActive: Boolean = false,
+    val fpProfiles: List<FpCalibrationProfileView> = emptyList(),
+    val activeFpProfileId: String = "",
+    val isBusy: Boolean = false,
+    val error: String? = null
+) {
+    val isGoodixUltrasonicSupported: Boolean
+        get() = fpSensorVendor.startsWith("goodix_us", ignoreCase = true)
+}

@@ -298,6 +298,123 @@ object RootGateway {
             RootAction.RebootDevice -> {
                 executor.exec("svc power reboot || reboot").toDispatchResult()
             }
+
+            RootAction.ReadSystemlessBackendState -> {
+                executor.exec(buildReadSystemlessStateScript()).toDispatchResult()
+            }
+
+            is RootAction.RunSystemlessMount -> {
+                val scriptPath = RootPolicyEngine.shellQuote(RootPolicyEngine.SYSTEMLESS_MOUNT_SCRIPT)
+                val arg = action.op.cliArg
+                val idPart = action.ruleId?.let { " ${RootPolicyEngine.shellQuote(it)}" }.orEmpty()
+                val cmd = "[ -f $scriptPath ] || { echo 'MISSING_MODULE_SCRIPT'; exit 127; }; sh $scriptPath $arg$idPart"
+                executor.exec(cmd).toDispatchResult()
+            }
+
+            is RootAction.WriteSystemlessMountRule -> {
+                val dir = RootPolicyEngine.SYSTEMLESS_MOUNTS_DIR
+                val target = "$dir/${action.ruleId}.conf"
+                val mkdirRes = executor.exec("mkdir -p ${RootPolicyEngine.shellQuote(dir)} && chmod 0755 ${RootPolicyEngine.shellQuote(dir)}")
+                if (!mkdirRes.isSuccess) {
+                    mkdirRes.toDispatchResult()
+                } else {
+                    executor.writeSystemConfig(target, action.content).toDispatchResult()
+                }
+            }
+
+            is RootAction.DeleteSystemlessMountRule -> {
+                val target = "${RootPolicyEngine.SYSTEMLESS_MOUNTS_DIR}/${action.ruleId}.conf"
+                executor.exec("rm -f ${RootPolicyEngine.shellQuote(target)}").toDispatchResult()
+            }
+
+            is RootAction.WriteFpProfilesMeta -> {
+                val dir = RootPolicyEngine.FP_CALIBRATION_DIR
+                val target = RootPolicyEngine.FP_PROFILES_META_PATH
+                val mkdirRes = executor.exec("mkdir -p ${RootPolicyEngine.shellQuote(dir)} && chmod 0755 ${RootPolicyEngine.shellQuote(dir)}")
+                if (!mkdirRes.isSuccess) {
+                    mkdirRes.toDispatchResult()
+                } else {
+                    executor.writeSystemConfig(target, action.content).toDispatchResult()
+                }
+            }
+
+            is RootAction.ManageFpCalibration -> {
+                executor.exec(buildFpCalibrationScript(action)).toDispatchResult()
+            }
+        }
+    }
+
+    private fun buildReadSystemlessStateScript(): String {
+        val modProp = "${RootPolicyEngine.SYSTEMLESS_MODULE_DIR}/module.prop"
+        val zygiskJson = RootPolicyEngine.ZYGISK_STATUS_PATH
+        val mountJson = RootPolicyEngine.SYSTEMLESS_MOUNT_STATUS_PATH
+        val fpMeta = RootPolicyEngine.FP_PROFILES_META_PATH
+        val fpProfiles = RootPolicyEngine.FP_PROFILES_DIR
+        val fpPersist = RootPolicyEngine.FP_PERSIST_DIR
+        return """
+            echo "===MOD_PROP==="
+            if [ -f "$modProp" ]; then cat "$modProp"; fi
+            echo "===ZYGISK_JSON==="
+            if [ -f "$zygiskJson" ]; then cat "$zygiskJson"; fi
+            echo "===MOUNT_JSON==="
+            if [ -f "$mountJson" ]; then cat "$mountJson"; fi
+            echo "===PROC_MOUNTS==="
+            grep -E "overlay_tmpfs|$fpPersist" /proc/mounts 2>/dev/null || true
+            echo "===FP_PROPS==="
+            echo "vendor=$(getprop persist.vendor.sys.fp.vendor)"
+            echo "calistate=$(getprop persist.vendor.sys.fp.calistate)"
+            echo "===FP_SHA256==="
+            if [ -f "$fpPersist/cali_data_0.so" ]; then sha256sum "$fpPersist/cali_data_0.so" 2>/dev/null | awk '{print $1}'; fi
+            echo "===FP_META==="
+            if [ -f "$fpMeta" ]; then cat "$fpMeta"; fi
+            echo "===FP_PROFILES_FS==="
+            if [ -d "$fpProfiles" ]; then
+              for d in "$fpProfiles"/*; do
+                [ -d "${'$'}d" ] || continue
+                pid=$(basename "${'$'}d")
+                f="${'$'}d/upper/cali_data_0.so"
+                if [ -s "${'$'}f" ]; then
+                  sz=$(stat -c %s "${'$'}f" 2>/dev/null || echo 0)
+                  mt=$(stat -c %Y "${'$'}f" 2>/dev/null || echo 0)
+                  echo "${'$'}pid|1|${'$'}sz|${'$'}mt"
+                else
+                  echo "${'$'}pid|0|0|0"
+                fi
+              done
+            fi
+            echo "===END==="
+        """.trimIndent()
+    }
+
+    private fun buildFpCalibrationScript(action: RootAction.ManageFpCalibration): String {
+        val fpPersist = RootPolicyEngine.FP_PERSIST_DIR
+        val profilesDir = RootPolicyEngine.FP_PROFILES_DIR
+        return when (action.op) {
+            FpCalibrationOp.CREATE_PROFILE -> {
+                val upper = RootPolicyEngine.shellQuote("$profilesDir/${action.profileId}/upper")
+                "mkdir -p $upper && chmod 0755 $upper"
+            }
+            FpCalibrationOp.DELETE_PROFILE -> {
+                val dir = RootPolicyEngine.shellQuote("$profilesDir/${action.profileId}")
+                "rm -rf $dir"
+            }
+            FpCalibrationOp.CLEAR_RUNTIME_CACHE -> {
+                // 硬编码白名单：仅清理动态校准缓存，严禁触碰 finger_*.so 与 auth_token_*.so
+                "rm -f /data/vendor_de/0/fpdata/cali_*.so /data/vendor_de/0/fpdata/sys_cached_*.so"
+            }
+            FpCalibrationOp.RESTART_MFP_DAEMON -> {
+                "stop mfp-daemon && sleep 1 && start mfp-daemon"
+            }
+            FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION -> {
+                val qPersist = RootPolicyEngine.shellQuote(fpPersist)
+                """
+                if ! awk -v tgt=$qPersist '${'$'}2 == tgt && ${'$'}3 == "overlay" { found=1; exit 0 } END { exit (found ? 0 : 1) }' /proc/mounts; then
+                  echo "OVERLAY_NOT_ACTIVE" >&2
+                  exit 42
+                fi
+                am start -n com.goodix.fingerprint.producttest/.MainActivity || am start -n com.goodix.fingerprint.producttest/.CITActivity
+                """.trimIndent()
+            }
         }
     }
 

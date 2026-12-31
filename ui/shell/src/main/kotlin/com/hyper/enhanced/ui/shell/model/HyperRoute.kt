@@ -20,6 +20,12 @@ sealed interface HyperRoute : NavKey {
     data object ThemeSettings : HyperRoute
 
     @Serializable
+    data object SystemlessBackend : HyperRoute
+
+    @Serializable
+    data object FingerprintCalibration : HyperRoute
+
+    @Serializable
     data object XiaoAiMusicSources : HyperRoute
 
     @Serializable
