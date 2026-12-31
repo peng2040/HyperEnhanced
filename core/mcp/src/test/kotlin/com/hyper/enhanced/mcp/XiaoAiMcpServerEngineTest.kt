@@ -1,4 +1,4 @@
-package com.hyper.enhanced.xiaoai.mcp
+package com.hyper.enhanced.mcp
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject

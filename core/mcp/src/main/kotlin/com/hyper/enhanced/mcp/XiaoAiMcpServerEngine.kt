@@ -1,4 +1,4 @@
-package com.hyper.enhanced.xiaoai.mcp
+package com.hyper.enhanced.mcp
 
 import com.hyper.enhanced.logging.HyperLog
 import io.ktor.http.HttpHeaders

@@ -4,13 +4,12 @@ plugins {
 }
 
 android {
-    namespace = "com.hyper.enhanced.xiaoai.mcp"
+    namespace = "com.hyper.enhanced.mcp"
 }
 
 dependencies {
     implementation(project(":core:contract"))
     implementation(project(":core:logging"))
-    implementation(project(":features:xiaoai:domain"))
     implementation(libs.mcp.kotlin.sdk.server)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.core)

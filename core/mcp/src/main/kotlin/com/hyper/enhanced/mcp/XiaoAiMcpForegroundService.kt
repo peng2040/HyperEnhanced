@@ -1,4 +1,4 @@
-package com.hyper.enhanced.xiaoai.mcp
+package com.hyper.enhanced.mcp
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import com.hyper.enhanced.logging.HyperLog
-import com.hyper.enhanced.xiaoai.XiaoAiMusicSourceScanner
 
 /**
  * Local foreground service hosting the loopback MCP server on `127.0.0.1:28765/mcp`.
@@ -68,20 +67,7 @@ class XiaoAiMcpForegroundService : Service() {
     }
 
     private fun buildFallbackProvider(appCtx: Context): XiaoAiMcpToolProvider {
-        val listApps: () -> List<McpMusicAppItem> = {
-            XiaoAiMusicSourceScanner.scanEffectiveCustomMusicApps(
-                context = appCtx,
-                includePackages = emptySet(),
-                excludePackages = emptySet()
-            ).map { app ->
-                McpMusicAppItem(
-                    packageName = app.packageName,
-                    label = app.label,
-                    versionName = app.versionName,
-                    autoDetected = app.autoDetected
-                )
-            }
-        }
+        val listApps: () -> List<McpMusicAppItem> = { emptyList() }
         return DefaultXiaoAiMcpToolProvider(
             listApps = listApps,
             playAction = { query, song, artist, pkg ->

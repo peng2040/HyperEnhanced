@@ -386,6 +386,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         ":native-runtime" -> "native-runtime"
         ":core:ics" -> "ics"
         ":core:design" -> "design"
+        ":core:mcp" -> "mcp"
         else -> null
     }
 
@@ -420,6 +421,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             path == ":data:local" ||
             path == ":core:root" ||
             path == ":core:hook-java" ||
+            path == ":core:mcp" ||
             path == ":native-runtime"
     }
 
@@ -437,6 +439,7 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
         return path == ":core:design" ||
             path == ":core:root" ||
             path == ":platform:root-api" ||
+            path == ":core:mcp" ||
             path.startsWith(":ui:") ||
             (path.startsWith(":features:") && path.endsWith(":domain"))
     }

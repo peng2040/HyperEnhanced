@@ -139,6 +139,7 @@ jobs:
             :core:design:testDebugUnitTest \
             :core:root:testDebugUnitTest \
             :core:hook-java:testDebugUnitTest \
+            :core:mcp:testDebugUnitTest \
             :platform:root-api:testDebugUnitTest \
             :platform:hook-catalog:testDebugUnitTest \
             :platform:diagnostics:testDebugUnitTest \

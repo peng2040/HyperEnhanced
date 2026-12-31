@@ -34,6 +34,7 @@ include(":core:ics")
 include(":core:design")
 include(":core:root")
 include(":core:hook-java")
+include(":core:mcp")
 include(":native-runtime")
 
 // L1: Platform facades & registries
@@ -53,7 +54,6 @@ include(":ui:debug")
 // L2-upper (Business Domain track): Main-process domain logic (via :platform:root-api)
 include(":features:calendar:domain")
 include(":features:xiaoai:domain")
-include(":features:xiaoai:mcp")
 include(":features:reminder:domain")
 include(":features:intentresolver:domain")
 

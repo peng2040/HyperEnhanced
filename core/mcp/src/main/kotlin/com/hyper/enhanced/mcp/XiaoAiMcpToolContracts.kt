@@ -1,4 +1,4 @@
-package com.hyper.enhanced.xiaoai.mcp
+package com.hyper.enhanced.mcp
 
 data class McpMusicAppItem(
     val packageName: String,
@@ -47,7 +47,7 @@ data class McpAlarmPatch(
 )
 
 /**
- * Dependency-inversion boundary decoupling `:features:xiaoai:mcp` from `:features:reminder:domain`
+ * Dependency-inversion boundary decoupling `:core:mcp` from `:features:reminder:domain`
  * and `:app`-level wiring.
  */
 interface XiaoAiMcpToolProvider {

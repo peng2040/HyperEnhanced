@@ -156,7 +156,8 @@ HyperEnhanced/
 │   ├── ics/                        #   纯 JVM RFC 5545 .ics 解析与课程结构推断引擎
 │   ├── design/                     #   MIUIX 主题系统、卡片/徽章/分级按钮/Bottom Sheet 与动效
 │   ├── root/                       #   业务无关 KernelSU/libsu 网关（RootGateway）
-│   └── hook-java/                  #   FeatureHookPlugin / HostConfigStore / ThreeLayerGate / HostStatusWriter / DexKit 缓存
+│   ├── hook-java/                  #   FeatureHookPlugin / HostConfigStore / ThreeLayerGate / HostStatusWriter / DexKit 缓存
+│   └── mcp/                        #   业务无关本机回环 MCP 服务器引擎与前台服务（Ktor CIO + MCP SDK）
 ├── native-runtime/                 # L0：三层隔离 CMake Native 运行时（libhyper_enhanced_home.so）
 ├── platform/                       # L1：平台门面与注册中心
 │   ├── root-api/                   #   最小权限强类型 Root 端口（对外隐藏 libsu/Shell）
