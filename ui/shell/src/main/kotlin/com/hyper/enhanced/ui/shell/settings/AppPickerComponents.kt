@@ -109,29 +109,25 @@ internal fun rememberDebouncedQuery(query: String, delayMs: Long = 180L): String
 }
 
 @Composable
-internal fun AppListFilterBar(
+internal fun <F, S> ListFilterSortBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
-    filters: List<AppListFilter>,
-    selectedFilter: AppListFilter,
-    onSelectFilter: (AppListFilter) -> Unit,
-    sorts: List<AppListSort>,
-    selectedSort: AppListSort,
-    onSelectSort: (AppListSort) -> Unit,
+    filters: List<F>,
+    selectedFilter: F,
+    onSelectFilter: (F) -> Unit,
+    filterLabel: (F) -> String,
+    sorts: List<S>,
+    selectedSort: S,
+    onSelectSort: (S) -> Unit,
+    sortLabel: (S) -> String,
     resultCount: Int,
-    selectedFilterLabelOverride: String? = null,
-    searchPlaceholder: String = "搜索应用名或包名",
+    searchPlaceholder: String,
+    tabMaxWidth: Dp = 120.dp,
     modifier: Modifier = Modifier
 ) {
-    val tabLabels = remember(filters, selectedFilterLabelOverride) {
-        filters.map { filter ->
-            if (filter == AppListFilter.SELECTED && !selectedFilterLabelOverride.isNullOrBlank()) {
-                selectedFilterLabelOverride
-            } else {
-                filter.label
-            }
-        }
+    val tabLabels = remember(filters, filterLabel) {
+        filters.map(filterLabel)
     }
     val selectedTabIndex = filters.indexOf(selectedFilter).coerceAtLeast(0)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -156,7 +152,7 @@ internal fun AppListFilterBar(
             onTabSelected = { idx ->
                 filters.getOrNull(idx)?.let(onSelectFilter)
             },
-            maxWidth = 120.dp,
+            maxWidth = tabMaxWidth,
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -191,7 +187,7 @@ internal fun AppListFilterBar(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "排序：${selectedSort.label}",
+                            text = "排序：${sortLabel(selectedSort)}",
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.primary
@@ -201,6 +197,49 @@ internal fun AppListFilterBar(
             }
         }
     }
+}
+
+@Composable
+internal fun AppListFilterBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    filters: List<AppListFilter>,
+    selectedFilter: AppListFilter,
+    onSelectFilter: (AppListFilter) -> Unit,
+    sorts: List<AppListSort>,
+    selectedSort: AppListSort,
+    onSelectSort: (AppListSort) -> Unit,
+    resultCount: Int,
+    selectedFilterLabelOverride: String? = null,
+    searchPlaceholder: String = "搜索应用名或包名",
+    modifier: Modifier = Modifier
+) {
+    val labelProvider = remember(selectedFilterLabelOverride) {
+        { filter: AppListFilter ->
+            if (filter == AppListFilter.SELECTED && !selectedFilterLabelOverride.isNullOrBlank()) {
+                selectedFilterLabelOverride
+            } else {
+                filter.label
+            }
+        }
+    }
+    ListFilterSortBar(
+        query = query,
+        onQueryChange = onQueryChange,
+        onSearch = onSearch,
+        filters = filters,
+        selectedFilter = selectedFilter,
+        onSelectFilter = onSelectFilter,
+        filterLabel = labelProvider,
+        sorts = sorts,
+        selectedSort = selectedSort,
+        onSelectSort = onSelectSort,
+        sortLabel = { it.label },
+        resultCount = resultCount,
+        searchPlaceholder = searchPlaceholder,
+        modifier = modifier
+    )
 }
 
 /**

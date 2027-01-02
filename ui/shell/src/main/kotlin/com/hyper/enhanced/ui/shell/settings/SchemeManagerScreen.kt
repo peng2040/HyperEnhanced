@@ -56,11 +56,9 @@ import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -74,17 +72,101 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val SCHEME_FILTER_TABS = listOf("全部", "已配置", "系统核心")
+internal enum class SchemeListFilter(val label: String) {
+    ALL("全部"),
+    USER_APPS("用户应用"),
+    CONFIGURED("已配置"),
+    PROTECTED("系统核心")
+}
+
+internal enum class SchemeListSort(val label: String) {
+    CONFIGURED_FIRST("已配置优先"),
+    SCHEME_ASC("按协议名"),
+    TARGET_COUNT_DESC("按目标数")
+}
+
+private val SCHEME_FILTERS = SchemeListFilter.entries
+private val SCHEME_SORTS = SchemeListSort.entries
 private val CALLER_PICKER_FILTERS = listOf(
     AppListFilter.USER,
     AppListFilter.SYSTEM,
     AppListFilter.SELECTED,
     AppListFilter.ALL
 )
+private val CALLER_PICKER_SORTS = listOf(
+    AppListSort.SELECTED_FIRST,
+    AppListSort.NAME_ASC,
+    AppListSort.PACKAGE_ASC
+)
 
 private enum class CallerPickerTarget {
     BLOCKED,
     ALLOWED
+}
+
+internal fun filterAndSortSchemes(
+    items: List<RegisteredSchemeItem>,
+    rules: Map<String, SchemeRuleEntry>,
+    allowProtectedSystemSchemes: Boolean,
+    filter: SchemeListFilter,
+    sort: SchemeListSort,
+    query: String
+): List<RegisteredSchemeItem> {
+    val rawQuery = query.trim().lowercase()
+    val normalizedSchemeQuery = rawQuery.removeSuffix("://").removeSuffix(":")
+
+    val filtered = items.filter { item ->
+        val rule = rules[item.scheme]
+        val action = rule?.action ?: SchemeRuleAction.ALLOW
+        val isConfigured = action != SchemeRuleAction.ALLOW
+        val matchesFilter = when (filter) {
+            SchemeListFilter.ALL -> true
+            SchemeListFilter.USER_APPS -> item.targets.any { !it.isSystemApp }
+            SchemeListFilter.CONFIGURED -> isConfigured
+            SchemeListFilter.PROTECTED -> item.isProtectedSystem
+        }
+        if (!matchesFilter) return@filter false
+        if (rawQuery.isEmpty()) return@filter true
+
+        val isProtectedLocked = item.isProtectedSystem && !allowProtectedSystemSchemes
+        val badgeLabel = schemeActionBadgeLabel(action, isProtectedLocked)
+        val schemeLower = item.scheme.lowercase()
+
+        schemeLower.contains(rawQuery) ||
+            (normalizedSchemeQuery.isNotEmpty() && schemeLower.contains(normalizedSchemeQuery)) ||
+            item.targets.any { t ->
+                t.appLabel.lowercase().contains(rawQuery) ||
+                    t.packageName.lowercase().contains(rawQuery) ||
+                    t.activityName.lowercase().contains(rawQuery)
+            } ||
+            action.label.lowercase().contains(rawQuery) ||
+            badgeLabel.lowercase().contains(rawQuery) ||
+            (rule != null && rule.pinnedTargetPackage.lowercase().contains(rawQuery))
+    }
+
+    fun isConfigured(item: RegisteredSchemeItem): Boolean {
+        val rule = rules[item.scheme]
+        return rule != null && rule.action != SchemeRuleAction.ALLOW
+    }
+
+    fun targetPackageCount(item: RegisteredSchemeItem): Int =
+        item.targets.distinctBy { it.packageName }.size
+
+    return when (sort) {
+        SchemeListSort.CONFIGURED_FIRST -> filtered.sortedWith(
+            compareByDescending<RegisteredSchemeItem> { isConfigured(it) }
+                .thenBy { it.isProtectedSystem }
+                .thenBy { it.scheme.lowercase() }
+        )
+        SchemeListSort.SCHEME_ASC -> filtered.sortedWith(
+            compareBy { it.scheme.lowercase() }
+        )
+        SchemeListSort.TARGET_COUNT_DESC -> filtered.sortedWith(
+            compareByDescending<RegisteredSchemeItem> { targetPackageCount(it) }
+                .thenByDescending { isConfigured(it) }
+                .thenBy { it.scheme.lowercase() }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -103,10 +185,15 @@ fun SchemeManagerScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedFilterName by rememberSaveable { mutableStateOf(SchemeListFilter.ALL.name) }
+    var selectedSortName by rememberSaveable { mutableStateOf(SchemeListSort.CONFIGURED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var editingItem by remember { mutableStateOf<RegisteredSchemeItem?>(null) }
 
+    val selectedFilter = runCatching { SchemeListFilter.valueOf(selectedFilterName) }
+        .getOrDefault(SchemeListFilter.ALL)
+    val selectedSort = runCatching { SchemeListSort.valueOf(selectedSortName) }
+        .getOrDefault(SchemeListSort.CONFIGURED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
 
     BackHandler(enabled = searchQuery.isNotEmpty()) {
@@ -125,26 +212,22 @@ fun SchemeManagerScreen(
     val irPrefs = prefs.intentResolver
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
-    val filteredSchemes = remember(schemesState, debouncedQuery, selectedTab, irPrefs.schemeRules) {
-        val raw = schemesState.orEmpty()
-        val byTab = when (selectedTab) {
-            1 -> raw.filter { item ->
-                val rule = irPrefs.schemeRules[item.scheme]
-                rule != null && rule.action != SchemeRuleAction.ALLOW
-            }
-            2 -> raw.filter { it.isProtectedSystem }
-            else -> raw
-        }
-        val q = debouncedQuery.trim().lowercase()
-        if (q.isEmpty()) byTab
-        else byTab.filter { item ->
-            item.scheme.lowercase().contains(q) ||
-                item.targets.any { t ->
-                    t.appLabel.lowercase().contains(q) ||
-                        t.packageName.lowercase().contains(q) ||
-                        t.activityName.lowercase().contains(q)
-                }
-        }
+    val filteredSchemes = remember(
+        schemesState,
+        debouncedQuery,
+        selectedFilter,
+        selectedSort,
+        irPrefs.schemeRules,
+        irPrefs.allowProtectedSystemSchemes
+    ) {
+        filterAndSortSchemes(
+            items = schemesState.orEmpty(),
+            rules = irPrefs.schemeRules,
+            allowProtectedSystemSchemes = irPrefs.allowProtectedSystemSchemes,
+            filter = selectedFilter,
+            sort = selectedSort,
+            query = debouncedQuery
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -237,26 +320,29 @@ fun SchemeManagerScreen(
                             .fillMaxWidth()
                             .background(MiuixTheme.colorScheme.background)
                     ) {
-                        InputField(
+                        ListFilterSortBar(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
                             onSearch = { focusManager.clearFocus() },
-                            expanded = false,
-                            onExpandedChange = {},
-                            label = "搜索协议名、应用名或包名",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                            filters = SCHEME_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { filter ->
+                                haptics.tick()
+                                selectedFilterName = filter.name
+                            },
+                            filterLabel = { it.label },
+                            sorts = SCHEME_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = { sort ->
+                                haptics.tick()
+                                selectedSortName = sort.name
+                            },
+                            sortLabel = { it.label },
+                            resultCount = filteredSchemes.size,
+                            searchPlaceholder = "搜索协议名、应用名、包名或策略",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
-                        TabRowWithContour(
-                            tabs = SCHEME_FILTER_TABS,
-                            selectedTabIndex = selectedTab,
-                            onTabSelected = { selectedTab = it },
-                            maxWidth = 180.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
@@ -277,17 +363,23 @@ fun SchemeManagerScreen(
                     }
                 } else if (filteredSchemes.isEmpty()) {
                     item(key = "scheme_empty") {
-                        val canReset = searchQuery.isNotBlank() || selectedTab != 0
+                        val canReset = searchQuery.isNotBlank() || selectedFilter != SchemeListFilter.ALL
+                        val emptyMessage = if (searchQuery.isBlank()) {
+                            when (selectedFilter) {
+                                SchemeListFilter.USER_APPS -> "暂无包含用户应用的 Scheme 协议"
+                                SchemeListFilter.CONFIGURED -> "当前暂无已配置管控规则"
+                                SchemeListFilter.PROTECTED -> "暂无受保护的系统核心 Scheme"
+                                SchemeListFilter.ALL -> "未扫描到已注册的 Scheme 协议"
+                            }
+                        } else {
+                            "未找到匹配的 Scheme 协议"
+                        }
                         EmptyFilterResultCard(
-                            message = if (selectedTab != 0 && searchQuery.isBlank()) {
-                                "当前分类下暂无已配置规则"
-                            } else {
-                                "未找到匹配的 Scheme 协议"
-                            },
+                            message = emptyMessage,
                             showReset = canReset,
                             onReset = {
                                 searchQuery = ""
-                                selectedTab = 0
+                                selectedFilterName = SchemeListFilter.ALL.name
                             }
                         )
                     }
@@ -645,6 +737,7 @@ private fun CallerAppPickerDialog(
     val haptics = rememberHyperHaptics()
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(AppListFilter.USER) }
+    var selectedSort by remember { mutableStateOf(AppListSort.SELECTED_FIRST) }
     var draftSelected by remember(initialSelected) { mutableStateOf(initialSelected) }
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
 
@@ -652,11 +745,11 @@ private fun CallerAppPickerDialog(
         value = runCatching { onScanApps() }.getOrDefault(emptyList())
     }
 
-    val filtered = remember(appsState, selectedFilter, debouncedQuery, draftSelected) {
+    val filtered = remember(appsState, selectedFilter, selectedSort, debouncedQuery, draftSelected) {
         filterAndSortApps(
             items = appsState.orEmpty(),
             filter = selectedFilter,
-            sort = AppListSort.SELECTED_FIRST,
+            sort = selectedSort,
             query = debouncedQuery,
             labelSelector = { it.label },
             packageSelector = { it.packageName },
@@ -680,25 +773,24 @@ private fun CallerAppPickerDialog(
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            InputField(
+            AppListFilterBar(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
                 onSearch = { focusManager.clearFocus() },
-                expanded = false,
-                onExpandedChange = {},
-                label = "搜索应用名或包名",
-                modifier = Modifier.fillMaxWidth()
-            )
-            TabRowWithContour(
-                tabs = CALLER_PICKER_FILTERS.map { if (it == AppListFilter.SELECTED) "已选" else it.label },
-                selectedTabIndex = CALLER_PICKER_FILTERS.indexOf(selectedFilter).coerceAtLeast(0),
-                onTabSelected = { idx ->
-                    CALLER_PICKER_FILTERS.getOrNull(idx)?.let {
-                        haptics.tick()
-                        selectedFilter = it
-                    }
+                filters = CALLER_PICKER_FILTERS,
+                selectedFilter = selectedFilter,
+                onSelectFilter = {
+                    haptics.tick()
+                    selectedFilter = it
                 },
-                maxWidth = 100.dp,
+                sorts = CALLER_PICKER_SORTS,
+                selectedSort = selectedSort,
+                onSelectSort = {
+                    haptics.tick()
+                    selectedSort = it
+                },
+                resultCount = filtered.size,
+                selectedFilterLabelOverride = "已选",
                 modifier = Modifier.fillMaxWidth()
             )
             when {
@@ -844,43 +936,60 @@ private fun CallerAppPickerDialog(
     }
 }
 
+private fun schemeActionBadgeLabel(
+    action: SchemeRuleAction,
+    isProtectedLocked: Boolean
+): String {
+    if (isProtectedLocked && action == SchemeRuleAction.ALLOW) {
+        return "已保护"
+    }
+    return when (action) {
+        SchemeRuleAction.ALLOW -> "放行"
+        SchemeRuleAction.BLOCK_EXTERNAL -> "禁止"
+        SchemeRuleAction.FORCE_CHOOSER -> "询问"
+        SchemeRuleAction.PIN_TARGET -> "指定"
+        SchemeRuleAction.BY_CALLER -> "按来源"
+    }
+}
+
 private fun schemeActionBadge(
     action: SchemeRuleAction,
     isProtectedLocked: Boolean,
     isDark: Boolean
 ): Triple<Color, Color, String> {
+    val label = schemeActionBadgeLabel(action, isProtectedLocked)
     if (isProtectedLocked && action == SchemeRuleAction.ALLOW) {
         return if (isDark) {
-            Triple(Color(0xFF362814), Color(0xFFF5B94C), "已保护")
+            Triple(Color(0xFF362814), Color(0xFFF5B94C), label)
         } else {
-            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), "已保护")
+            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), label)
         }
     }
     return when (action) {
         SchemeRuleAction.ALLOW -> if (isDark) {
-            Triple(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.60f), "放行")
+            Triple(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.60f), label)
         } else {
-            Triple(Color.Black.copy(alpha = 0.06f), Color(0xFF6B7280), "放行")
+            Triple(Color.Black.copy(alpha = 0.06f), Color(0xFF6B7280), label)
         }
         SchemeRuleAction.BLOCK_EXTERNAL -> if (isDark) {
-            Triple(Color(0xFF3F1D21), Color(0xFFFF8A90), "禁止")
+            Triple(Color(0xFF3F1D21), Color(0xFFFF8A90), label)
         } else {
-            Triple(Color(0xFFFDECEE), Color(0xFFC62828), "禁止")
+            Triple(Color(0xFFFDECEE), Color(0xFFC62828), label)
         }
         SchemeRuleAction.FORCE_CHOOSER -> if (isDark) {
-            Triple(Color(0xFF362814), Color(0xFFF5B94C), "询问")
+            Triple(Color(0xFF362814), Color(0xFFF5B94C), label)
         } else {
-            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), "询问")
+            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), label)
         }
         SchemeRuleAction.PIN_TARGET -> if (isDark) {
-            Triple(Color(0xFF1D3D27), Color(0xFF4ADE80), "指定")
+            Triple(Color(0xFF1D3D27), Color(0xFF4ADE80), label)
         } else {
-            Triple(Color(0xFFE6F4EA), Color(0xFF1E7E34), "指定")
+            Triple(Color(0xFFE6F4EA), Color(0xFF1E7E34), label)
         }
         SchemeRuleAction.BY_CALLER -> if (isDark) {
-            Triple(Color(0xFF1E2F4A), Color(0xFF7DB4FF), "按来源")
+            Triple(Color(0xFF1E2F4A), Color(0xFF7DB4FF), label)
         } else {
-            Triple(Color(0xFFE8F1FE), Color(0xFF1A56DB), "按来源")
+            Triple(Color(0xFFE8F1FE), Color(0xFF1A56DB), label)
         }
     }
 }
