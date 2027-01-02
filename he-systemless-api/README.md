@@ -4,7 +4,7 @@
 - **定位**: 为 HyperEnhanced 提供统一的 **系统分区 Systemless Overlay/Bind 覆写 API** 与 **双运行时 Zygisk 后端**，向上层业务暴露声明式挂载契约与 Companion 状态协议。
 - **Target ABI / Platform**: Android `arm64-v8a`、Android 15+ (API 35+)、16KB ELF 页对齐
 - **核心能力**:
-  1. **Systemless Overlay / Bind Mount 引擎**（`systemless_mount.sh`）：在 `post-fs-data` 阶段（早于 `class late_start` 守护进程）读取 `/data/system/hyper_enhanced/systemless_api/mounts.d/*.conf`，支持默认 `overlayfs`（通过轻量 `tmpfs` 暂存层驱动真正内核 CoW，规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制，物理分区零写入）与 `bind` 回退，原子写出 `/data/system/hyper_enhanced/systemless_api/mount_status.json`。
+  1. **Systemless Overlay / Bind Mount 引擎**（`systemless_mount.sh`）：在 `post-fs-data` 阶段（早于 `class late_start` 守护进程）读取 `/data/system/hyper_enhanced/systemless_api/mounts.d/*.conf`，支持默认 `overlayfs`（通过轻量 `tmpfs` 暂存层驱动真正内核 CoW，规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制，物理分区零写入）、`tmpfs_bind`（合并复制到 `tmpfs` 后 `mount --bind`）与 `bind` 回退，原子写出 `/data/system/hyper_enhanced/systemless_api/mount_status.json`。
   2. **标准 ART / Zygote**（Zygisk API v4，`zygisk/arm64-v8a.so`）— 兼容 KernelSU + Zygisk Next / ReZygisk / Magisk Zygisk。
   3. **HyperOS 4 Rust Runtime**（Zygisk Next API v4 + `hyos_runtime` API v1，`lib/arm64-v8a/libhe_zygisk_zn.so`）— 通过 `zn_modules.txt` 挂载 `/system_ext/bin/hyos_spawner`。
 
@@ -18,9 +18,9 @@
 |---|---|---|
 | `ID` | 是 | 规则 ID（`[A-Za-z0-9_-]{1,64}`） |
 | `ENABLED` | 是 | `1` 启用，其余值跳过 |
-| `MODE` | 否 | `overlay`（默认）或 `bind` |
+| `MODE` | 否 | `overlay`（默认）、`tmpfs_bind` 或 `bind` |
 | `TARGET` | 是 | 仅允许 `/mnt/vendor/persist/`、`/system/`、`/vendor/`、`/odm/`、`/product/`、`/system_ext/` 下的绝对路径 |
-| `UPPER` | `overlay` | 必须位于 `/data/system/hyper_enhanced/` 下。作为跨重启持久化目录，运行时自动同步进 `/data/system/hyper_enhanced/systemless_api/overlay_tmpfs/<ID>/upper`（共享 `32M` `tmpfs` 暂存层）以规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制；写入后调用 `systemless_mount.sh sync <ID>` 原子持久化回 `UPPER` |
+| `UPPER` | `overlay` / `tmpfs_bind` | 必须位于 `/data/system/hyper_enhanced/` 下。作为跨重启持久化目录，运行时在 `overlay` 模式下自动同步进 `overlay_tmpfs/<ID>/upper`（共享 `32M` `tmpfs` 暂存层）以规避 Android `f2fs casefold` 与 `loop` 设备 SELinux 限制；在 `tmpfs_bind` 模式下先将 `TARGET` 与 `UPPER` 合并复制到 `overlay_tmpfs/<ID>/bind` 后执行 `mount --bind`；两者均支持写入后调用 `systemless_mount.sh sync <ID>` 原子回写 `UPPER` |
 | `WORK` | 否 | 预留字段（`overlay` 模式下自动使用 `overlay_tmpfs/<ID>/work`） |
 | `SRC` | `bind` | 必须位于 `/data/system/hyper_enhanced/` 下 |
 | `OWNER` | 否 | 例如 `system:system` |

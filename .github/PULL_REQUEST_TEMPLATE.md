@@ -15,7 +15,7 @@
 
 ## 影响范围
 
-- 涉及模块：<!-- 如 :core:hook-java / :features:coolapk / :ui:shell / :app / hma-zygisk -->
+- 涉及模块：<!-- 如 :core:hook-java / :features:coolapk / :ui:shell / :app / he-systemless-api -->
 - 涉及宿主 / 作用域：<!-- 如有新增作用域请说明 -->
 - 是否有新增偏好 / JSON 配置键：<!-- 是/否，如有请注明键名 -->
 

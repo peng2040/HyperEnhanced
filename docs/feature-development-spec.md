@@ -26,23 +26,23 @@
 ## 2. 五层单向依赖架构与模块边界
 
 ### 2.1 模块分层与 6 条编译期硬红线
-工程采用严格的 **L0 → L4 五层单向依赖 DAG**（共 35 个功能/库模块 + 8 个 Gradle 容器工程，扫描 43 个模块），由 [build-logic](../build-logic) 中的 `:verifyModuleDependencies` 任务在构建期强制执行（**0 环、0 白名单、0 违规**）：
+工程采用严格的 **L0 → L4 五层单向依赖 DAG**（具体模块清单以 `settings.gradle.kts` 为准），由 [build-logic](../build-logic) 中的 `:verifyModuleDependencies` 任务在构建期强制执行（**0 环、0 白名单、0 违规**）：
 
 | 层级 | 模块 | 职责与依赖边界 |
 | --- | --- | --- |
-| **L0（底座）** | `:core:contract`、`:core:logging`、`:core:ics`、`:core:design`、`:core:root`、`:core:hook-java`、`:native-runtime` | 5 大能力底座彼此 **0 依赖**，仅可单向依赖 `:core:contract` / `:core:logging`；`:core:root` 业务无关且策略一次性冻结 |
+| **L0（底座）** | `:core:contract`、`:core:logging`、`:core:ics`、`:core:design`、`:core:root`、`:core:hook-java`、`:core:mcp`、`:native-runtime` | 各能力底座彼此 **0 依赖**，仅可单向依赖 `:core:contract` / `:core:logging`；`:core:root` 业务无关且策略一次性冻结 |
 | **L1（平台）** | `:platform:root-api`、`:platform:hook-catalog`、`:platform:diagnostics` | 仅依赖 L0（受控放行 `:platform:diagnostics -> :platform:hook-catalog`）；`:platform:root-api` 以 6 个强类型端口隐藏 `libsu` |
 | **L2-下层（数据）** | `:data:api`、`:data:local`、`:data:template` | 仅依赖 L0（`contract`/`logging`/`ics`）；`:data:local` 与 `:data:template` 实现 `:data:api` 且彼此隔离 |
 | **L2-上层（UI 轨）** | `:ui:shell`、`:ui:debug` | 仅依赖 `:data:api` + L0（`design`/`contract`/`logging`）；零 Root / Xposed / DexKit / `superlyricapi` / 业务域依赖 |
-| **L2-上层（业务轨）** | `:features:{calendar,xiaoai,reminder}:domain` 与 7 个 Hook 模块（`:features:{calendar,xiaoai,reminder}:hook`、`:features:{passkey,fanqie,system-tweaks,superlyric}`） | Domain 与 Hook 双轨隔离、业务域间 **0 横向依赖**；Domain 仅走 `:platform:root-api`，Hook 仅走 `:core:hook-java`（零 Root/UI）；`:features:superlyric` 0 条 `api(project(...))` |
-| **L3（入口）** | `:entry-xposed` | 极薄 `libxposed` 入口（`HyperEnhancedHookEntry`），仅依赖 L0/L1 `hook-catalog` 与 7 个 Hook 模块 |
+| **L2-上层（业务轨）** | `:features:{calendar,xiaoai,reminder,intentresolver}:domain` 与 Hook 模块（`:features:{calendar,xiaoai,reminder,intentresolver}:hook`、`:features:{passkey,fanqie,coolapk,bilibili,system-tweaks,systemui-icons,superlyric}`） | Domain 与 Hook 双轨隔离、业务域间 **0 横向依赖**；Domain 仅走 `:platform:root-api`，Hook 仅走 `:core:hook-java`（零 Root/UI）；`:features:superlyric` 0 条 `api(project(...))` |
+| **L3（入口）** | `:entry-xposed`、`:entry-xposed-public` | 极薄 `libxposed` 入口（`:entry-xposed` 为全量入口，`:entry-xposed-public` 为公开版第一方系统 Hook 入口），仅依赖 L0/L1 `hook-catalog` 与对应 Hook 模块 |
 | **L4（双壳）** | `:app`（正式全功能壳）、`:app-ui`（纯 UI 模板预览壳） | `:app` 组装全部真实实现与 `AppCompositionRoot`（禁引 `:data:template`）；`:app-ui` 仅组装 `:ui:*` + `:data:template`（0 `.so` / Xposed / Root） |
 
 必须同时遵守以下 **6 条架构铁律**（由 `:verifyModuleDependencies` 与 `ArchitectureGuardTest` 强制校验）：
 1. **严格单向无环**：只允许高层单向依赖低层（`L4 → L3/L2/L1/L0`、`L3 → L2/L1/L0`、`L2-上 → L2-下/L1/L0`、`L2-下 → L0`、`L1 → L0`）。
-2. **L0 五大能力横向零依赖**：`:core:root`、`:core:hook-java`、`:native-runtime`、`:core:ics`、`:core:design` 彼此 0 依赖，仅允许单向依赖 `:core:contract` 与 `:core:logging`。
+2. **L0 能力底座横向零依赖**：`:core:root`、`:core:hook-java`、`:core:mcp`、`:native-runtime`、`:core:ics`、`:core:design` 彼此 0 依赖，仅允许单向依赖 `:core:contract` 与 `:core:logging`。
 3. **L2 数据域按域切片**：`:data:api` 仅依赖 L0，严禁碰 Root / Hook / Native / UI；偏好模型按域切片放在 [PreferencesSlices.kt](../data/api/src/main/kotlin/com/hyper/enhanced/data/api/PreferencesSlices.kt)，禁止堆积无边界扁平大对象引发全仓重编。
-4. **L2 双轨互斥与域间零横向依赖**：UI 轨（`:ui:*`）与业务轨（`:features:*`）**彼此 0 横向依赖**，共同单向依赖 `:data:api`；8 大业务域彼此 **0 横向依赖**，跨业务协作必须通过 `:core:contract` 抽象端口由 `AppCompositionRoot` 注入（如 `ExternalCourseSource`、`CourseImportTarget`）。
+4. **L2 双轨互斥与域间零横向依赖**：UI 轨（`:ui:*`）与业务轨（`:features:*`）**彼此 0 横向依赖**，共同单向依赖 `:data:api`；各业务域彼此 **0 横向依赖**，跨业务协作必须通过 `:core:contract` 抽象端口由 `AppCompositionRoot` 注入（如 `ExternalCourseSource`、`CourseImportTarget`）。
 5. **进程域严格隔离**：Hook 模块与 `:entry-xposed` 禁止传递依赖 Compose / MIUIX / `:core:design` / `:core:root` / `:platform:root-api` / `libsu`；`:ui:*` 与 `:app-ui` 禁止传递依赖 `:features:*` / `:platform:*` / `:entry-*` / `:data:local` / `:core:root` / `:core:hook-java` / `:native-runtime` / `libsu` / `libxposed` / `dexkit` / `shadowhook` / `superlyricapi`。
 6. **上游封装收口**：`:features:superlyric` 严禁以 `api(project(...))` 透出内部 7 个上游子模块；保留 `com.hchen.hooktool.HookToolBridge` 原包名及各上游模块（HyperPasskey / SuperLyric / FanqieHook / XiaomiHelper）版权头与许可证声明。
 
@@ -174,7 +174,7 @@
 
 ### 6.3 主页 Hero 总开关、应用列表与三态右对齐徽章
 - **Hero 卡片双热区与五态原生图标**：主页顶部 Hero 激活卡采用左右互不重叠的双热区——点击**左侧文字区域**检查/刷新 ROOT 权限与 LSPosed 状态，点击**右侧大圆图标区域**切换全局总开关；**禁止**在 Hero 卡片上额外叠加割裂的 `Switch` 控件。
-  - **统一大标题**：`已激活 · 工作中` / `部分激活 · 受限中` / `未激活 · 已停止` / `已停用 · 未工作` / `检测中`。
+  - **主状态标题与徽章**：主状态标题 + 同色系胶囊工作状态徽章 `HyperStatusBadge`（如 `已激活` / `工作中`、`部分激活` / `已受限`、`未激活` / `已停止`、`已停用` / `未工作`、`检测中`），禁止使用中圆点 `·` 拼接大标题（详见 [ui-design-spec.md](./ui-design-spec.md) 第 4.1 节）。
   - **100% 复用 MIUIX 原生符号**：正常 `Ok`（粗圆环 + √）、部分 `Error1`（直出警示，不套双圈）、失效/未激活 `Close1`（粗圆环 + ×）、已停用/未开启 `Prohibit`（直出禁用，不套双圈）、检测中 `Refresh`（粗圆环 + 匀速旋转）。
 - 在 [HomeAppsTab.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/shell/HomeAppsTab.kt) 中新增 `HostAppEntry` 时必须满足：
 - 补齐 `keywords`（中文名、英文名、包名与核心功能关键字）供主页搜索过滤；
@@ -188,7 +188,7 @@
 ### 6.4 详情页标准结构（`HostAppDetailScreen`）
 1. **顶栏保持纯净**：`TopAppBar(title = title, scrollBehavior = scrollBehavior, ...)` 仅展示应用大标题与右上角作用域重启防呆按钮，不重复显示版本 `subtitle`。
 2. **统一 Hero 卡片（`AppDetailHeroCard`）**：详情页顶部固定放置一张与主页 Hero 同源的「顶部双栏（`clipToBounds()` 裁切右下角五态大图标）+ 底部按需全宽平滑展开诊断区（`animateContentSize`）」卡片，合并承载 **状态、总开关、适配/安装版本与失效诊断**：
-   - **左侧文字区域**：点击原地刷新环境与诊断；展示统一大标题（`完全适配 · 工作中` / `Hook 已生效 · 工作中` / `部分可用 · 未适配` / `Hook 失效 · 未工作` / `已停用 · 未工作` / `未开启 · 待命中` / `检测中`）、`已适配 · ...` 与 `已安装 · ...`；仅在存在失效、部分生效或主页全局总开关关闭时于底部全宽展开逐条原因（缺作用域时附带一行 LSPosed 实测已勾选作用域）。
+   - **左侧文字区域**：点击原地刷新环境与诊断；展示主状态标题 + 同色系 `HyperStatusBadge`（如 `完全适配` / `工作中`、`Hook 已生效` / `工作中`、`部分可用` / `未适配`、`Hook 失效` / `未工作`、`已停用` / `未工作`、`未开启` / `待命中`、`检测中`，禁止使用中圆点 `·` 拼接大标题）以及单行精简版本摘要；存在失效、部分生效或主页全局总开关关闭时于底部全宽展开，仅展示 **1 条核心原因** `statusHint`（详见 [ui-design-spec.md](./ui-design-spec.md) 第 4.1 节）。
    - **右侧大圆图标区域**：点击直接切换当前应用总开关（`xxxMasterEnabled`），下方所有子开关继续绑定 `enabled = prefs.globalEnabled && <app>MasterEnabled`（置灰但保留子开关原有记忆值）。
    - 不再在详情页额外堆叠独立的「启用 `<应用>` 增强」开关卡片或诊断卡片。
 3. **右上角重启防呆**：
@@ -239,6 +239,6 @@
 - **`app-ui/build/outputs/apk/debug/app-ui-debug.apk`**（`com.hyper.enhanced.ui`）：0 个 `.so`、0 个 `META-INF/xposed/*`、0 重权限，DEX 不含 `libsu` / `libxposed` / `dexkit` / `shadowhook` / `superlyricapi` / `hooktool` / `:data:local` / `:platform`。
 - **`APKS/HyperEnhanced-debug.apk`**（`com.hyper.enhanced`）：完整包含 `lib/arm64-v8a/libhyper_enhanced_home.so`（仅导出 `native_init`、4 个 `LOAD` 段 16KB 页对齐）、`libshadowhook.so`、`libshadowhook_nothing.so` 及 `META-INF/xposed/{java_init.list,native_init.list,scope.list,module.prop}`，DEX 不含 `:data:template` 泄漏。
 
-### 7.3 Git 提交规范
+### 7.4 Git 提交规范
 - 每个验证通过的小里程碑立即执行原子化 Conventional Commit（`feat:`、`fix:`、`refactor:`、`docs:`、`chore:`），保持工作区干净可回退。
 - 未经用户明确指令，不得推送到远程仓库。

@@ -16,7 +16,7 @@
 
 1. 前往仓库 **Security → Advisories → Report a vulnerability**（[点击新建私密漏洞报告](https://github.com/peng2040/HyperEnhanced/security/advisories/new)）。
 2. 提供以下信息（请先去除任何个人凭据、Token、课表隐私 URL 或真实账号）：
-   - 影响范围（主 App / 指定 Hook 模块 / `RootGateway` / `DebugCommandProvider` / `hma-zygisk` / `hectl`）
+   - 影响范围（主 App / 指定 Hook 模块 / `RootGateway` / `DebugCommandProvider` / `he-systemless-api` / `hectl`）
    - 环境信息（HyperEnhanced 版本与渠道、HyperOS / Android 版本、LSPosed / KernelSU 版本）
    - 最小复现步骤与潜在影响分析
 

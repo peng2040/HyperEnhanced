@@ -35,6 +35,8 @@
 | ShadowHook | `com.bytedance.android:shadowhook` (`https://github.com/bytedance/android-inline-hook`) | ByteDance | `MIT` | Android Inline Hook 原生后端（供 `:native-runtime` 使用） |
 | lyrics-core | `com.mocharealm.accompanist:lyrics-core` (`https://github.com/mocharealm/accompanist`) | MochaRealm | `Apache-2.0` | 歌词解析核心依赖 |
 | OkHttp | `com.squareup.okhttp3:okhttp` (`https://github.com/square/okhttp`) | Square | `Apache-2.0` | HTTP 客户端（供歌词网络模块使用） |
+| MCP Kotlin SDK | `io.modelcontextprotocol:kotlin-sdk-server` | Anthropic / Model Context Protocol | `MIT` | 本机回环 MCP 服务器协议实现（`:core:mcp`） |
+| Ktor | `io.ktor:ktor-server-{cio,core,auth}` | JetBrains | `Apache-2.0` | 本机回环 MCP HTTP/SSE 服务端引擎（`:core:mcp`） |
 | Gson | `com.google.code.gson:gson` (`https://github.com/google/gson`) | Google | `Apache-2.0` | JSON 序列化/反序列化 |
 | Kotlin & kotlinx | `org.jetbrains.kotlin:*`、`org.jetbrains.kotlinx:*` | JetBrains | `Apache-2.0` | 开发语言、协程与序列化库 |
 | Jetpack Compose & AndroidX | `androidx.*` | Google Inc. / AndroidX | `Apache-2.0` | 界面框架与基础支持库 |
@@ -45,12 +47,12 @@
 
 ---
 
-## 3. 伴生独立子工程边界说明：`hma-zygisk`
+## 3. 伴生独立子工程边界说明：`he-systemless-api`
 
-仓库根目录下的 `hma-zygisk/` 已重写为独立自研的 **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** KernelSU Zygisk 后端子工程（含 `hectl` 命令行管理工具，使用独立的 `hma-zygisk/LICENSE`）：
+仓库根目录下的 `he-systemless-api/` 为独立自研的 **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** KernelSU Systemless Overlay/Bind 与双运行时 Zygisk 后端子工程（使用独立的 `he-systemless-api/LICENSE`；`hectl` CLI 工具已独立位于主仓库 `tools/hectl/`）：
 
 - **构建隔离**：当前未纳入主工程 `settings.gradle.kts` 构建，不被 `:app` 或 `:app-ui` 依赖，也不会打入主 APK。
-- **许可证与代码边界**：已彻底清除历史 HMA-OSS / `AGPL-3.0` 遗产代码与 `LICENSE.md`，零复用任何原 `AGPL-3.0` 代码，独立输出可刷入 KernelSU 的 ZIP 产物（`APKS/HyperEnhanced-Zygisk-*.zip`）。
+- **许可证与代码边界**：已彻底清除历史 HMA-OSS / `AGPL-3.0` 遗产代码与 `LICENSE.md`，零复用任何原 `AGPL-3.0` 代码，独立输出可刷入 KernelSU 的 ZIP 产物（`APKS/HE-systemless-API-*.zip`）。
 
 ---
 

@@ -14,7 +14,7 @@
 
 本项目采用 **L0 → L4 五层单向依赖 DAG**（由 `:verifyModuleDependencies` 与 `ArchitectureGuardTest` 强制校验，**0 环、0 白名单、0 违规**）：
 
-1. **严格单向分层**：仅允许高层依赖低层；L0 五大能力底座（`:core:root`、`:core:hook-java`、`:native-runtime`、`:core:ics`、`:core:design`）彼此 0 依赖。
+1. **严格单向分层**：仅允许高层依赖低层；L0 能力底座（`:core:root`、`:core:hook-java`、`:core:mcp`、`:native-runtime`、`:core:ics`、`:core:design`）彼此 0 依赖。
 2. **双轨隔离**：`:ui:*` 与 `:features:*` 零横向依赖；Domain 轨与 Hook 轨零交叉；各业务域零横向依赖。
 3. **一码双包洁净度**：`:app-ui` 预览壳始终保持 **0 `.so` / 0 `META-INF/xposed/*` / 0 Root**；UI 变动须同步更新 `:data:template` 的 5 套预设场景。
 4. **Root 最小权限**：除 `:core:root` 外禁止直接调用 `libsu` / `ProcessBuilder` / `Runtime.exec`，统一经 `:platform:root-api` 与 `RootGateway` 冻结策略执行，严禁强停 `system` / `android` / `com.android.systemui` / 自身。
@@ -35,7 +35,7 @@
 .\gradlew.bat :app-ui:assembleDebug --no-daemon
 ```
 
-> 独立伴生后端 `hma-zygisk/` 需在其目录单独运行 `./gradlew :packageZygiskPublicStable --no-daemon`。
+> 独立伴生后端 `he-systemless-api/` 需在其目录单独运行 `./gradlew :packageSystemlessPublicStable --no-daemon`。
 
 ## 4. 分支、PR 与提交规范
 
