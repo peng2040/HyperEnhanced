@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,12 @@ fun DebugFloatingTrigger(
     ) {
         Row(
             modifier = Modifier
+                .shadow(
+                    elevation = 8.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.20f)
+                )
                 .clip(CircleShape)
                 .background(container)
                 .border(0.75.dp, border, CircleShape)

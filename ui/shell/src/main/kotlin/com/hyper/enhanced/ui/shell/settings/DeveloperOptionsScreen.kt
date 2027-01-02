@@ -69,6 +69,7 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperConfirmDialog
 import com.hyper.enhanced.design.HyperDialogAction
 import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperSemanticPalette
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.HyperTopBarBackButton
@@ -77,6 +78,7 @@ import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.logging.DebugActionAudit
 import com.hyper.enhanced.logging.DebugActionSource
 import com.hyper.enhanced.logging.HostVerboseLogPolicy
@@ -853,10 +855,11 @@ internal fun DeveloperOptionsScreen(
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
                                     activeDryRun.warnings.forEach { warn ->
+                                        val semantic = rememberHyperSemanticColors()
                                         Text(
                                             text = "· $warn",
                                             style = MiuixTheme.textStyles.footnote2,
-                                            color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
+                                            color = semantic.warning.foreground
                                         )
                                     }
                                 }
@@ -1142,7 +1145,8 @@ private fun LogEntryCardRow(
     val ts = remember(entry.timestampMs) {
         if (entry.timestampMs > 0L) DEV_TIME_FORMAT.format(Instant.ofEpochMilli(entry.timestampMs)) else "--:--:--"
     }
-    val (badgeBg, badgeFg) = levelColors(entry.level, isDark)
+    val semantic = rememberHyperSemanticColors()
+    val (badgeBg, badgeFg) = levelColors(entry.level, semantic)
     HyperCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1200,11 +1204,12 @@ private fun AuditEntryCardRow(
     val ts = remember(entry.timestampMs) {
         if (entry.timestampMs > 0L) DEV_TIME_FORMAT.format(Instant.ofEpochMilli(entry.timestampMs)) else "--:--:--"
     }
+    val semantic = rememberHyperSemanticColors()
     val isDenied = !entry.allowed || entry.detail.contains("-403")
     val (bg, fg) = if (isDenied) {
-        if (isDark) Color(0xFF3F1D21) to Color(0xFFFF8A90) else Color(0xFFFDECEE) to Color(0xFFC62828)
+        semantic.danger.container to semantic.danger.foreground
     } else {
-        if (isDark) Color(0xFF1D3D27) to Color(0xFF4ADE80) else Color(0xFFE6F4EA) to Color(0xFF1E7E34)
+        semantic.success.container to semantic.success.foreground
     }
     HyperCard(
         modifier = Modifier
@@ -1268,25 +1273,14 @@ private fun ZygiskAndScopeCard(
     rustRuntimeVersion: String,
     isDark: Boolean
 ) {
+    val semantic = rememberHyperSemanticColors()
     val (zBg, zFg, zLabel) = when (zygisk.state) {
-        ZygiskStatusModel.ACTIVE -> Triple(
-            if (isDark) Color(0xFF1D3D27) else Color(0xFFE6F4EA),
-            if (isDark) Color(0xFF4ADE80) else Color(0xFF1E7E34),
-            "在线"
-        )
-        ZygiskStatusModel.VERSION_MISMATCH -> Triple(
-            if (isDark) Color(0xFF362814) else Color(0xFFFFF4E2),
-            if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309),
-            "版本不匹配"
-        )
-        ZygiskStatusModel.ERROR -> Triple(
-            if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
-            if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828),
-            "异常"
-        )
+        ZygiskStatusModel.ACTIVE -> Triple(semantic.success.container, semantic.success.foreground, "在线")
+        ZygiskStatusModel.VERSION_MISMATCH -> Triple(semantic.warning.container, semantic.warning.foreground, "版本不匹配")
+        ZygiskStatusModel.ERROR -> Triple(semantic.danger.container, semantic.danger.foreground, "异常")
         ZygiskStatusModel.NOT_INSTALLED -> Triple(
-            if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
-            if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF6B7280),
+            if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
+            semantic.neutral.foreground,
             "未安装"
         )
     }
@@ -1325,7 +1319,7 @@ private fun ZygiskAndScopeCard(
                 Text(
                     text = "探针错误：${zygisk.error}",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    color = semantic.danger.foreground
                 )
             }
             Text(
@@ -1343,14 +1337,14 @@ private fun ZygiskAndScopeCard(
                 color = if (missingScopes.isEmpty()) {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 } else {
-                    if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    semantic.danger.foreground
                 }
             )
             if (conflictModules.isNotEmpty()) {
                 Text(
                     text = "冲突独立模块：${conflictModules.entries.joinToString("；") { "${it.key} (${it.value})" }}",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
+                    color = semantic.warning.foreground
                 )
             }
         }
@@ -1363,7 +1357,8 @@ private fun HostPerformanceMatrixCard(
     isDark: Boolean,
     onRequestResetCircuit: (String) -> Unit
 ) {
-    val (bg, fg) = devHealthColors(row.state, isDark)
+    val semantic = rememberHyperSemanticColors()
+    val (bg, fg) = devHealthColors(row.state, semantic)
     HyperCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1408,8 +1403,8 @@ private fun HostPerformanceMatrixCard(
                     if (row.circuitBroken) {
                         HyperStatusBadge(
                             text = "已熔断",
-                            containerColor = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
-                            contentColor = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                            containerColor = semantic.danger.container,
+                            contentColor = semantic.danger.foreground
                         )
                     }
                     HyperStatusBadge(text = row.state.name, containerColor = bg, contentColor = fg)
@@ -1438,7 +1433,7 @@ private fun HostPerformanceMatrixCard(
                     Text(
                         text = "· $err",
                         style = MiuixTheme.textStyles.footnote2,
-                        color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                        color = semantic.danger.foreground
                     )
                 }
             }
@@ -1452,7 +1447,8 @@ private fun UnitHealthRowItem(
     isDark: Boolean,
     onResetCircuit: () -> Unit
 ) {
-    val (uBg, uFg) = devHealthColors(unit.state, isDark)
+    val semantic = rememberHyperSemanticColors()
+    val (uBg, uFg) = devHealthColors(unit.state, semantic)
     val ts = remember(unit.timestampMs) {
         if (unit.timestampMs > 0L) DEV_TIME_FORMAT.format(Instant.ofEpochMilli(unit.timestampMs)) else "-"
     }
@@ -1497,7 +1493,7 @@ private fun UnitHealthRowItem(
                 text = "error: ${unit.error}",
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
-                color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                color = semantic.danger.foreground
             )
         }
         if (unit.circuitBroken == true) {
@@ -1520,6 +1516,7 @@ private fun ConfigPreviewAndSyncCard(
     onCopyConfig: () -> Unit,
     onForceResync: () -> Unit
 ) {
+    val semantic = rememberHyperSemanticColors()
     HyperCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1588,7 +1585,7 @@ private fun ConfigPreviewAndSyncCard(
                                     color = if (item.success) {
                                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     } else {
-                                        if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                        semantic.danger.foreground
                                     }
                                 )
                             }
@@ -1625,6 +1622,7 @@ private fun CollapsibleTroubleshootCard(
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val semantic = rememberHyperSemanticColors()
     HyperCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1727,16 +1725,16 @@ private fun formatAuditEntryLine(entry: AuditEntryView): String {
     return "$ts [$status] ${entry.callerId} -> ${entry.action}(${entry.target}) ${entry.detail}".trim()
 }
 
-private fun levelColors(level: String, isDark: Boolean): Pair<Color, Color> = when (level.take(1).uppercase()) {
-    "E", "F" -> if (isDark) Color(0xFF3F1D21) to Color(0xFFFF8A90) else Color(0xFFFDECEE) to Color(0xFFC62828)
-    "W" -> if (isDark) Color(0xFF362814) to Color(0xFFF5B94C) else Color(0xFFFFF4E2) to Color(0xFFB45309)
-    "I" -> if (isDark) Color(0xFF1D3D27) to Color(0xFF4ADE80) else Color(0xFFE6F4EA) to Color(0xFF1E7E34)
-    else -> if (isDark) Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.75f) else Color.Black.copy(alpha = 0.06f) to Color(0xFF4B5563)
+private fun levelColors(level: String, semantic: HyperSemanticPalette): Pair<Color, Color> = when (level.take(1).uppercase()) {
+    "E", "F" -> semantic.danger.container to semantic.danger.foreground
+    "W" -> semantic.warning.container to semantic.warning.foreground
+    "I" -> semantic.success.container to semantic.success.foreground
+    else -> (if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)) to semantic.neutral.foreground
 }
 
-private fun devHealthColors(state: HookHealthState, isDark: Boolean): Pair<Color, Color> = when (state) {
-    HookHealthState.OK -> if (isDark) Color(0xFF1D3D27) to Color(0xFF4ADE80) else Color(0xFFE6F4EA) to Color(0xFF1E7E34)
-    HookHealthState.PARTIAL -> if (isDark) Color(0xFF362814) to Color(0xFFF5B94C) else Color(0xFFFFF4E2) to Color(0xFFB45309)
-    HookHealthState.FAILED -> if (isDark) Color(0xFF3F1D21) to Color(0xFFFF8A90) else Color(0xFFFDECEE) to Color(0xFFC62828)
-    HookHealthState.UNKNOWN -> if (isDark) Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+private fun devHealthColors(state: HookHealthState, semantic: HyperSemanticPalette): Pair<Color, Color> = when (state) {
+    HookHealthState.OK -> semantic.success.container to semantic.success.foreground
+    HookHealthState.PARTIAL -> semantic.warning.container to semantic.warning.foreground
+    HookHealthState.FAILED -> semantic.danger.container to semantic.danger.foreground
+    HookHealthState.UNKNOWN -> (if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)) to semantic.neutral.foreground
 }

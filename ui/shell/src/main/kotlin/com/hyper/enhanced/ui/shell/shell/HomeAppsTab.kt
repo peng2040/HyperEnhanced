@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -56,10 +55,13 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperConfirmDialog
 import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperHeroIconKind
+import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperHeroWatermarkIcon
+import com.hyper.enhanced.design.HyperSemanticPalette
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
@@ -81,8 +83,6 @@ import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -99,7 +99,6 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private val CompactSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 0.dp)
 private val HOME_SEGMENTS = listOf("系统功能", "第三方应用")
@@ -280,7 +279,8 @@ internal fun HomeAppsTab(
             }
         )
     }
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
+    val isDark = semantic.isDark
     val globalEnabled = prefs.globalEnabled
     val rootGranted = env?.kernelSuRootGranted == true
     val lsposedActive = env?.lsposedActive == true
@@ -288,91 +288,49 @@ internal fun HomeAppsTab(
     val partialActive = globalEnabled && env != null && !fullyActive && (rootGranted || lsposedActive)
     val notActive = globalEnabled && env != null && !fullyActive && !partialActive
 
-    val homeIconKind = when {
-        !globalEnabled -> HyperHeroIconKind.DISABLED
-        env == null -> HyperHeroIconKind.LOADING
-        fullyActive -> HyperHeroIconKind.OK
-        partialActive -> HyperHeroIconKind.PARTIAL
-        else -> HyperHeroIconKind.FAILED
+    val homeVisualState = when {
+        !globalEnabled -> HyperHeroVisualState.DISABLED
+        env == null -> HyperHeroVisualState.LOADING
+        fullyActive -> HyperHeroVisualState.ACTIVE
+        partialActive -> HyperHeroVisualState.PARTIAL
+        else -> HyperHeroVisualState.FAILED
     }
+    val homeIconKind = when (homeVisualState) {
+        HyperHeroVisualState.DISABLED -> HyperHeroIconKind.DISABLED
+        HyperHeroVisualState.LOADING -> HyperHeroIconKind.LOADING
+        HyperHeroVisualState.ACTIVE -> HyperHeroIconKind.OK
+        HyperHeroVisualState.PARTIAL -> HyperHeroIconKind.PARTIAL
+        HyperHeroVisualState.FAILED -> HyperHeroIconKind.FAILED
+    }
+    val homeTone = semantic.forHeroState(homeVisualState)
 
     val heroContainer by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFF3F1D21)
-            notActive -> Color(0xFFFDECEE)
-            fullyActive && isDark -> Color(0xFF1B3824)
-            fullyActive -> Color(0xFFE6F4EA)
-            partialActive && isDark -> Color(0xFF362814)
-            partialActive -> Color(0xFFFFF4E2)
-            else -> MiuixTheme.colorScheme.surfaceContainer
-        },
+        targetValue = homeTone.container,
         animationSpec = tween(280),
         label = "heroContainerColor"
     )
     val heroTitleColor by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFFFFECED)
-            notActive -> Color(0xFF5F1418)
-            fullyActive && isDark -> Color(0xFFF4F8F5)
-            fullyActive -> Color(0xFF123821)
-            partialActive && isDark -> Color(0xFFFAF4EA)
-            partialActive -> Color(0xFF4A3008)
-            else -> MiuixTheme.colorScheme.onSurface
-        },
+        targetValue = homeTone.title,
         animationSpec = tween(280),
         label = "heroTitleColor"
     )
     val heroSubContent by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFFE5B5B9)
-            notActive -> Color(0xFF8C2D32)
-            fullyActive && isDark -> Color(0xFFC4D6CA)
-            fullyActive -> Color(0xFF41634E)
-            partialActive && isDark -> Color(0xFFD6C8B4)
-            partialActive -> Color(0xFF755A32)
-            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        },
+        targetValue = homeTone.subtitle,
         animationSpec = tween(280),
         label = "heroSubContentColor"
     )
     val heroBadgeColor by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFFFF6B73)
-            notActive -> Color(0xFFD93025)
-            fullyActive && isDark -> Color(0xFF30C45A)
-            fullyActive -> Color(0xFF28A745)
-            partialActive && isDark -> Color(0xFFE0A03B)
-            partialActive -> Color(0xFFC87D14)
-            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        },
+        targetValue = homeTone.accent,
         animationSpec = tween(280),
         label = "heroBadgeColor"
     )
     val heroStatusBadgeBg by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0x38FF6B73)
-            notActive -> Color(0x21D93025)
-            fullyActive && isDark -> Color(0x3830C45A)
-            fullyActive -> Color(0x2428A745)
-            partialActive && isDark -> Color(0x38E0A03B)
-            partialActive -> Color(0x26C87D14)
-            isDark -> Color(0x339A9AA0)
-            else -> Color(0x246E6E73)
-        },
+        targetValue = homeTone.badgeBg,
         animationSpec = tween(280),
         label = "heroStatusBadgeBg"
     )
     val heroStatusBadgeText by animateColorAsState(
-        targetValue = when {
-            notActive && isDark -> Color(0xFFFF9AA0)
-            notActive -> Color(0xFFB71C1C)
-            fullyActive && isDark -> Color(0xFF6CE38C)
-            fullyActive -> Color(0xFF145E26)
-            partialActive && isDark -> Color(0xFFF4C16B)
-            partialActive -> Color(0xFF7A4700)
-            isDark -> Color(0xFFC2C2C8)
-            else -> Color(0xFF55555A)
-        },
+        targetValue = homeTone.badgeText,
         animationSpec = tween(280),
         label = "heroStatusBadgeText"
     )
@@ -622,21 +580,16 @@ internal fun HomeAppsTab(
                 ) {
                     if (!isSearchExpanded) {
                         item(key = "home_hero_card") {
-                    Card(
+                    val heroShape = RoundedCornerShape(20.dp)
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        cornerRadius = 20.dp,
-                        colors = CardDefaults.defaultColors(color = heroContainer),
-                        pressFeedbackType = PressFeedbackType.Sink
+                            .padding(horizontal = 12.dp)
+                            .height(IntrinsicSize.Min)
+                            .heightIn(min = 82.dp)
+                            .clip(heroShape)
+                            .background(heroContainer, heroShape)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .heightIn(min = 82.dp)
-                                .clipToBounds()
-                        ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -718,7 +671,6 @@ internal fun HomeAppsTab(
                                     modifier = Modifier.align(Alignment.BottomEnd)
                                 )
                             }
-                        }
                     }
                     }
                 }
@@ -1059,7 +1011,8 @@ private fun SystemFeatureRow(
     entry: SystemFeatureEntry,
     onClick: () -> Unit
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
+    val isDark = semantic.isDark
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
 
     val isWarningOrFailed = (entry.badgeState == HookBadgeState.FAILED || entry.badgeState == HookBadgeState.PARTIAL) &&
@@ -1067,12 +1020,12 @@ private fun SystemFeatureRow(
     val summaryText = if (isWarningOrFailed) entry.failureSummary.orEmpty() else entry.subtitle
     val summaryColor = when (entry.badgeState) {
         HookBadgeState.FAILED -> if (isWarningOrFailed) {
-            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828))
+            BasicComponentDefaults.summaryColor(color = semantic.danger.foreground)
         } else {
             BasicComponentDefaults.summaryColor()
         }
         HookBadgeState.PARTIAL -> if (isWarningOrFailed) {
-            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309))
+            BasicComponentDefaults.summaryColor(color = semantic.warning.foreground)
         } else {
             BasicComponentDefaults.summaryColor()
         }
@@ -1080,11 +1033,11 @@ private fun SystemFeatureRow(
     }
 
     val isHighRisk = entry.featureId == SystemFeatureIds.FINGERPRINT_CALIBRATION
-    val highRiskRowBg = if (isDark) Color(0xFF2E171A) else Color(0xFFFDF0F1)
-    val highRiskIconBg = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
-    val highRiskFg = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+    val highRiskRowBg = semantic.danger.cardSurface
+    val highRiskIconBg = semantic.danger.container
+    val highRiskFg = semantic.danger.badgeText
 
-    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, isDark)
+    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, semantic)
     val iconTint = when {
         isHighRisk -> highRiskFg
         entry.isPlaceholder -> MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -1149,7 +1102,8 @@ private fun HostAppRow(
     entry: HostAppEntry,
     onClick: () -> Unit
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
+    val isDark = semantic.isDark
     val neutralBadgeBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     val iconBitmap = if (entry.customSymbol == null) rememberShellAppIconBitmap(entry.packageName) else null
 
@@ -1158,19 +1112,19 @@ private fun HostAppRow(
     val summaryText = if (isWarningOrFailed) entry.failureSummary.orEmpty() else entry.subtitle
     val summaryColor = when (entry.badgeState) {
         HookBadgeState.FAILED -> if (isWarningOrFailed) {
-            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828))
+            BasicComponentDefaults.summaryColor(color = semantic.danger.foreground)
         } else {
             BasicComponentDefaults.summaryColor()
         }
         HookBadgeState.PARTIAL -> if (isWarningOrFailed) {
-            BasicComponentDefaults.summaryColor(color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309))
+            BasicComponentDefaults.summaryColor(color = semantic.warning.foreground)
         } else {
             BasicComponentDefaults.summaryColor()
         }
         else -> BasicComponentDefaults.summaryColor()
     }
 
-    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, isDark)
+    val (badgeBg, badgeFg) = badgeColors(entry.badgeState, semantic)
 
     ArrowPreference(
         title = entry.displayName,
@@ -1216,25 +1170,9 @@ private fun HostAppRow(
     )
 }
 
-private fun badgeColors(state: HookBadgeState, isDark: Boolean): Pair<Color, Color> = when (state) {
-    HookBadgeState.ACTIVE -> if (isDark) {
-        Color(0xFF1D3D27) to Color(0xFF4ADE80)
-    } else {
-        Color(0xFFE6F4EA) to Color(0xFF145E26)
-    }
-    HookBadgeState.PARTIAL -> if (isDark) {
-        Color(0xFF362814) to Color(0xFFF5B94C)
-    } else {
-        Color(0xFFFFF4E2) to Color(0xFFB45309)
-    }
-    HookBadgeState.DISABLED -> if (isDark) {
-        Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.60f)
-    } else {
-        Color.Black.copy(alpha = 0.06f) to Color(0xFF525866)
-    }
-    HookBadgeState.FAILED -> if (isDark) {
-        Color(0xFF3F1D21) to Color(0xFFFF8A90)
-    } else {
-        Color(0xFFFDECEE) to Color(0xFFC62828)
-    }
+private fun badgeColors(state: HookBadgeState, semantic: HyperSemanticPalette): Pair<Color, Color> = when (state) {
+    HookBadgeState.ACTIVE -> semantic.success.container to semantic.success.foreground
+    HookBadgeState.PARTIAL -> semantic.warning.container to semantic.warning.foreground
+    HookBadgeState.DISABLED -> (if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)) to semantic.neutral.foreground
+    HookBadgeState.FAILED -> semantic.danger.container to semantic.danger.foreground
 }

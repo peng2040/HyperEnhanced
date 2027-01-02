@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
@@ -55,15 +54,15 @@ fun HyperCard(
     clickRole: Role? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val bgColor = when (style) {
-        HyperCardSurfaceStyle.Standard -> MiuixTheme.colorScheme.surfaceContainer
-        HyperCardSurfaceStyle.Frosted -> MiuixTheme.colorScheme.surfaceContainer.copy(
-            alpha = if (isDark) 0.76f else 0.82f
+        HyperCardSurfaceStyle.Standard -> semantic.neutral.cardSurface
+        HyperCardSurfaceStyle.Frosted -> semantic.neutral.cardSurface.copy(
+            alpha = if (semantic.isDark) 0.76f else 0.82f
         )
-        HyperCardSurfaceStyle.Warning -> if (isDark) Color(0xFF2D2212) else Color(0xFFFFF6E6)
-        HyperCardSurfaceStyle.Danger -> if (isDark) Color(0xFF2E171A) else Color(0xFFFDF0F1)
+        HyperCardSurfaceStyle.Warning -> semantic.warning.cardSurface
+        HyperCardSurfaceStyle.Danger -> semantic.danger.cardSurface
     }
     val borderWidth = when {
         selected -> 1.5.dp
@@ -72,18 +71,9 @@ fun HyperCard(
     }
     val borderColor = when {
         selected -> MiuixTheme.colorScheme.primary
-        style == HyperCardSurfaceStyle.Warning -> if (isDark) {
-            Color(0xFFF5B94C).copy(alpha = 0.32f)
-        } else {
-            Color(0xFFB45309).copy(alpha = 0.28f)
-        }
-        style == HyperCardSurfaceStyle.Danger -> if (isDark) {
-            Color(0xFFFF8A90).copy(alpha = 0.32f)
-        } else {
-            Color(0xFFD93025).copy(alpha = 0.28f)
-        }
-        isDark -> Color.White.copy(alpha = 0.08f)
-        else -> Color.Black.copy(alpha = 0.06f)
+        style == HyperCardSurfaceStyle.Warning -> semantic.warning.border
+        style == HyperCardSurfaceStyle.Danger -> semantic.danger.border
+        else -> semantic.neutral.border
     }
 
     val semanticModifier = if (selected) {

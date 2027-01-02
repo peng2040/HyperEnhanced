@@ -51,10 +51,12 @@ import com.hyper.enhanced.data.api.SchemeRuleAction
 import com.hyper.enhanced.data.api.SchemeRuleEntry
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
+import com.hyper.enhanced.design.HyperSemanticPalette
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -227,7 +229,7 @@ fun SchemeManagerScreen(
     }
 
     val irPrefs = prefs.intentResolver
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
 
     val filteredSchemes = remember(
         schemesState,
@@ -340,7 +342,7 @@ fun SchemeManagerScreen(
                                         style = MiuixTheme.textStyles.headline2,
                                         fontWeight = FontWeight.Medium,
                                         color = if (isUnlocked) {
-                                            if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+                                            semantic.danger.badgeText
                                         } else {
                                             MiuixTheme.colorScheme.onSurface
                                         }
@@ -425,7 +427,7 @@ fun SchemeManagerScreen(
                         val (badgeBg, badgeFg, badgeText) = schemeActionBadge(
                             action = action,
                             isProtectedLocked = item.isProtectedSystem && !irPrefs.allowProtectedSystemSchemes,
-                            isDark = isDark
+                            semantic = semantic
                         )
                         val appNames = item.targets
                             .map { it.appLabel }
@@ -986,41 +988,21 @@ private fun schemeActionBadgeLabel(
 private fun schemeActionBadge(
     action: SchemeRuleAction,
     isProtectedLocked: Boolean,
-    isDark: Boolean
+    semantic: HyperSemanticPalette
 ): Triple<Color, Color, String> {
     val label = schemeActionBadgeLabel(action, isProtectedLocked)
     if (isProtectedLocked && action == SchemeRuleAction.ALLOW) {
-        return if (isDark) {
-            Triple(Color(0xFF362814), Color(0xFFF5B94C), label)
-        } else {
-            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), label)
-        }
+        return Triple(semantic.warning.container, semantic.warning.foreground, label)
     }
     return when (action) {
-        SchemeRuleAction.ALLOW -> if (isDark) {
-            Triple(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.60f), label)
-        } else {
-            Triple(Color.Black.copy(alpha = 0.06f), Color(0xFF6B7280), label)
-        }
-        SchemeRuleAction.BLOCK_EXTERNAL -> if (isDark) {
-            Triple(Color(0xFF3F1D21), Color(0xFFFF8A90), label)
-        } else {
-            Triple(Color(0xFFFDECEE), Color(0xFFC62828), label)
-        }
-        SchemeRuleAction.FORCE_CHOOSER -> if (isDark) {
-            Triple(Color(0xFF362814), Color(0xFFF5B94C), label)
-        } else {
-            Triple(Color(0xFFFFF4E2), Color(0xFFB45309), label)
-        }
-        SchemeRuleAction.PIN_TARGET -> if (isDark) {
-            Triple(Color(0xFF1D3D27), Color(0xFF4ADE80), label)
-        } else {
-            Triple(Color(0xFFE6F4EA), Color(0xFF1E7E34), label)
-        }
-        SchemeRuleAction.BY_CALLER -> if (isDark) {
-            Triple(Color(0xFF1E2F4A), Color(0xFF7DB4FF), label)
-        } else {
-            Triple(Color(0xFFE8F1FE), Color(0xFF1A56DB), label)
-        }
+        SchemeRuleAction.ALLOW -> Triple(
+            if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
+            semantic.neutral.foreground,
+            label
+        )
+        SchemeRuleAction.BLOCK_EXTERNAL -> Triple(semantic.danger.container, semantic.danger.foreground, label)
+        SchemeRuleAction.FORCE_CHOOSER -> Triple(semantic.warning.container, semantic.warning.foreground, label)
+        SchemeRuleAction.PIN_TARGET -> Triple(semantic.success.container, semantic.success.foreground, label)
+        SchemeRuleAction.BY_CALLER -> Triple(semantic.info.container, semantic.info.foreground, label)
     }
 }

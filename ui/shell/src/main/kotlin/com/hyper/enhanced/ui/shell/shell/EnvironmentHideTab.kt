@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -70,6 +69,7 @@ import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.settings.CompactIconActionButton
 import com.hyper.enhanced.ui.shell.settings.rememberSyncedTabPager
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -280,7 +280,7 @@ internal fun EnvironmentHideTab(
                         if (moduleIndex == 0) {
                             val hmaError = hmaOssState.lastError
                             if (!hmaError.isNullOrBlank()) {
-                                val errorIsDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                                val errorSemantic = rememberHyperSemanticColors()
                                 HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -290,7 +290,7 @@ internal fun EnvironmentHideTab(
                                     Text(
                                         text = hmaError,
                                         style = MiuixTheme.textStyles.footnote1,
-                                        color = if (errorIsDark) Color(0xFFFF8A90) else Color(0xFFB71C1C),
+                                        color = errorSemantic.danger.badgeText,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                     )
                                 }
@@ -605,7 +605,7 @@ internal fun EnvironmentHideTab(
                             // PIF 指纹配置页签
                             val pifError = pifState.lastError
                             if (!pifError.isNullOrBlank()) {
-                                val errorIsDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                                val errorSemantic = rememberHyperSemanticColors()
                                 HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -615,7 +615,7 @@ internal fun EnvironmentHideTab(
                                     Text(
                                         text = pifError,
                                         style = MiuixTheme.textStyles.footnote1,
-                                        color = if (errorIsDark) Color(0xFFFF8A90) else Color(0xFFB71C1C),
+                                        color = errorSemantic.danger.badgeText,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                     )
                                 }
@@ -1212,17 +1212,17 @@ private fun HideQuickActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
     val containerColor = when {
-        !enabled -> if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f)
+        !enabled -> if (semantic.isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f)
         style == HideActionButtonStyle.PRIMARY -> MiuixTheme.colorScheme.primary
-        style == HideActionButtonStyle.WARNING -> if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+        style == HideActionButtonStyle.WARNING -> semantic.danger.container
         else -> MiuixTheme.colorScheme.surfaceContainerHigh
     }
     val contentColor = when {
         !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.42f)
         style == HideActionButtonStyle.PRIMARY -> MiuixTheme.colorScheme.onPrimary
-        style == HideActionButtonStyle.WARNING -> if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+        style == HideActionButtonStyle.WARNING -> semantic.danger.badgeText
         else -> MiuixTheme.colorScheme.onSurface
     }
     Row(

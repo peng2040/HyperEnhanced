@@ -39,7 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -186,7 +185,9 @@ fun AppDetailHeroCard(
     toggleAreaContentDescription: String = "",
     statusHint: String? = null
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
+    val tone = semantic.forHeroState(visualState)
+    val isDark = semantic.isDark
     val isPartial = visualState == HyperHeroVisualState.PARTIAL
     val isFailed = visualState == HyperHeroVisualState.FAILED
     val isActive = visualState == HyperHeroVisualState.ACTIVE
@@ -200,82 +201,32 @@ fun AppDetailHeroCard(
     }
 
     val heroContainer by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFF3F1D21)
-            isFailed -> Color(0xFFFDECEE)
-            isPartial && isDark -> Color(0xFF362814)
-            isPartial -> Color(0xFFFFF4E2)
-            isActive && isDark -> Color(0xFF1B3824)
-            isActive -> Color(0xFFE6F4EA)
-            else -> MiuixTheme.colorScheme.surfaceContainer
-        },
+        targetValue = tone.container,
         animationSpec = tween(280),
         label = "detailHeroContainer"
     )
     val heroTitleColor by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFFFFECED)
-            isFailed -> Color(0xFF5F1418)
-            isPartial && isDark -> Color(0xFFFAF4EA)
-            isPartial -> Color(0xFF4A3008)
-            isActive && isDark -> Color(0xFFF4F8F5)
-            isActive -> Color(0xFF123821)
-            else -> MiuixTheme.colorScheme.onSurface
-        },
+        targetValue = tone.title,
         animationSpec = tween(280),
         label = "detailHeroTitleColor"
     )
     val heroSubContent by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFFE5B5B9)
-            isFailed -> Color(0xFF8C2D32)
-            isPartial && isDark -> Color(0xFFD6C8B4)
-            isPartial -> Color(0xFF755A32)
-            isActive && isDark -> Color(0xFFC4D6CA)
-            isActive -> Color(0xFF41634E)
-            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        },
+        targetValue = tone.subtitle,
         animationSpec = tween(280),
         label = "detailHeroSubContent"
     )
     val heroBadgeColor by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFFFF6B73)
-            isFailed -> Color(0xFFD93025)
-            isPartial && isDark -> Color(0xFFE0A03B)
-            isPartial -> Color(0xFFC87D14)
-            isActive && isDark -> Color(0xFF30C45A)
-            isActive -> Color(0xFF28A745)
-            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        },
+        targetValue = tone.accent,
         animationSpec = tween(280),
         label = "detailHeroBadgeColor"
     )
     val heroStatusBadgeBg by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0x38FF6B73)
-            isFailed -> Color(0x21D93025)
-            isPartial && isDark -> Color(0x38E0A03B)
-            isPartial -> Color(0x26C87D14)
-            isActive && isDark -> Color(0x3830C45A)
-            isActive -> Color(0x2428A745)
-            isDark -> Color(0x339A9AA0)
-            else -> Color(0x246E6E73)
-        },
+        targetValue = tone.badgeBg,
         animationSpec = tween(280),
         label = "detailHeroStatusBadgeBg"
     )
     val heroStatusBadgeText by animateColorAsState(
-        targetValue = when {
-            isFailed && isDark -> Color(0xFFFF9AA0)
-            isFailed -> Color(0xFFB71C1C)
-            isPartial && isDark -> Color(0xFFF4C16B)
-            isPartial -> Color(0xFF7A4700)
-            isActive && isDark -> Color(0xFF6CE38C)
-            isActive -> Color(0xFF145E26)
-            isDark -> Color(0xFFC2C2C8)
-            else -> Color(0xFF55555A)
-        },
+        targetValue = tone.badgeText,
         animationSpec = tween(280),
         label = "detailHeroStatusBadgeText"
     )
@@ -438,9 +389,9 @@ fun HyperStatusBadge(
  */
 @Composable
 fun hyperDestructiveTextButtonColors(): TextButtonColors {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
     return ButtonDefaults.textButtonColors(
-        color = if (isDark) Color(0xFFE5484D) else Color(0xFFD93025),
+        color = semantic.danger.solidActionBg,
         textColor = Color.White
     )
 }
@@ -450,9 +401,9 @@ fun hyperDestructiveTextButtonColors(): TextButtonColors {
  */
 @Composable
 fun hyperWarningTonalTextButtonColors(): TextButtonColors {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
     return ButtonDefaults.textButtonColors(
-        color = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
-        textColor = if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+        color = semantic.danger.container,
+        textColor = semantic.danger.badgeText
     )
 }
