@@ -54,6 +54,8 @@ import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
 import com.hyper.enhanced.design.hyperInputSurface
@@ -528,36 +530,21 @@ fun CalendarPresetsBottomSheet(
     }
 
     val targetDelete = pendingDeleteCollection
-    OverlayDialog(
+    HyperConfirmDialog(
         show = targetDelete != null,
         title = "删除合订集「${targetDelete?.displayName.orEmpty()}」？",
         summary = "将彻底删除该子日历及全部 ${targetDelete?.eventCount ?: 0} 条日程，此操作无法撤销。",
-        onDismissRequest = { pendingDeleteCollection = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingDeleteCollection = null },
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                text = "确认删除",
-                colors = hyperDestructiveTextButtonColors(),
-                onClick = {
-                    val col = pendingDeleteCollection
-                    pendingDeleteCollection = null
-                    if (col != null) {
-                        haptics.reject()
-                        onDeleteCollection(col)
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+        confirmText = "确认删除",
+        risk = HyperDialogRisk.Danger,
+        onDismiss = { pendingDeleteCollection = null },
+        onConfirm = {
+            val col = pendingDeleteCollection
+            pendingDeleteCollection = null
+            if (col != null) {
+                onDeleteCollection(col)
+            }
         }
-    }
+    )
 }
 
 @Composable
@@ -832,33 +819,18 @@ fun ClassAlarmControlBottomSheet(
         }
     }
 
-    OverlayDialog(
+    HyperConfirmDialog(
         show = showDisableAllDialog,
         title = "全部停用课程闹钟与倒计时？",
         summary = "将一键关闭早课、午休闹钟与全天上课倒计时同步，可在之后随时重新开启。",
-        onDismissRequest = { showDisableAllDialog = false }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { showDisableAllDialog = false },
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                text = "确认停用",
-                colors = hyperDestructiveTextButtonColors(),
-                onClick = {
-                    showDisableAllDialog = false
-                    haptics.reject()
-                    onDisableAll()
-                },
-                modifier = Modifier.weight(1f)
-            )
+        confirmText = "确认停用",
+        risk = HyperDialogRisk.Danger,
+        onDismiss = { showDisableAllDialog = false },
+        onConfirm = {
+            showDisableAllDialog = false
+            onDisableAll()
         }
-    }
+    )
 }
 
 @Composable

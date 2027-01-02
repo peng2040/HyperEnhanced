@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -511,7 +512,9 @@ class IcsImportActivity : ComponentActivity() {
                                                 parseError = null
                                                 openIcsPicker.launch(arrayOf("text/calendar", "application/octet-stream", "*/*"))
                                             },
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 44.dp)
                                         )
                                     }
                                 }

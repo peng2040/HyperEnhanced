@@ -47,7 +47,10 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
-import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
@@ -167,14 +170,7 @@ fun IntentPinnedAppsScreen(
                     title = "置顶应用排序",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
                         TopBarSearchAndFilterActions(
@@ -193,20 +189,15 @@ fun IntentPinnedAppsScreen(
                             isFilterOrSortActive = isFilterOrSortActive,
                             onBeforeFilterAction = { focusManager.clearFocus() }
                         )
-                        IconButton(
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重新扫描应用",
+                            iconSize = 21.dp,
                             onClick = {
-                                haptics.tap()
                                 onInvalidateScanCache()
                                 refreshToken++
                             }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重新扫描应用",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        )
                     }
                 )
             }
@@ -499,34 +490,19 @@ fun IntentPinnedAppsScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearDialog,
             title = "清空全部置顶应用？",
             summary = "将清空全部 ${pinnedList.size} 个置顶应用，恢复系统默认排序。",
-            onDismissRequest = { showClearDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认清空",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        showClearDialog = false
-                        updatePinned(emptyList())
-                        haptics.confirm()
-                        onShowFeedback("已清空置顶应用列表", false)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认清空",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                updatePinned(emptyList())
+                onShowFeedback("已清空置顶应用列表", false)
             }
-        }
+        )
     }
 }
 

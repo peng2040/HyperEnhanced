@@ -1,12 +1,6 @@
 package com.hyper.enhanced.ui.shell.shell
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -49,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
@@ -72,9 +65,14 @@ import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.data.api.PixelBetaCandidate
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogAction
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperEqualWidthCardRow
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.HyperTopBarRefreshButton
+import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.HyperMotion
@@ -210,37 +208,14 @@ internal fun EnvironmentHideTab(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     val isRefreshing = hmaBusy || pifBusy
-                    val refreshRotation = if (isRefreshing) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "hideRefreshSpin")
-                        infiniteTransition.animateFloat(
-                            initialValue = 0f,
-                            targetValue = 360f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 900, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
-                            label = "hideRefreshAngle"
-                        ).value
-                    } else {
-                        0f
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
+                    HyperTopBarRefreshButton(
+                        isBusy = isRefreshing,
+                        contentDescription = if (isRefreshing) "正在刷新状态" else "刷新环境隐藏与 PIF 状态",
+                        onRefresh = {
                             onRefresh()
                             onRefreshPif()
-                        },
-                        enabled = !isRefreshing
-                    ) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Refresh,
-                            contentDescription = if (isRefreshing) "正在刷新状态" else "刷新环境隐藏与 PIF 状态",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer { rotationZ = refreshRotation }
-                        )
-                    }
+                        }
+                    )
                 }
             )
         }
@@ -589,7 +564,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.forceMountData,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(forceMountData = checked))
                                     }
                                 )
@@ -599,7 +573,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.skipSystemAppDataIsolation,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(skipSystemAppDataIsolation = checked))
                                     }
                                 )
@@ -609,7 +582,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.disableActivityLaunchProtection,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(disableActivityLaunchProtection = checked))
                                     }
                                 )
@@ -619,7 +591,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.altAppDataIsolation,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(altAppDataIsolation = checked))
                                     }
                                 )
@@ -629,7 +600,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.detailLog,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(detailLog = checked))
                                     }
                                 )
@@ -639,7 +609,6 @@ internal fun EnvironmentHideTab(
                                     checked = config.errorOnlyLog,
                                     enabled = !hmaBusy,
                                     onCheckedChange = { checked ->
-                                        haptics.tick()
                                         onSaveConfig(config.copy(errorOnlyLog = checked))
                                     }
                                 )
@@ -893,46 +862,28 @@ internal fun EnvironmentHideTab(
 
     // 删除模板二次确认
     val deleteTarget = pendingDeleteTemplate
-    OverlayDialog(
+    HyperConfirmDialog(
         show = deleteTarget != null,
         title = "删除隐藏模板",
         summary = "将移除模板「${deleteTarget.orEmpty()}」，并同步解除作用域对它的引用。",
-        onDismissRequest = { pendingDeleteTemplate = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingDeleteTemplate = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "确认删除",
-                colors = hyperWarningTonalTextButtonColors(),
-                onClick = {
-                    val target = deleteTarget ?: return@TextButton
-                    haptics.reject()
-                    pendingDeleteTemplate = null
-                    val nextTemplates = config.templates.toMutableMap().apply { remove(target) }
-                    val nextScope = config.scope.mapValues { (_, entry) ->
-                        entry.copy(applyTemplates = entry.applyTemplates.filterNot { it == target })
-                    }
-                    onSaveConfig(config.copy(templates = nextTemplates, scope = nextScope))
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "确认删除",
+        risk = HyperDialogRisk.Warning,
+        useRejectHaptic = true,
+        onDismiss = { pendingDeleteTemplate = null },
+        onConfirm = {
+            val target = deleteTarget ?: return@HyperConfirmDialog
+            pendingDeleteTemplate = null
+            val nextTemplates = config.templates.toMutableMap().apply { remove(target) }
+            val nextScope = config.scope.mapValues { (_, entry) ->
+                entry.copy(applyTemplates = entry.applyTemplates.filterNot { it == target })
+            }
+            onSaveConfig(config.copy(templates = nextTemplates, scope = nextScope))
         }
-    }
+    )
 
     // 导入 JSON：3 按钮统一等宽通栏竖排（严禁上 2 下 1）
     val imported = pendingImportModel
-    OverlayDialog(
+    HyperVerticalActionDialog(
         show = imported != null,
         title = "导入 HMA-OSS 配置",
         summary = if (imported != null) {
@@ -940,47 +891,32 @@ internal fun EnvironmentHideTab(
         } else {
             ""
         },
-        onDismissRequest = { pendingImportModel = null }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TextButton(
+        onDismiss = { pendingImportModel = null },
+        actions = listOf(
+            HyperDialogAction(
                 text = "合并写入",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                risk = HyperDialogRisk.Normal,
                 onClick = {
-                    val inc = imported ?: return@TextButton
-                    haptics.confirm()
+                    val inc = imported ?: return@HyperDialogAction
                     pendingImportModel = null
                     onSaveConfig(HmaOssConfigCodec.mergeImportedConfig(config, inc, overwrite = false))
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "完全覆盖写入",
-                colors = hyperDestructiveTextButtonColors(),
+                risk = HyperDialogRisk.Danger,
                 onClick = {
-                    val inc = imported ?: return@TextButton
-                    haptics.reject()
+                    val inc = imported ?: return@HyperDialogAction
                     pendingImportModel = null
                     onSaveConfig(HmaOssConfigCodec.mergeImportedConfig(config, inc, overwrite = true))
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "取消",
-                onClick = { pendingImportModel = null },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                onClick = { pendingImportModel = null }
             )
-        }
-    }
+        )
+    )
 
     // HMA 历史备份列表弹窗
     OverlayDialog(
@@ -1053,38 +989,20 @@ internal fun EnvironmentHideTab(
 
     // 恢复 HMA 备份二次确认
     val restoreTarget = pendingRestoreBackup
-    OverlayDialog(
+    HyperConfirmDialog(
         show = restoreTarget != null,
         title = "恢复配置备份",
         summary = "确定用备份 ${restoreTarget?.fileName.orEmpty()} 覆盖当前 HMA-OSS 配置并触发热重载吗？",
-        onDismissRequest = { pendingRestoreBackup = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingRestoreBackup = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "确认恢复",
-                colors = hyperWarningTonalTextButtonColors(),
-                onClick = {
-                    val target = restoreTarget ?: return@TextButton
-                    haptics.confirm()
-                    pendingRestoreBackup = null
-                    onRestoreBackup(target.fileName)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "确认恢复",
+        risk = HyperDialogRisk.Warning,
+        useRejectHaptic = false,
+        onDismiss = { pendingRestoreBackup = null },
+        onConfirm = {
+            val target = restoreTarget ?: return@HyperConfirmDialog
+            pendingRestoreBackup = null
+            onRestoreBackup(target.fileName)
         }
-    }
+    )
 
     // 官方 Pixel Beta 候选指纹弹窗
     OverlayDialog(
@@ -1153,7 +1071,7 @@ internal fun EnvironmentHideTab(
 
     // 确认应用单个候选指纹
     val candToApply = pendingCandidate
-    OverlayDialog(
+    HyperConfirmDialog(
         show = candToApply != null,
         title = "应用候选指纹",
         summary = if (candToApply != null) {
@@ -1161,35 +1079,16 @@ internal fun EnvironmentHideTab(
         } else {
             ""
         },
-        onDismissRequest = { pendingCandidate = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingCandidate = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "写入生效",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = {
-                    val chosen = candToApply ?: return@TextButton
-                    haptics.confirm()
-                    pendingCandidate = null
-                    val updated = PifConfigCodec.applyFingerprintCandidate(pifState.config, chosen)
-                    onSavePifConfig(pifState.targetPath, updated, pifState.format)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "写入生效",
+        risk = HyperDialogRisk.Normal,
+        onDismiss = { pendingCandidate = null },
+        onConfirm = {
+            val chosen = candToApply ?: return@HyperConfirmDialog
+            pendingCandidate = null
+            val updated = PifConfigCodec.applyFingerprintCandidate(pifState.config, chosen)
+            onSavePifConfig(pifState.targetPath, updated, pifState.format)
         }
-    }
+    )
 
     // PIF 备份列表弹窗
     OverlayDialog(
@@ -1262,7 +1161,7 @@ internal fun EnvironmentHideTab(
 
     // PIF 导入二次确认弹窗
     val importToConfirm = pendingPifImport
-    OverlayDialog(
+    HyperConfirmDialog(
         show = importToConfirm != null,
         title = "确认导入 PIF 配置",
         summary = if (importToConfirm != null) {
@@ -1271,102 +1170,47 @@ internal fun EnvironmentHideTab(
         } else {
             ""
         },
-        onDismissRequest = { pendingPifImport = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingPifImport = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "确认写入",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = {
-                    val chosen = importToConfirm ?: return@TextButton
-                    haptics.confirm()
-                    pendingPifImport = null
-                    onSavePifConfig(pifState.targetPath, chosen.second, pifState.format)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "确认写入",
+        risk = HyperDialogRisk.Normal,
+        onDismiss = { pendingPifImport = null },
+        onConfirm = {
+            val chosen = importToConfirm ?: return@HyperConfirmDialog
+            pendingPifImport = null
+            onSavePifConfig(pifState.targetPath, chosen.second, pifState.format)
         }
-    }
+    )
 
     // 确认恢复 PIF 备份
     val restorePifTarget = pendingRestorePifBackup
-    OverlayDialog(
+    HyperConfirmDialog(
         show = restorePifTarget != null,
         title = "恢复 PIF 备份",
         summary = "确定用备份 ${restorePifTarget?.fileName.orEmpty()} 覆盖 ${pifState.targetPath} 吗？",
-        onDismissRequest = { pendingRestorePifBackup = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingRestorePifBackup = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "确认恢复",
-                colors = hyperWarningTonalTextButtonColors(),
-                onClick = {
-                    val target = restorePifTarget ?: return@TextButton
-                    haptics.confirm()
-                    pendingRestorePifBackup = null
-                    onRestorePifBackup(pifState.targetPath, target.fileName)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "确认恢复",
+        risk = HyperDialogRisk.Warning,
+        useRejectHaptic = false,
+        onDismiss = { pendingRestorePifBackup = null },
+        onConfirm = {
+            val target = restorePifTarget ?: return@HyperConfirmDialog
+            pendingRestorePifBackup = null
+            onRestorePifBackup(pifState.targetPath, target.fileName)
         }
-    }
+    )
 
     // 重启 GMS Unstable 二次确认
-    OverlayDialog(
+    HyperConfirmDialog(
         show = showRestartGmsDialog,
         title = "重启 GMS Unstable",
         summary = "将结束 com.google.android.gms.unstable 进程，使其重新读取最新的 PIF 指纹配置。",
-        onDismissRequest = { showRestartGmsDialog = false }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { showRestartGmsDialog = false },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "确认重启",
-                colors = hyperWarningTonalTextButtonColors(),
-                onClick = {
-                    haptics.confirm()
-                    showRestartGmsDialog = false
-                    onRestartGmsUnstable()
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "确认重启",
+        risk = HyperDialogRisk.Warning,
+        useRejectHaptic = false,
+        onDismiss = { showRestartGmsDialog = false },
+        onConfirm = {
+            showRestartGmsDialog = false
+            onRestartGmsUnstable()
         }
-    }
+    )
 }
 
 private enum class HideActionButtonStyle { DEFAULT, PRIMARY, WARNING }

@@ -56,39 +56,62 @@ object HyperMotion {
 }
 
 /**
+ * Process-wide monotonic debounce guard preventing stacked double-haptics
+ * when parent callbacks and child controls both fire within a single gesture.
+ */
+object HyperHapticsGuard {
+    const val DEFAULT_WINDOW_MS: Long = 50L
+
+    private val lock = Any()
+    private var lastTriggerMs: Long = Long.MIN_VALUE
+
+    @Volatile
+    internal var clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
+
+    internal fun reset() {
+        synchronized(lock) {
+            lastTriggerMs = Long.MIN_VALUE
+        }
+    }
+
+    fun tryAcquire(windowMs: Long = DEFAULT_WINDOW_MS): Boolean {
+        val now = clockMs()
+        synchronized(lock) {
+            if (lastTriggerMs != Long.MIN_VALUE && (now - lastTriggerMs) < windowMs) {
+                return false
+            }
+            lastTriggerMs = now
+            return true
+        }
+    }
+}
+
+/**
  * Restrained haptic wrapper aligned with Compose/MIUIX LocalHapticFeedback.
- * Note: MIUIX SwitchPreference / Switch already performs native ToggleOn/ToggleOff haptics;
- * callers must NOT trigger additional haptics inside SwitchPreference callbacks.
+ * All calls pass through [HyperHapticsGuard] to prevent double vibration within 50ms.
  */
 class HyperHaptics(private val haptic: HapticFeedback) {
 
-    /** Subtle mechanical tick for dragging across nav tabs or stepping numeric values. */
-    fun tick() {
-        runCatching {
-            haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+    private fun perform(type: HapticFeedbackType) {
+        if (!HyperHapticsGuard.tryAcquire()) return
+        try {
+            haptic.performHapticFeedback(type)
+        } catch (_: Throwable) {
+            // Ignore platform haptic failures on devices without vibrator support.
         }
     }
+
+    /** Subtle mechanical tick for dragging across nav tabs or stepping numeric values. */
+    fun tick() = perform(HapticFeedbackType.SegmentFrequentTick)
 
     /** Crisp light click for intentional action triggers. */
-    fun tap() {
-        runCatching {
-            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        }
-    }
+    fun tap() = perform(HapticFeedbackType.ContextClick)
 
     /** Semantic confirm for primary commit actions (import / sync / confirmed restart). */
-    fun confirm() {
-        runCatching {
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
-    }
+    fun confirm() = perform(HapticFeedbackType.Confirm)
 
     /** Semantic reject for destructive clear / disable-all actions. */
-    fun reject() {
-        runCatching {
-            haptic.performHapticFeedback(HapticFeedbackType.Reject)
-        }
-    }
+    fun reject() = perform(HapticFeedbackType.Reject)
 }
 
 @Composable

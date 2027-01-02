@@ -47,8 +47,13 @@ import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.HmaOssScopeEntry
 import com.hyper.enhanced.data.api.HmaOssTemplate
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogAction
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperSwitchPreference
-import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
+import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -174,14 +179,7 @@ internal fun HmaOssTemplateEditorScreen(
                 title = templateName,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Back,
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    HyperTopBarBackButton(onBack = requestBack)
                 },
                 actions = {
                     TopBarSearchAndFilterActions(
@@ -200,20 +198,15 @@ internal fun HmaOssTemplateEditorScreen(
                         isFilterOrSortActive = isFilterOrSortActive,
                         onBeforeFilterAction = { focusManager.clearFocus() }
                     )
-                    IconButton(
+                    HyperTopBarIconButton(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = "刷新应用列表",
+                        iconSize = 22.dp,
                         onClick = {
-                            haptics.tap()
                             onInvalidateScanCache()
                             refreshToken++
                         }
-                    ) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Refresh,
-                            contentDescription = "刷新应用列表",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    )
                     TopBarSaveIconButton(
                         enabled = hasUnsavedChanges,
                         onClick = {
@@ -280,10 +273,7 @@ internal fun HmaOssTemplateEditorScreen(
                         title = "白名单模式",
                         summary = "已选 ${draftSet.size} 个应用",
                         checked = draftWhitelist,
-                        onCheckedChange = {
-                            haptics.tick()
-                            draftWhitelist = it
-                        }
+                        onCheckedChange = { draftWhitelist = it }
                     )
                 }
             }
@@ -322,49 +312,35 @@ internal fun HmaOssTemplateEditorScreen(
         }
     }
 
-    OverlayDialog(
+    HyperVerticalActionDialog(
         show = showExitDialog,
         title = "保存未提交的更改",
         summary = "当前模板列表尚未保存，是否保存后退出？",
-        onDismissRequest = { showExitDialog = false }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TextButton(
+        onDismiss = { showExitDialog = false },
+        actions = listOf(
+            HyperDialogAction(
                 text = "保存并退出",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                risk = HyperDialogRisk.Normal,
                 onClick = {
-                    haptics.confirm()
                     showExitDialog = false
                     saveAndExit()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "放弃更改",
-                colors = hyperWarningTonalTextButtonColors(),
+                risk = HyperDialogRisk.Warning,
+                useRejectHaptic = true,
                 onClick = {
-                    haptics.reject()
                     showExitDialog = false
                     onBack()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "取消",
-                onClick = { showExitDialog = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                onClick = { showExitDialog = false }
             )
-        }
-    }
+        )
+    )
 }
 
 @Composable
@@ -479,14 +455,7 @@ internal fun HmaOssScopeManagerScreen(
                 title = "批量管理作用域",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Back,
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    HyperTopBarBackButton(onBack = requestBack)
                 },
                 actions = {
                     TopBarSearchAndFilterActions(
@@ -505,20 +474,15 @@ internal fun HmaOssScopeManagerScreen(
                         isFilterOrSortActive = isFilterOrSortActive,
                         onBeforeFilterAction = { focusManager.clearFocus() }
                     )
-                    IconButton(
+                    HyperTopBarIconButton(
+                        symbol = MiuixIcons.Symbol.Refresh,
+                        contentDescription = "刷新应用列表",
+                        iconSize = 22.dp,
                         onClick = {
-                            haptics.tap()
                             onInvalidateScanCache()
                             refreshToken++
                         }
-                    ) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Refresh,
-                            contentDescription = "刷新应用列表",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    )
                     TopBarSaveIconButton(
                         enabled = hasUnsavedChanges && targetTemplate.isNotEmpty(),
                         onClick = {
@@ -669,83 +633,51 @@ internal fun HmaOssScopeManagerScreen(
         }
     }
 
-    OverlayDialog(
+    HyperVerticalActionDialog(
         show = showExitDialog,
         title = "保存未提交的更改",
         summary = "当前作用域批量勾选尚未保存，是否保存后退出？",
-        onDismissRequest = { showExitDialog = false }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TextButton(
+        onDismiss = { showExitDialog = false },
+        actions = listOf(
+            HyperDialogAction(
                 text = "保存并退出",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                risk = HyperDialogRisk.Normal,
                 onClick = {
-                    haptics.confirm()
                     showExitDialog = false
                     saveAndExit()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "放弃更改",
-                colors = hyperWarningTonalTextButtonColors(),
+                risk = HyperDialogRisk.Warning,
+                useRejectHaptic = true,
                 onClick = {
-                    haptics.reject()
                     showExitDialog = false
                     onBack()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "取消",
-                onClick = { showExitDialog = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                onClick = { showExitDialog = false }
             )
-        }
-    }
+        )
+    )
 
     val switchTarget = pendingSwitchTemplate
-    OverlayDialog(
+    HyperConfirmDialog(
         show = switchTarget != null,
         title = "切换绑定模板",
         summary = "当前模板「$targetTemplate」有未保存的勾选改动，切换到「${switchTarget.orEmpty()}」将放弃这些改动，确定继续吗？",
-        onDismissRequest = { pendingSwitchTemplate = null }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingSwitchTemplate = null },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
-                text = "放弃并切换",
-                colors = hyperWarningTonalTextButtonColors(),
-                onClick = {
-                    val next = switchTarget ?: return@TextButton
-                    haptics.reject()
-                    pendingSwitchTemplate = null
-                    targetTemplate = next
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-            )
+        confirmText = "放弃并切换",
+        risk = HyperDialogRisk.Warning,
+        useRejectHaptic = true,
+        onDismiss = { pendingSwitchTemplate = null },
+        onConfirm = {
+            val next = switchTarget ?: return@HyperConfirmDialog
+            pendingSwitchTemplate = null
+            targetTemplate = next
         }
-    }
+    )
 }
 
 @Composable

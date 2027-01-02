@@ -37,6 +37,8 @@ import com.hyper.enhanced.data.api.TemplateDebugScenario
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
@@ -413,33 +415,18 @@ private fun TemplateControlsSection(
         modifier = Modifier.fillMaxWidth()
     )
 
-    OverlayDialog(
+    HyperConfirmDialog(
         show = showResetAllDialog,
         title = "重置全部模板数据？",
         summary = "将清空所有本地调试模拟状态与模板缓存数据，恢复初始状态。",
-        onDismissRequest = { showResetAllDialog = false }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { showResetAllDialog = false },
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                text = "确认重置",
-                colors = hyperDestructiveTextButtonColors(),
-                onClick = {
-                    showResetAllDialog = false
-                    haptics.reject()
-                    controller.resetAll()
-                },
-                modifier = Modifier.weight(1f)
-            )
+        confirmText = "确认重置",
+        risk = HyperDialogRisk.Danger,
+        onDismiss = { showResetAllDialog = false },
+        onConfirm = {
+            showResetAllDialog = false
+            controller.resetAll()
         }
-    }
+    )
 }
 
 @Composable

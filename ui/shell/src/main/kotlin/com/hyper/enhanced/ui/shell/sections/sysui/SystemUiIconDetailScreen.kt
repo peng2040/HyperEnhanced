@@ -54,7 +54,12 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperSliderPreference
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -190,24 +195,15 @@ fun SystemUiIconDetailScreen(
                     title = "状态栏图标详细设置",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
-                        IconButton(onClick = { showRestartDialog = true }) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重启 SystemUI",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重启 SystemUI",
+                            iconSize = 21.dp,
+                            onClick = { showRestartDialog = true }
+                        )
                     }
                 )
             }
@@ -295,33 +291,19 @@ fun SystemUiIconDetailScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showRestartDialog,
             title = "确认重启系统界面？",
             summary = "将重启 SystemUI 进程以应用状态栏图标变更，屏幕会短暂闪烁并在数秒内自动恢复。",
-            onDismissRequest = { showRestartDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showRestartDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认重启",
-                    colors = hyperWarningTonalTextButtonColors(),
-                    onClick = {
-                        showRestartDialog = false
-                        haptics.confirm()
-                        onRestartSystemUi()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认重启",
+            risk = HyperDialogRisk.Warning,
+            useRejectHaptic = false,
+            onDismiss = { showRestartDialog = false },
+            onConfirm = {
+                showRestartDialog = false
+                onRestartSystemUi()
             }
-        }
+        )
 
         val clearTarget = pendingClearSvgTarget
         val clearLabel = when (clearTarget) {
@@ -330,57 +312,43 @@ fun SystemUiIconDetailScreen(
             SvgImportTarget.WIFI -> "Wi-Fi"
             null -> ""
         }
-        OverlayDialog(
+        HyperConfirmDialog(
             show = clearTarget != null,
             title = "清除${clearLabel}自定义 SVG？",
             summary = "将清除已导入的${clearLabel}自定义 SVG 内容，并切换回默认样式。",
-            onDismissRequest = { pendingClearSvgTarget = null }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingClearSvgTarget = null },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认清除",
-                    colors = hyperWarningTonalTextButtonColors(),
-                    onClick = {
-                        val target = pendingClearSvgTarget
-                        pendingClearSvgTarget = null
-                        when (target) {
-                            SvgImportTarget.SINGLE -> commit {
-                                it.copy(
-                                    stackedSvgSingleCustom = "",
-                                    stackedSvgSingleStyle = if (it.stackedSvgSingleStyle == 2) 0 else it.stackedSvgSingleStyle
-                                )
-                            }
-                            SvgImportTarget.STACKED -> commit {
-                                it.copy(
-                                    stackedSvgStackedCustom = "",
-                                    stackedSvgStackedStyle = if (it.stackedSvgStackedStyle == 2) 0 else it.stackedSvgStackedStyle
-                                )
-                            }
-                            SvgImportTarget.WIFI -> commit {
-                                it.copy(
-                                    customWifiSvgCustom = "",
-                                    customWifiSvgStyle = if (it.customWifiSvgStyle == 2) 0 else it.customWifiSvgStyle
-                                )
-                            }
-                            null -> Unit
-                        }
-                        if (target != null) {
-                            haptics.confirm()
-                            onShowFeedback("已清除${clearLabel}自定义 SVG", false)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认清除",
+            risk = HyperDialogRisk.Warning,
+            useRejectHaptic = false,
+            onDismiss = { pendingClearSvgTarget = null },
+            onConfirm = {
+                val target = pendingClearSvgTarget
+                pendingClearSvgTarget = null
+                when (target) {
+                    SvgImportTarget.SINGLE -> commit {
+                        it.copy(
+                            stackedSvgSingleCustom = "",
+                            stackedSvgSingleStyle = if (it.stackedSvgSingleStyle == 2) 0 else it.stackedSvgSingleStyle
+                        )
+                    }
+                    SvgImportTarget.STACKED -> commit {
+                        it.copy(
+                            stackedSvgStackedCustom = "",
+                            stackedSvgStackedStyle = if (it.stackedSvgStackedStyle == 2) 0 else it.stackedSvgStackedStyle
+                        )
+                    }
+                    SvgImportTarget.WIFI -> commit {
+                        it.copy(
+                            customWifiSvgCustom = "",
+                            customWifiSvgStyle = if (it.customWifiSvgStyle == 2) 0 else it.customWifiSvgStyle
+                        )
+                    }
+                    null -> Unit
+                }
+                if (target != null) {
+                    onShowFeedback("已清除${clearLabel}自定义 SVG", false)
+                }
             }
-        }
+        )
     }
 }
 
@@ -1104,76 +1072,21 @@ private fun LiveIntSliderRow(
     onPreview: (Int) -> Unit,
     onCommit: (Int) -> Unit
 ) {
-    val haptics = rememberHyperHaptics()
     val clamped = value.coerceIn(valueRange.first, valueRange.last)
-    val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-    val valueColor = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor, modifier = Modifier.weight(1f))
-            val isModified = clamped != defaultValue
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled && isModified) {
-                        haptics.tick()
-                        onCommit(defaultValue)
-                    }
-                    .semantics(mergeDescendants = true) {
-                        if (isModified) {
-                            role = Role.Button
-                            contentDescription = "当前 $clamped，点击重置为默认值 $defaultValue"
-                        } else {
-                            contentDescription = "当前 $clamped（默认值）"
-                        }
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = clamped.toString(),
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = valueColor
-                )
-                if (isModified) {
-                    Symbol(
-                        symbol = MiuixIcons.Symbol.Refresh,
-                        contentDescription = null,
-                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-        Slider(
-            value = clamped.toFloat(),
-            onValueChange = { raw ->
-                onPreview(raw.roundToInt().coerceIn(valueRange.first, valueRange.last))
-            },
-            valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
-            enabled = enabled,
-            onValueChangeFinished = { onCommit(clamped) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = title
-                    stateDescription = clamped.toString()
-                }
-        )
-    }
+    HyperSliderPreference(
+        title = title,
+        valueText = clamped.toString(),
+        value = clamped.toFloat(),
+        valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+        isModified = clamped != defaultValue,
+        defaultValueText = defaultValue.toString(),
+        enabled = enabled,
+        onReset = { onCommit(defaultValue) },
+        onValueChange = { raw ->
+            onPreview(raw.roundToInt().coerceIn(valueRange.first, valueRange.last))
+        },
+        onValueChangeFinished = { onCommit(clamped) }
+    )
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.batteryTabContent(
@@ -1313,79 +1226,25 @@ private fun LiveFloatSliderRow(
     onPreview: (Float) -> Unit,
     onCommit: (Float) -> Unit
 ) {
-    val haptics = rememberHyperHaptics()
     val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-    val valueColor = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor, modifier = Modifier.weight(1f))
-            val isModified = kotlin.math.abs(clamped - defaultValue) > 0.05f
-            val valueText = String.format(Locale.US, "%.1f%s", clamped, if (unit.isNotEmpty()) " $unit" else "")
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled && isModified) {
-                        haptics.tick()
-                        onCommit(defaultValue)
-                    }
-                    .semantics(mergeDescendants = true) {
-                        if (isModified) {
-                            role = Role.Button
-                            contentDescription = "当前 $valueText，点击重置为默认值"
-                        } else {
-                            contentDescription = "当前 $valueText（默认值）"
-                        }
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = valueText,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = valueColor
-                )
-                if (isModified) {
-                    Symbol(
-                        symbol = MiuixIcons.Symbol.Refresh,
-                        contentDescription = null,
-                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-        val sliderStateText = String.format(Locale.US, "%.1f%s", clamped, if (unit.isNotEmpty()) " $unit" else "")
-        Slider(
-            value = clamped,
-            onValueChange = { raw ->
-                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(valueRange.start, valueRange.endInclusive)
-                onPreview(snapped)
-            },
-            valueRange = valueRange,
-            enabled = enabled,
-            onValueChangeFinished = { onCommit(clamped) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = title
-                    stateDescription = sliderStateText
-                }
-        )
-    }
+    val unitSuffix = if (unit.isNotEmpty()) " $unit" else ""
+    val valueText = String.format(Locale.US, "%.1f%s", clamped, unitSuffix)
+    val defaultText = String.format(Locale.US, "%.1f%s", defaultValue, unitSuffix)
+    HyperSliderPreference(
+        title = title,
+        valueText = valueText,
+        value = clamped,
+        valueRange = valueRange,
+        isModified = kotlin.math.abs(clamped - defaultValue) > 0.05f,
+        defaultValueText = defaultText,
+        enabled = enabled,
+        onReset = { onCommit(defaultValue) },
+        onValueChange = { raw ->
+            val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(valueRange.start, valueRange.endInclusive)
+            onPreview(snapped)
+        },
+        onValueChangeFinished = { onCommit(clamped) }
+    )
 }
 
 @Composable
@@ -1396,83 +1255,26 @@ private fun LiveWidthSliderRow(
     onPreview: (Float) -> Unit,
     onCommit: (Float) -> Unit
 ) {
-    val haptics = rememberHyperHaptics()
     val sliderVal = if (value < 0f) 0f else value.coerceIn(8f, 40f)
-    val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-    val valueColor = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MiuixTheme.textStyles.headline2, color = titleColor)
-                Text(text = "最左端恢复自适应宽度", style = MiuixTheme.textStyles.footnote1, color = valueColor)
-            }
-            val isModified = sliderVal >= 8f
-            val valueText = if (!isModified) "自动" else String.format(Locale.US, "%.1f dp", sliderVal)
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled && isModified) {
-                        haptics.tick()
-                        onCommit(-1.0f)
-                    }
-                    .semantics(mergeDescendants = true) {
-                        if (isModified) {
-                            role = Role.Button
-                            contentDescription = "当前 $valueText，点击恢复自动宽度"
-                        } else {
-                            contentDescription = "当前自动宽度（默认值）"
-                        }
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = valueText,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = valueColor
-                )
-                if (isModified) {
-                    Symbol(
-                        symbol = MiuixIcons.Symbol.Refresh,
-                        contentDescription = null,
-                        tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
+    val isModified = sliderVal >= 8f
+    val valueText = if (!isModified) "自动" else String.format(Locale.US, "%.1f dp", sliderVal)
+    HyperSliderPreference(
+        title = title,
+        summary = "最左端恢复自适应宽度",
+        valueText = valueText,
+        value = sliderVal,
+        valueRange = 0f..40f,
+        isModified = isModified,
+        defaultValueText = "自动",
+        enabled = enabled,
+        onReset = { onCommit(-1.0f) },
+        onValueChange = { raw ->
+            val target = if (raw < 8f) -1.0f else ((raw * 2f).roundToInt() / 2f).coerceIn(8f, 40f)
+            onPreview(target)
+        },
+        onValueChangeFinished = {
+            val target = if (sliderVal < 8f) -1.0f else sliderVal
+            onCommit(target)
         }
-        val widthStateText = if (sliderVal < 8f) "自动" else String.format(Locale.US, "%.1f dp", sliderVal)
-        Slider(
-            value = sliderVal,
-            onValueChange = { raw ->
-                val target = if (raw < 8f) -1.0f else ((raw * 2f).roundToInt() / 2f).coerceIn(8f, 40f)
-                onPreview(target)
-            },
-            valueRange = 0f..40f,
-            enabled = enabled,
-            onValueChangeFinished = {
-                val target = if (sliderVal < 8f) -1.0f else sliderVal
-                onCommit(target)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = title
-                    stateDescription = widthStateText
-                }
-        )
-    }
+    )
 }

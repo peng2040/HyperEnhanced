@@ -40,6 +40,8 @@ import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
@@ -298,33 +300,19 @@ fun LazyListScope.systemUiIconsDetailItems(
                 )
             }
 
-            OverlayDialog(
+            HyperConfirmDialog(
                 show = showResetSlotsDialog,
                 title = "重置全部槽位显隐？",
                 summary = "将恢复全部 $overriddenCount 个已自定义槽位的显隐设置为系统默认。",
-                onDismissRequest = { showResetSlotsDialog = false }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showResetSlotsDialog = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "确认重置",
-                        colors = hyperDestructiveTextButtonColors(),
-                        onClick = {
-                            showResetSlotsDialog = false
-                            haptics.confirm()
-                            updateIcons { resetAllSlots(it) }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                confirmText = "确认重置",
+                risk = HyperDialogRisk.Danger,
+                useRejectHaptic = false,
+                onDismiss = { showResetSlotsDialog = false },
+                onConfirm = {
+                    showResetSlotsDialog = false
+                    updateIcons { resetAllSlots(it) }
                 }
-            }
+            )
         }
     }
 

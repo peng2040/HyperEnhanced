@@ -44,7 +44,9 @@ import com.hyper.enhanced.design.DesignThemeConfig
 import com.hyper.enhanced.design.HYPER_MONET_KEY_COLOR_LABELS
 import com.hyper.enhanced.design.HYPER_MONET_SPEC_2025_STYLES
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperSliderPreference
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.monetPaletteStyleLabel
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
@@ -102,14 +104,7 @@ fun ThemeSettingsScreen(
                 title = "主题设置",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Back,
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    HyperTopBarBackButton(onBack = onBack)
                 }
             )
         }
@@ -256,100 +251,38 @@ fun ThemeSettingsScreen(
                             onUpdatePrefs(prefs.copy(enableLiquidGlass = enabled))
                         }
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "界面缩放",
-                                    style = MiuixTheme.textStyles.headline2,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "调整全局显示比例",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
+                    val scaleIsModified = previewScale != 100 || prefs.uiScalePercent != 100
+                    val currentStepIndex = UI_SCALE_STEPS.indexOf(previewScale).coerceAtLeast(0).toFloat()
+                    val keyPointValues = remember { UI_SCALE_STEPS.indices.map { it.toFloat() } }
+                    HyperSliderPreference(
+                        title = "界面缩放",
+                        summary = "调整全局显示比例",
+                        valueText = "$previewScale%",
+                        value = currentStepIndex,
+                        valueRange = 0f..UI_SCALE_STEPS.lastIndex.toFloat(),
+                        isModified = scaleIsModified,
+                        defaultValueText = "100%",
+                        steps = UI_SCALE_STEPS.size - 2,
+                        showKeyPoints = true,
+                        keyPoints = keyPointValues,
+                        onReset = {
+                            previewScale = 100
+                            onUpdatePrefs(prefs.copy(uiScalePercent = 100))
+                        },
+                        onValueChange = { raw ->
+                            val idx = raw.roundToInt().coerceIn(0, UI_SCALE_STEPS.lastIndex)
+                            val nextScale = UI_SCALE_STEPS[idx]
+                            if (nextScale != previewScale) {
+                                previewScale = nextScale
+                                haptics.tick()
                             }
-                            val scaleIsModified = previewScale != 100 || prefs.uiScalePercent != 100
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = scaleIsModified) {
-                                        haptics.tick()
-                                        previewScale = 100
-                                        onUpdatePrefs(prefs.copy(uiScalePercent = 100))
-                                    }
-                                    .semantics(mergeDescendants = true) {
-                                        if (scaleIsModified) {
-                                            role = Role.Button
-                                            contentDescription = "当前 $previewScale%，点击重置为 100%"
-                                        } else {
-                                            contentDescription = "当前 $previewScale%（默认值）"
-                                        }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "$previewScale%",
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                if (scaleIsModified) {
-                                    Symbol(
-                                        symbol = MiuixIcons.Symbol.Refresh,
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                        },
+                        onValueChangeFinished = {
+                            if (prefs.uiScalePercent != previewScale) {
+                                onUpdatePrefs(prefs.copy(uiScalePercent = previewScale))
                             }
                         }
-
-                        val currentStepIndex = UI_SCALE_STEPS.indexOf(previewScale).coerceAtLeast(0).toFloat()
-                        val keyPointValues = remember { UI_SCALE_STEPS.indices.map { it.toFloat() } }
-                        Slider(
-                            value = currentStepIndex,
-                            onValueChange = { raw ->
-                                val idx = raw.roundToInt().coerceIn(0, UI_SCALE_STEPS.lastIndex)
-                                val nextScale = UI_SCALE_STEPS[idx]
-                                if (nextScale != previewScale) {
-                                    previewScale = nextScale
-                                    haptics.tick()
-                                }
-                            },
-                            valueRange = 0f..UI_SCALE_STEPS.lastIndex.toFloat(),
-                            steps = UI_SCALE_STEPS.size - 2,
-                            showKeyPoints = true,
-                            keyPoints = keyPointValues,
-                            onValueChangeFinished = {
-                                if (prefs.uiScalePercent != previewScale) {
-                                    onUpdatePrefs(prefs.copy(uiScalePercent = previewScale))
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics {
-                                    contentDescription = "界面缩放"
-                                    stateDescription = "$previewScale%"
-                                }
-                        )
-                    }
+                    )
                 }
             }
 
@@ -368,85 +301,28 @@ fun ThemeSettingsScreen(
                             onUpdatePrefs(prefs.copy(dynamicLogoShowTrack = enabled))
                         }
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "弧与核心透明度",
-                                    style = MiuixTheme.textStyles.headline2,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "无极调节 3 条转动弧与中央圆点的不透明度",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                            val opacityIsModified = previewLogoOpacity != 85 || prefs.dynamicLogoOpacityPercent != 85
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = opacityIsModified) {
-                                        haptics.tick()
-                                        previewLogoOpacity = 85
-                                        onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = 85))
-                                    }
-                                    .semantics(mergeDescendants = true) {
-                                        if (opacityIsModified) {
-                                            role = Role.Button
-                                            contentDescription = "当前 $previewLogoOpacity%，点击重置为 85%"
-                                        } else {
-                                            contentDescription = "当前 $previewLogoOpacity%（默认值）"
-                                        }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "$previewLogoOpacity%",
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                if (opacityIsModified) {
-                                    Symbol(
-                                        symbol = MiuixIcons.Symbol.Refresh,
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                    val opacityIsModified = previewLogoOpacity != 85 || prefs.dynamicLogoOpacityPercent != 85
+                    HyperSliderPreference(
+                        title = "弧与核心透明度",
+                        summary = "无极调节 3 条转动弧与中央圆点的不透明度",
+                        valueText = "$previewLogoOpacity%",
+                        value = previewLogoOpacity.toFloat(),
+                        valueRange = 0f..100f,
+                        isModified = opacityIsModified,
+                        defaultValueText = "85%",
+                        onReset = {
+                            previewLogoOpacity = 85
+                            onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = 85))
+                        },
+                        onValueChange = { raw ->
+                            previewLogoOpacity = raw.roundToInt().coerceIn(0, 100)
+                        },
+                        onValueChangeFinished = {
+                            if (prefs.dynamicLogoOpacityPercent != previewLogoOpacity) {
+                                onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = previewLogoOpacity))
                             }
                         }
-
-                        Slider(
-                            value = previewLogoOpacity.toFloat(),
-                            onValueChange = { raw ->
-                                previewLogoOpacity = raw.roundToInt().coerceIn(0, 100)
-                            },
-                            valueRange = 0f..100f,
-                            onValueChangeFinished = {
-                                if (prefs.dynamicLogoOpacityPercent != previewLogoOpacity) {
-                                    onUpdatePrefs(prefs.copy(dynamicLogoOpacityPercent = previewLogoOpacity))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    )
                 }
             }
 

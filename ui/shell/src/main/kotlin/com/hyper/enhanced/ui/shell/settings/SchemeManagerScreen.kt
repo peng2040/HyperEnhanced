@@ -52,6 +52,8 @@ import com.hyper.enhanced.data.api.SchemeRuleEntry
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import kotlinx.coroutines.delay
@@ -252,14 +254,7 @@ fun SchemeManagerScreen(
                     title = "全注册 Scheme 管控",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
                         TopBarSearchAndFilterActions(
@@ -278,20 +273,15 @@ fun SchemeManagerScreen(
                             isFilterOrSortActive = isFilterOrSortActive,
                             onBeforeFilterAction = { focusManager.clearFocus() }
                         )
-                        IconButton(
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重新扫描",
+                            iconSize = 21.dp,
                             onClick = {
-                                haptics.tap()
                                 onInvalidateCache()
                                 refreshToken++
                             }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重新扫描",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        )
                     }
                 )
             }

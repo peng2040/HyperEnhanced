@@ -19,6 +19,7 @@ package com.hyper.enhanced.design
 
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
+import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,16 @@ fun HyperAuroraBackground(
     state: HyperAuroraState = rememberHyperAuroraState(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) != 0f
+        }.getOrDefault(true)
+    }
     val isDark = baseBackground.luminance() < 0.5f
     val heroHeightPx = with(LocalDensity.current) { heroHeightDp.toPx() }
 
@@ -77,8 +89,8 @@ fun HyperAuroraBackground(
     }
 
     // Tick shader uniforms strictly inside the graphicsLayer/draw phase (~60fps cap, zero recomposition)
-    LaunchedEffect(animate, state) {
-        if (!animate) {
+    LaunchedEffect(animate, animationsEnabled, state) {
+        if (!animate || !animationsEnabled) {
             state.publishCurrentFrame()
             return@LaunchedEffect
         }

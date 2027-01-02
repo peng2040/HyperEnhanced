@@ -83,7 +83,7 @@
   - 第 1 行：主状态标题（**禁止使用中圆点 `·` 拼接**，如 `已激活`、`部分激活`、`完全适配`）+ 同色系胶囊工作状态徽章 `HyperStatusBadge`（如 `工作中`、`已受限`、`已停止`、`未工作`、`未适配`、`待命中`）。
   - 第 2 行：单行精简摘要（首页合并为 `ROOT · LSPosed API $lspApi` 或缺失项提示，移除冗余 `Rust Runtime` 行；详情页采用状态摘要型，如 `已开启 N 项增强 · 版本 $ver`、关闭态 `点击卡片开启总开关`、子项未开 `已启用总开关，请勾选下方子项`，不再在 Hero 卡片中展示适配版本号）。
 - **详情页异常区**：仅展示 **1 条核心原因** `statusHint`（无前缀圆点），移除冗长的 `LSPosed 已勾选：...` 列表。
-- **右侧水印图标统一**：[HyperStatusComponents.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperStatusComponents.kt) 中的 `HyperHeroWatermarkIcon` 对全部 5 种状态共用统一 `88.dp` 圆形外框（`5.5.dp` 描边）与 `44.dp` 内部符号尺寸（`OK` / `Close1` / `Power` / `Refresh` / 无外圈圆角感叹号 `!`）。
+- **右侧水印图标统一**：[HyperStatusComponents.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperStatusComponents.kt) 中的 `HyperHeroWatermarkIcon` 对全部 5 种状态共用统一 `88.dp` 圆形外框（`7.0.dp` 描边）与 `48.dp` 加粗内部符号（`SymbolWeights.Max` / 自绘 `!` 同步加粗）。
 
 ### 4.2 图标语义一致性
 - **`MiuixIcons.Symbol.Next`（右箭头 `>`）**：仅用于钻取跳转至下一级页面，**严禁用于重置默认值**。

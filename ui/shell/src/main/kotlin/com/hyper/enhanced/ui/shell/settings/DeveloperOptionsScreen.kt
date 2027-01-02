@@ -66,8 +66,14 @@ import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogAction
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
+import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
@@ -292,42 +298,21 @@ internal fun DeveloperOptionsScreen(
                     title = "开发者选项",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                actions.onRefreshDiagnostics()
-                            }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "刷新诊断数据",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                actions.onOpenDebugDrawer()
-                            }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Layers,
-                                contentDescription = "打开诊断抽屉",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "刷新诊断数据",
+                            iconSize = 21.dp,
+                            onClick = actions::onRefreshDiagnostics
+                        )
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Layers,
+                            contentDescription = "打开诊断抽屉",
+                            iconSize = 21.dp,
+                            onClick = actions::onOpenDebugDrawer
+                        )
                     }
                 )
             }
@@ -953,165 +938,100 @@ internal fun DeveloperOptionsScreen(
         }
 
         // Dialog: Clear log buffer with audit trail
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearBufferDialog,
             title = "清空主进程日志缓冲？",
             summary = "将清空当前 500 条内存日志缓冲，并在首条自动写入脱敏「日志缓冲已清空」审计留痕记录。",
-            onDismissRequest = { showClearBufferDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearBufferDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认清空",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        haptics.reject()
-                        showClearBufferDialog = false
-                        actions.onClearLogBuffer("ui_developer_options")
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认清空",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showClearBufferDialog = false },
+            onConfirm = {
+                showClearBufferDialog = false
+                actions.onClearLogBuffer("ui_developer_options")
             }
-        }
+        )
 
         // Dialog: Export redacted diagnostics bundle via SAF
-        OverlayDialog(
+        HyperVerticalActionDialog(
             show = showExportDialog,
             title = "导出脱敏诊断包",
             summary = "全程通过系统文件选择器导出，零存储权限；内容默认经 LogRedactor 脱敏。",
-            onDismissRequest = { showExportDialog = false }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
+            onDismiss = { showExportDialog = false },
+            actions = listOf(
+                HyperDialogAction(
                     text = "导出为标准 JSON 诊断包",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    risk = HyperDialogRisk.Normal,
                     onClick = {
-                        haptics.confirm()
                         showExportDialog = false
                         actions.onExportDiagnosticsBundle(DiagnosticsExportFormat.JSON)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(
+                    }
+                ),
+                HyperDialogAction(
                     text = "导出为可读 Markdown 报告",
                     onClick = {
                         haptics.confirm()
                         showExportDialog = false
                         actions.onExportDiagnosticsBundle(DiagnosticsExportFormat.MARKDOWN)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(
+                    }
+                ),
+                HyperDialogAction(
                     text = "取消",
-                    onClick = { showExportDialog = false },
-                    modifier = Modifier.fillMaxWidth()
+                    onClick = { showExportDialog = false }
                 )
-            }
-        }
+            )
+        )
 
         // Dialog: Force resync all installed host configs
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showResyncConfirmDialog,
             title = "强制重推全部宿主配置？",
             summary = "将重新把当前有效配置 JSON 原子同步至系统框架与全部已安装宿主的 CE / DE 目录。",
-            onDismissRequest = { showResyncConfirmDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showResyncConfirmDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "立即重推",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        haptics.confirm()
-                        showResyncConfirmDialog = false
-                        actions.onForceResyncAllHostConfigs()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "立即重推",
+            risk = HyperDialogRisk.Normal,
+            onDismiss = { showResyncConfirmDialog = false },
+            onConfirm = {
+                showResyncConfirmDialog = false
+                actions.onForceResyncAllHostConfigs()
             }
-        }
+        )
 
         // Dialog: Clear bucketed DexKit cache
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearDexKitDialog,
             title = "清理 DexKit 分桶缓存？",
             summary = "将递增缓存代际并清理现有特征索引，下次启动目标应用时于后台线程自动重建。",
-            onDismissRequest = { showClearDexKitDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearDexKitDialog = false },
-                    modifier = Modifier.weight(1f)
+            confirmText = "确认清理",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showClearDexKitDialog = false },
+            onConfirm = {
+                showClearDexKitDialog = false
+                actions.onUpdatePrefs(
+                    prefs.copy(superLyricDexKitCacheVersion = prefs.superLyricDexKitCacheVersion + 1)
                 )
-                TextButton(
-                    text = "确认清理",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        haptics.confirm()
-                        showClearDexKitDialog = false
-                        actions.onUpdatePrefs(
-                            prefs.copy(superLyricDexKitCacheVersion = prefs.superLyricDexKitCacheVersion + 1)
-                        )
-                        actions.onClearDexKitCache("all")
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                actions.onClearDexKitCache("all")
             }
-        }
+        )
 
         // Dialog: Reset circuit breaker for a unit
         val targetUnitId = pendingResetCircuitUnitId
-        OverlayDialog(
+        HyperConfirmDialog(
             show = targetUnitId != null,
             title = "重置单元熔断状态？",
             summary = "将重置单元「${targetUnitId.orEmpty()}」的连续异常熔断计数；重置后请重启对应宿主应用以重新挂载 Hook。",
-            onDismissRequest = { pendingResetCircuitUnitId = null }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingResetCircuitUnitId = null },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认重置",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        val unitId = pendingResetCircuitUnitId
-                        pendingResetCircuitUnitId = null
-                        if (unitId != null) {
-                            haptics.confirm()
-                            actions.onResetUnitCircuitBreaker(unitId)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认重置",
+            risk = HyperDialogRisk.Normal,
+            onDismiss = { pendingResetCircuitUnitId = null },
+            onConfirm = {
+                val unitId = pendingResetCircuitUnitId
+                pendingResetCircuitUnitId = null
+                if (unitId != null) {
+                    actions.onResetUnitCircuitBreaker(unitId)
+                }
             }
-        }
+        )
 
         // Dialog: Hide / reset developer options
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showHideDevDialog,
             title = if (isPublicStableChannel(buildInfo)) "隐藏开发者选项？" else "重置开发者调试偏好？",
             summary = if (isPublicStableChannel(buildInfo)) {
@@ -1119,46 +1039,31 @@ internal fun DeveloperOptionsScreen(
             } else {
                 "将重置主进程日志级别为 Info、关闭宿主详细日志并隐藏悬浮调试按钮。"
             },
-            onDismissRequest = { showHideDevDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showHideDevDialog = false },
-                    modifier = Modifier.weight(1f)
+            confirmText = if (isPublicStableChannel(buildInfo)) "确认隐藏" else "确认重置",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showHideDevDialog = false },
+            onConfirm = {
+                showHideDevDialog = false
+                val hidePublic = isPublicStableChannel(buildInfo)
+                HyperLog.setLogLevelIndex(0)
+                actions.onUpdatePrefs(
+                    prefs.copy(
+                        developerOptionsUnlocked = false,
+                        showDebugFloatingButton = false,
+                        mainLogLevel = 0,
+                        superLyricLogLevel = 0,
+                        hostVerboseLogEnabled = false,
+                        hostVerboseLogExpiresAtMs = 0L
+                    )
                 )
-                TextButton(
-                    text = if (isPublicStableChannel(buildInfo)) "确认隐藏" else "确认重置",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        haptics.confirm()
-                        showHideDevDialog = false
-                        val hidePublic = isPublicStableChannel(buildInfo)
-                        HyperLog.setLogLevelIndex(0)
-                        actions.onUpdatePrefs(
-                            prefs.copy(
-                                developerOptionsUnlocked = false,
-                                showDebugFloatingButton = false,
-                                mainLogLevel = 0,
-                                superLyricLogLevel = 0,
-                                hostVerboseLogEnabled = false,
-                                hostVerboseLogExpiresAtMs = 0L
-                            )
-                        )
-                        if (hidePublic) {
-                            actions.onShowFeedback("已隐藏开发者选项", false)
-                            onBack()
-                        } else {
-                            actions.onShowFeedback("已重置开发者调试偏好", false)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                if (hidePublic) {
+                    actions.onShowFeedback("已隐藏开发者选项", false)
+                    onBack()
+                } else {
+                    actions.onShowFeedback("已重置开发者调试偏好", false)
+                }
             }
-        }
+        )
     }
 }
 

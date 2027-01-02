@@ -49,8 +49,13 @@ import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperHeroVisualState
+import com.hyper.enhanced.design.HyperSliderPreference
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -64,6 +69,7 @@ import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
 import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
 import com.hyper.enhanced.ui.shell.sections.superLyricMusicAppDetailItems
+import com.hyper.enhanced.ui.shell.sections.miuiHomeDetailItems
 import com.hyper.enhanced.ui.shell.sections.superLyricSystemDetailItems
 import com.hyper.enhanced.ui.shell.sections.systemUiIconsDetailItems
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -447,58 +453,30 @@ internal fun HostAppDetailScreen(
                     title = title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
                         if (isSystemPackage) {
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    confirmRebootForSystem = true
-                                }
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Refresh,
-                                    contentDescription = "冷重启手机",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                            HyperTopBarIconButton(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "冷重启手机",
+                                iconSize = 21.dp,
+                                onClick = { confirmRebootForSystem = true }
+                            )
                         } else if (isSystemUiPackage) {
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    confirmRestartSystemUi = true
-                                }
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Refresh,
-                                    contentDescription = "重启 SystemUI",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                            HyperTopBarIconButton(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "重启 SystemUI",
+                                iconSize = 21.dp,
+                                onClick = { confirmRestartSystemUi = true }
+                            )
                         } else if (isKnownPackage) {
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    restartTarget = packageName to title
-                                }
-                            ) {
-                                Symbol(
-                                    symbol = MiuixIcons.Symbol.Refresh,
-                                    contentDescription = "重启$title",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                            HyperTopBarIconButton(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "重启$title",
+                                iconSize = 21.dp,
+                                onClick = { restartTarget = packageName to title }
+                            )
                         }
                     }
                 )
@@ -596,10 +574,7 @@ internal fun HostAppDetailScreen(
                             ArrowPreference(
                                 title = "查看相关日志 →",
                                 summary = "直达开发者日志中心并自动筛选 $logTag 模块日志",
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenDeveloperLogs(logTag)
-                                }
+                                onClick = { onOpenDeveloperLogs(logTag) }
                             )
                         }
                     }
@@ -715,286 +690,12 @@ internal fun HostAppDetailScreen(
 
                     HostCatalogRegistry.PKG_MIUI_HOME -> {
                         val homeEnabled = prefs.globalEnabled && prefs.miuiHomeMasterEnabled
-                        if (env?.standaloneHyperHelperInstalled == true) {
-                            item(key = "home_hyperhelper_conflict_card") {
-                                ConflictWarningCard(
-                                    title = "检测到独立版 Hyper Helper",
-                                    body = "当前设备已安装 ${HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「修复预测性返回进度错误」，请关闭其一以避免重复 Hook 同一指令。"
-                                )
-                            }
-                        }
-                        item { HyperSmallTitle(text = "手势与返回修复") }
-                        item {
-                            val sliderEnabled = homeEnabled && prefs.miuiHomeFixPredictiveBack
-                            var previewCurvePercent by remember(prefs.miuiHomePredictiveBackCurvePercent) {
-                                mutableIntStateOf(
-                                    prefs.miuiHomePredictiveBackCurvePercent.coerceIn(
-                                        MIN_PREDICTIVE_BACK_CURVE_PERCENT,
-                                        MAX_PREDICTIVE_BACK_CURVE_PERCENT
-                                    )
-                                )
-                            }
-                            var previewDistanceDp by remember(prefs.miuiHomePredictiveBackDistanceDp) {
-                                mutableIntStateOf(
-                                    prefs.miuiHomePredictiveBackDistanceDp.coerceIn(
-                                        MIN_PREDICTIVE_BACK_DISTANCE_DP,
-                                        MAX_PREDICTIVE_BACK_DISTANCE_DP
-                                    )
-                                )
-                            }
-                            val valueColor = if (sliderEnabled) {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            } else {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-                            }
-                            val titleColor = if (sliderEnabled) {
-                                MiuixTheme.colorScheme.onSurface
-                            } else {
-                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                            }
-                            HyperCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                            ) {
-                                HyperSwitchPreference(
-                                    title = "修复预测性返回进度错误",
-                                    summary = "修正 HyperOS 4 桌面硬编码 100px 阈值，并支持非线性缓出曲线与满进度距离调节；在 LSPosed 勾选「系统桌面」并重启桌面生效，后续开关与滑块均即时热生效",
-                                    checked = prefs.miuiHomeFixPredictiveBack,
-                                    enabled = homeEnabled,
-                                    onCheckedChange = {
-                                        onUpdatePrefs(prefs.copy(miuiHomeFixPredictiveBack = it))
-                                    }
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "非线性曲线强度",
-                                                style = MiuixTheme.textStyles.headline2,
-                                                color = titleColor
-                                            )
-                                            Text(
-                                                text = "数值越大起步越轻快、后段阻尼越明显，1.0× 为纯线性（即时热生效）",
-                                                style = MiuixTheme.textStyles.footnote1,
-                                                color = valueColor
-                                            )
-                                        }
-                                        val curveIsModified = previewCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT ||
-                                            prefs.miuiHomePredictiveBackCurvePercent != DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                        val curveText = String.format(Locale.US, "%.1f×", previewCurvePercent / 100f)
-                                        Row(
-                                            modifier = Modifier
-                                                .heightIn(min = 44.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable(enabled = sliderEnabled && curveIsModified) {
-                                                    haptics.tick()
-                                                    previewCurvePercent = DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                                    onUpdatePrefs(
-                                                        prefs.copy(
-                                                            miuiHomePredictiveBackCurvePercent =
-                                                                DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
-                                                        )
-                                                    )
-                                                }
-                                                .semantics(mergeDescendants = true) {
-                                                    if (curveIsModified) {
-                                                        role = Role.Button
-                                                        contentDescription = "当前 $curveText，点击重置为 1.8×"
-                                                    } else {
-                                                        contentDescription = "当前 $curveText（默认值）"
-                                                    }
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = curveText,
-                                                style = MiuixTheme.textStyles.body2,
-                                                fontWeight = FontWeight.Medium,
-                                                color = valueColor
-                                            )
-                                            if (curveIsModified) {
-                                                Symbol(
-                                                    symbol = MiuixIcons.Symbol.Refresh,
-                                                    contentDescription = null,
-                                                    tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    val curveLabel = String.format(Locale.US, "%.1f 倍", previewCurvePercent / 100f)
-                                    Slider(
-                                        value = previewCurvePercent.toFloat(),
-                                        onValueChange = { raw ->
-                                            previewCurvePercent = ((raw / 10f).roundToInt() * 10).coerceIn(
-                                                MIN_PREDICTIVE_BACK_CURVE_PERCENT,
-                                                MAX_PREDICTIVE_BACK_CURVE_PERCENT
-                                            )
-                                        },
-                                        valueRange = MIN_PREDICTIVE_BACK_CURVE_PERCENT.toFloat()..MAX_PREDICTIVE_BACK_CURVE_PERCENT.toFloat(),
-                                        enabled = sliderEnabled,
-                                        onValueChangeFinished = {
-                                            if (prefs.miuiHomePredictiveBackCurvePercent != previewCurvePercent) {
-                                                onUpdatePrefs(
-                                                    prefs.copy(miuiHomePredictiveBackCurvePercent = previewCurvePercent)
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .semantics {
-                                                contentDescription = "非线性曲线强度"
-                                                stateDescription = curveLabel
-                                            }
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "满进度滑动距离",
-                                                style = MiuixTheme.textStyles.headline2,
-                                                color = titleColor
-                                            )
-                                            Text(
-                                                text = "控制侧滑多远达到 100% 进度，412 dp 为 AOSP 基准（即时热生效）",
-                                                style = MiuixTheme.textStyles.footnote1,
-                                                color = valueColor
-                                            )
-                                        }
-                                        val distanceIsModified = previewDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP ||
-                                            prefs.miuiHomePredictiveBackDistanceDp != DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                        val distanceText = "$previewDistanceDp dp"
-                                        Row(
-                                            modifier = Modifier
-                                                .heightIn(min = 44.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable(enabled = sliderEnabled && distanceIsModified) {
-                                                    haptics.tick()
-                                                    previewDistanceDp = DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                                    onUpdatePrefs(
-                                                        prefs.copy(
-                                                            miuiHomePredictiveBackDistanceDp =
-                                                                DEFAULT_PREDICTIVE_BACK_DISTANCE_DP
-                                                        )
-                                                    )
-                                                }
-                                                .semantics(mergeDescendants = true) {
-                                                    if (distanceIsModified) {
-                                                        role = Role.Button
-                                                        contentDescription = "当前 $distanceText，点击重置为 280 dp"
-                                                    } else {
-                                                        contentDescription = "当前 $distanceText（默认值）"
-                                                    }
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = distanceText,
-                                                style = MiuixTheme.textStyles.body2,
-                                                fontWeight = FontWeight.Medium,
-                                                color = valueColor
-                                            )
-                                            if (distanceIsModified) {
-                                                Symbol(
-                                                    symbol = MiuixIcons.Symbol.Refresh,
-                                                    contentDescription = null,
-                                                    tint = valueColor.copy(alpha = valueColor.alpha * 0.85f),
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Slider(
-                                        value = previewDistanceDp.toFloat(),
-                                        onValueChange = { raw ->
-                                            previewDistanceDp = raw.roundToInt().coerceIn(
-                                                MIN_PREDICTIVE_BACK_DISTANCE_DP,
-                                                MAX_PREDICTIVE_BACK_DISTANCE_DP
-                                            )
-                                        },
-                                        valueRange = MIN_PREDICTIVE_BACK_DISTANCE_DP.toFloat()..MAX_PREDICTIVE_BACK_DISTANCE_DP.toFloat(),
-                                        enabled = sliderEnabled,
-                                        onValueChangeFinished = {
-                                            if (prefs.miuiHomePredictiveBackDistanceDp != previewDistanceDp) {
-                                                onUpdatePrefs(
-                                                    prefs.copy(miuiHomePredictiveBackDistanceDp = previewDistanceDp)
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .semantics {
-                                                contentDescription = "满进度滑动距离"
-                                                stateDescription = "$previewDistanceDp dp"
-                                            }
-                                    )
-                                }
-                            }
-                        }
-                        item { HyperSmallTitle(text = "HyperOS Rust Runtime") }
-                        item {
-                            val runtimeText = when {
-                                env == null -> "检测中"
-                                env.hyperOsRustRuntimeActive ->
-                                    "已启用 · ${env.hyperOsRustRuntimeVersion.ifBlank { "未知版本" }}"
-                                else -> "未检测到"
-                            }
-                            val spawnerText = when {
-                                env == null -> "检测中"
-                                env.hyosSpawnerPresent -> "/system_ext/bin/hyos_spawner 已就绪"
-                                else -> "未发现 hyos_spawner"
-                            }
-                            HyperCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                                insideMargin = PaddingValues(16.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "运行环境：$runtimeText（$spawnerText）",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MiuixTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "系统桌面原生 Hook 通过 LSPosed API 102（native_init）与 Zygisk Next 注入 hyos_spawner 进程（由通用 Rust Runtime 调度引擎分发）。请在 LSPosed 中勾选「系统桌面（com.miui.home）」并重启桌面使其生效。",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                            }
-                        }
+                        miuiHomeDetailItems(
+                            env = env,
+                            prefs = prefs,
+                            homeEnabled = homeEnabled,
+                            onUpdatePrefs = onUpdatePrefs
+                        )
                     }
 
                     HostCatalogRegistry.PKG_SETTINGS -> {
@@ -1805,89 +1506,50 @@ internal fun HostAppDetailScreen(
             }
 
             val activeRestart = restartTarget
-            OverlayDialog(
+            HyperConfirmDialog(
                 show = activeRestart != null,
                 title = "确认重启「${activeRestart?.second.orEmpty()}」？",
                 summary = "将通过 KernelSU 强制停止 ${activeRestart?.second.orEmpty()}（${activeRestart?.first.orEmpty()}）进程以使最新增强设置生效，未保存的页面状态可能会丢失。",
-                onDismissRequest = { restartTarget = null }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { restartTarget = null },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "确认重启",
-                        colors = hyperWarningTonalTextButtonColors(),
-                        onClick = {
-                            val target = restartTarget
-                            restartTarget = null
-                            if (target != null && target.first != HostCatalogRegistry.PKG_SYSTEM) {
-                                onConfirmRestartApp(target.first, target.second)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                confirmText = "确认重启",
+                risk = HyperDialogRisk.Warning,
+                useRejectHaptic = false,
+                onDismiss = { restartTarget = null },
+                onConfirm = {
+                    val target = restartTarget
+                    restartTarget = null
+                    if (target != null && target.first != HostCatalogRegistry.PKG_SYSTEM) {
+                        onConfirmRestartApp(target.first, target.second)
+                    }
                 }
-            }
+            )
 
-            OverlayDialog(
+            HyperConfirmDialog(
                 show = confirmRebootForSystem,
                 title = "确认冷重启手机？",
                 summary = "将立即重启设备以使系统框架（system_server）的通行密钥与超级歌词服务变更生效，请确保未保存的工作已妥善保存。",
-                onDismissRequest = { confirmRebootForSystem = false }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { confirmRebootForSystem = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "立即重启",
-                        colors = hyperDestructiveTextButtonColors(),
-                        onClick = {
-                            confirmRebootForSystem = false
-                            onRebootDevice()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                confirmText = "立即重启",
+                risk = HyperDialogRisk.Danger,
+                useRejectHaptic = false,
+                onDismiss = { confirmRebootForSystem = false },
+                onConfirm = {
+                    confirmRebootForSystem = false
+                    onRebootDevice()
                 }
-            }
+            )
 
-            OverlayDialog(
+            HyperConfirmDialog(
                 show = confirmRestartSystemUi,
                 title = "确认重启系统界面？",
                 summary = "将重启 SystemUI 进程以使状态栏图标调整与美化生效，屏幕会短暂黑屏并在数秒内自动恢复，无需冷重启。",
-                onDismissRequest = { confirmRestartSystemUi = false }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { confirmRestartSystemUi = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "确认重启",
-                        colors = hyperWarningTonalTextButtonColors(),
-                        onClick = {
-                            confirmRestartSystemUi = false
-                            onRestartSystemUi()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                confirmText = "确认重启",
+                risk = HyperDialogRisk.Warning,
+                useRejectHaptic = false,
+                onDismiss = { confirmRestartSystemUi = false },
+                onConfirm = {
+                    confirmRestartSystemUi = false
+                    onRestartSystemUi()
                 }
-            }
+            )
         }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -36,6 +37,7 @@ fun HyperSwitchPreference(
     holdDownState: Boolean = false,
     enabled: Boolean = true
 ) {
+    val haptics = rememberHyperHaptics()
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
     BasicComponent(
         modifier = modifier,
@@ -53,7 +55,10 @@ fun HyperSwitchPreference(
                 modifier = Modifier.semantics { contentDescription = title }
             )
         },
-        onClick = null,
+        onClick = {
+            haptics.tick()
+            currentOnCheckedChange(!checked)
+        },
         holdDownState = holdDownState,
         enabled = enabled
     )

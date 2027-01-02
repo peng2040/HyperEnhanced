@@ -47,7 +47,10 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.design.HyperCard
-import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -175,14 +178,7 @@ fun XiaoAiMusicSourcesScreen(
                     title = "本地音乐播放源",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
                         TopBarSearchAndFilterActions(
@@ -201,20 +197,15 @@ fun XiaoAiMusicSourcesScreen(
                             isFilterOrSortActive = isFilterOrSortActive,
                             onBeforeFilterAction = { focusManager.clearFocus() }
                         )
-                        IconButton(
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重新扫描应用",
+                            iconSize = 21.dp,
                             onClick = {
-                                haptics.tap()
                                 onInvalidateScanCache()
                                 refreshToken++
                             }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重新扫描应用",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        )
                     }
                 )
             }
@@ -437,38 +428,23 @@ fun XiaoAiMusicSourcesScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showResetDialog,
             title = "恢复默认识别名单？",
             summary = "将清空所有手动补充与排除记录，恢复为自动识别到的本机音乐应用列表。",
-            onDismissRequest = { showResetDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showResetDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认恢复",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        showResetDialog = false
-                        haptics.confirm()
-                        onUpdatePrefs(
-                            prefs.copy(
-                                xiaoAiMusicIncludePackages = emptySet(),
-                                xiaoAiMusicExcludePackages = emptySet()
-                            )
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
+            confirmText = "确认恢复",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showResetDialog = false },
+            onConfirm = {
+                showResetDialog = false
+                onUpdatePrefs(
+                    prefs.copy(
+                        xiaoAiMusicIncludePackages = emptySet(),
+                        xiaoAiMusicExcludePackages = emptySet()
+                    )
                 )
             }
-        }
+        )
     }
 }
 

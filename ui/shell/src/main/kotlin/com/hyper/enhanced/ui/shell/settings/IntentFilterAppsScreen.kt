@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
-import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
@@ -161,14 +164,7 @@ fun IntentFilterAppsScreen(
                     title = title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
                         TopBarSearchAndFilterActions(
@@ -187,20 +183,15 @@ fun IntentFilterAppsScreen(
                             isFilterOrSortActive = isFilterOrSortActive,
                             onBeforeFilterAction = { focusManager.clearFocus() }
                         )
-                        IconButton(
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重新扫描应用",
+                            iconSize = 21.dp,
                             onClick = {
-                                haptics.tap()
                                 onInvalidateScanCache()
                                 refreshToken++
                             }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重新扫描应用",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        )
                     }
                 )
             }
@@ -416,38 +407,23 @@ fun IntentFilterAppsScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearDialog,
             title = "清空全部屏蔽项？",
             summary = "将清空「$title」中的全部 ${selectedSet.size} 个应用，恢复系统默认显示。",
-            onDismissRequest = { showClearDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认清空",
-                    colors = hyperDestructiveTextButtonColors(),
-                    onClick = {
-                        showClearDialog = false
-                        val updatedIr = if (isShareMode) {
-                            irPrefs.copy(hiddenSharePackages = emptySet())
-                        } else {
-                            irPrefs.copy(hiddenOpenPackages = emptySet())
-                        }
-                        onUpdatePrefs(prefs.withIntentResolver(updatedIr))
-                        haptics.confirm()
-                        onShowFeedback("已清空屏蔽列表", false)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认清空",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                val updatedIr = if (isShareMode) {
+                    irPrefs.copy(hiddenSharePackages = emptySet())
+                } else {
+                    irPrefs.copy(hiddenOpenPackages = emptySet())
+                }
+                onUpdatePrefs(prefs.withIntentResolver(updatedIr))
+                onShowFeedback("已清空屏蔽列表", false)
             }
-        }
+        )
     }
 }

@@ -30,24 +30,20 @@ import com.hyper.enhanced.data.api.PifConfigModel
 import com.hyper.enhanced.data.api.PifFormat
 import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperDialogAction
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperSwitchPreference
-import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
 import com.hyper.enhanced.ui.shell.settings.TopBarSaveIconButton
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -150,14 +146,7 @@ internal fun PifEditorScreen(
                 title = "编辑 PIF 配置",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Back,
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    HyperTopBarBackButton(onBack = requestBack)
                 },
                 actions = {
                     TopBarSaveIconButton(
@@ -306,112 +295,77 @@ internal fun PifEditorScreen(
                         title = "spoofBuild",
                         summary = "伪装 Build 机型与指纹字段",
                         checked = spoofBuild,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofBuild = it
-                        }
+                        onCheckedChange = { spoofBuild = it }
                     )
                     HyperSwitchPreference(
                         title = "spoofProps",
                         summary = "伪装敏感只读系统属性",
                         checked = spoofProps,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofProps = it
-                        }
+                        onCheckedChange = { spoofProps = it }
                     )
                     HyperSwitchPreference(
                         title = "spoofProvider",
                         summary = "伪装 KeyStore Provider（仅无硬件级替代时开启）",
                         checked = spoofProvider,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofProvider = it
-                        }
+                        onCheckedChange = { spoofProvider = it }
                     )
                     HyperSwitchPreference(
                         title = "spoofSignature",
                         summary = "伪装 ROM 签名（默认关闭）",
                         checked = spoofSignature,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofSignature = it
-                        }
+                        onCheckedChange = { spoofSignature = it }
                     )
                     HyperSwitchPreference(
                         title = "spoofVendingBuild",
                         summary = "向 Play 商店伪装 Build 信息",
                         checked = spoofVendingBuild,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofVendingBuild = it
-                        }
+                        onCheckedChange = { spoofVendingBuild = it }
                     )
                     HyperSwitchPreference(
                         title = "spoofVendingSdk",
                         summary = "向 Play 商店伪装 SDK 等级",
                         checked = spoofVendingSdk,
-                        onCheckedChange = {
-                            haptics.tick()
-                            spoofVendingSdk = it
-                        }
+                        onCheckedChange = { spoofVendingSdk = it }
                     )
                     HyperSwitchPreference(
                         title = "DEBUG",
                         summary = "输出调试日志，排查后建议关闭",
                         checked = debugEnabled,
-                        onCheckedChange = {
-                            haptics.tick()
-                            debugEnabled = it
-                        }
+                        onCheckedChange = { debugEnabled = it }
                     )
                 }
             }
         }
     }
 
-    OverlayDialog(
+    HyperVerticalActionDialog(
         show = showExitDialog,
         title = "保存未提交的更改",
         summary = "当前 PIF 配置尚未保存，是否保存后退出？",
-        onDismissRequest = { showExitDialog = false }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TextButton(
+        onDismiss = { showExitDialog = false },
+        actions = listOf(
+            HyperDialogAction(
                 text = "保存并退出",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                risk = HyperDialogRisk.Normal,
                 enabled = draftModel.fingerprint.isNotBlank(),
                 onClick = {
-                    haptics.confirm()
                     showExitDialog = false
                     saveAndExit()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "放弃更改",
-                colors = hyperWarningTonalTextButtonColors(),
+                risk = HyperDialogRisk.Warning,
+                useRejectHaptic = true,
                 onClick = {
-                    haptics.reject()
                     showExitDialog = false
                     onBack()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-            )
-            TextButton(
+                }
+            ),
+            HyperDialogAction(
                 text = "取消",
-                onClick = { showExitDialog = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                onClick = { showExitDialog = false }
             )
-        }
-    }
+        )
+    )
 }

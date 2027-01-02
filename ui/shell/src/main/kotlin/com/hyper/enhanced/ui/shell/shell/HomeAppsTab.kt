@@ -59,6 +59,8 @@ import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperHeroIconKind
 import com.hyper.enhanced.design.HyperHeroWatermarkIcon
 import com.hyper.enhanced.design.HyperStatusBadge
@@ -996,7 +998,7 @@ internal fun HomeAppsTab(
         }
 
         val activePower = pendingPowerAction
-        OverlayDialog(
+        HyperConfirmDialog(
             show = activePower != null,
             title = activePower?.dialogTitle.orEmpty(),
             summary = if (activePower == PowerMenuAction.RESTART_REGULAR_SCOPES && isFirstPartyOnly) {
@@ -1004,43 +1006,25 @@ internal fun HomeAppsTab(
             } else {
                 activePower?.dialogSummary.orEmpty()
             },
-            onDismissRequest = { pendingPowerAction = null }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingPowerAction = null },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = activePower?.confirmLabel ?: "确认",
-                    colors = if (activePower == PowerMenuAction.REBOOT_DEVICE) {
-                        hyperDestructiveTextButtonColors()
-                    } else {
-                        hyperWarningTonalTextButtonColors()
-                    },
-                    onClick = {
-                        val action = pendingPowerAction
-                        pendingPowerAction = null
-                        if (action == PowerMenuAction.REBOOT_DEVICE) {
-                            haptics.reject()
-                        } else if (action != null) {
-                            haptics.confirm()
-                        }
-                        when (action) {
-                            PowerMenuAction.RESTART_REGULAR_SCOPES -> onRestartRegularScopes()
-                            PowerMenuAction.RESTART_SYSTEM_UI -> onRestartSystemUi()
-                            PowerMenuAction.REBOOT_DEVICE -> onRebootDevice()
-                            null -> Unit
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = activePower?.confirmLabel ?: "确认",
+            risk = if (activePower == PowerMenuAction.REBOOT_DEVICE) {
+                HyperDialogRisk.Danger
+            } else {
+                HyperDialogRisk.Warning
+            },
+            useRejectHaptic = activePower == PowerMenuAction.REBOOT_DEVICE,
+            onDismiss = { pendingPowerAction = null },
+            onConfirm = {
+                val action = pendingPowerAction
+                pendingPowerAction = null
+                when (action) {
+                    PowerMenuAction.RESTART_REGULAR_SCOPES -> onRestartRegularScopes()
+                    PowerMenuAction.RESTART_SYSTEM_UI -> onRestartSystemUi()
+                    PowerMenuAction.REBOOT_DEVICE -> onRebootDevice()
+                    null -> Unit
+                }
             }
-        }
+        )
     }
 }
 

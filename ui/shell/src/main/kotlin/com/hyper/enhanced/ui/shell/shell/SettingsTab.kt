@@ -28,22 +28,20 @@ import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.ZygiskStatusModel
+import com.hyper.enhanced.design.HyperArrowPreference
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Key
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -91,21 +89,11 @@ internal fun SettingsTab(
                     title = "设置",
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                showGrantConfirm = true
-                            },
-                            minWidth = 44.dp,
-                            minHeight = 44.dp
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Key,
-                                contentDescription = "补齐权限",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Key,
+                            contentDescription = "补齐权限",
+                            onClick = { showGrantConfirm = true }
+                        )
                     }
                 )
             }
@@ -129,13 +117,10 @@ internal fun SettingsTab(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
                     ) {
-                        ArrowPreference(
+                        HyperArrowPreference(
                             title = "主题设置",
                             summary = themeSummary,
-                            onClick = {
-                                haptics.tap()
-                                onOpenThemeSettings()
-                            }
+                            onClick = onOpenThemeSettings
                         )
                     }
                 }
@@ -182,7 +167,7 @@ internal fun SettingsTab(
                             .padding(horizontal = 12.dp),
                         style = backendCardStyle
                     ) {
-                        ArrowPreference(
+                        HyperArrowPreference(
                             title = "后端模块管理",
                             summary = backendSummary,
                             endActions = {
@@ -192,10 +177,7 @@ internal fun SettingsTab(
                                     contentColor = badgeFg
                                 )
                             },
-                            onClick = {
-                                haptics.tap()
-                                onOpenSystemlessBackend()
-                            }
+                            onClick = onOpenSystemlessBackend
                         )
                     }
                 }
@@ -213,21 +195,15 @@ internal fun SettingsTab(
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
                         ) {
-                            ArrowPreference(
+                            HyperArrowPreference(
                                 title = "开发者选项",
                                 summary = devSummary,
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenDeveloperOptions()
-                                }
+                                onClick = onOpenDeveloperOptions
                             )
-                            ArrowPreference(
+                            HyperArrowPreference(
                                 title = "打开诊断抽屉",
                                 summary = "随时拉起完整健康诊断与调试抽屉",
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenDebugDrawer()
-                                }
+                                onClick = onOpenDebugDrawer
                             )
                         }
                     }
@@ -235,7 +211,7 @@ internal fun SettingsTab(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showGrantConfirm,
             title = "确认补齐系统权限？",
             summary = if (env?.kernelSuRootGranted == true) {
@@ -243,28 +219,13 @@ internal fun SettingsTab(
             } else {
                 "将弹出系统权限申请窗口，申请日历读写与通知权限（全程采用 Picker API，零存储权限）。"
             },
-            onDismissRequest = { showGrantConfirm = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showGrantConfirm = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认授权",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        haptics.confirm()
-                        showGrantConfirm = false
-                        onGrantPermissionsRoot()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认授权",
+            risk = HyperDialogRisk.Normal,
+            onDismiss = { showGrantConfirm = false },
+            onConfirm = {
+                showGrantConfirm = false
+                onGrantPermissionsRoot()
             }
-        }
+        )
     }
 }

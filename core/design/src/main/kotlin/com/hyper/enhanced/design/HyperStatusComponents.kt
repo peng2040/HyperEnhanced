@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -39,7 +40,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,9 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.design.motion.HyperMotion
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButtonColors
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -58,8 +61,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 enum class HyperHeroIconKind {
     OK,
@@ -110,39 +113,43 @@ fun HyperHeroWatermarkIcon(
         }
 
     Box(
-        modifier = containerModifier.border(width = 5.5.dp, color = tint, shape = CircleShape),
+        modifier = containerModifier.border(width = 7.0.dp, color = tint, shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         when (kind) {
             HyperHeroIconKind.OK -> Symbol(
                 symbol = MiuixIcons.Symbol.Ok,
                 contentDescription = contentDescription,
+                weight = SymbolWeights.Max,
                 tint = tint,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             )
             HyperHeroIconKind.FAILED -> Symbol(
                 symbol = MiuixIcons.Symbol.Close1,
                 contentDescription = contentDescription,
+                weight = SymbolWeights.Max,
                 tint = tint,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             )
             HyperHeroIconKind.DISABLED -> Symbol(
                 symbol = MiuixIcons.Symbol.Power,
                 contentDescription = contentDescription,
+                weight = SymbolWeights.Max,
                 tint = tint,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             )
             HyperHeroIconKind.LOADING -> Symbol(
                 symbol = MiuixIcons.Symbol.Refresh,
                 contentDescription = contentDescription,
+                weight = SymbolWeights.Max,
                 tint = tint,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .graphicsLayer { rotationZ = spinRotation }
             )
             HyperHeroIconKind.PARTIAL -> Canvas(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .semantics { this.contentDescription = contentDescription }
             ) {
                 val centerX = size.width / 2f
@@ -150,12 +157,12 @@ fun HyperHeroWatermarkIcon(
                     color = tint,
                     start = Offset(centerX, size.height * 0.22f),
                     end = Offset(centerX, size.height * 0.56f),
-                    strokeWidth = 4.6.dp.toPx(),
+                    strokeWidth = 6.8.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 drawCircle(
                     color = tint,
-                    radius = 2.7.dp.toPx(),
+                    radius = 3.8.dp.toPx(),
                     center = Offset(centerX, size.height * 0.76f)
                 )
             }
@@ -293,28 +300,36 @@ fun AppDetailHeroCard(
         label = "detailHeroWatermarkAlpha"
     )
 
+    val haptics = rememberHyperHaptics()
     val hasExpandedArea = !statusHint.isNullOrBlank()
+    val heroShape = RoundedCornerShape(20.dp)
 
-    Card(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = heroContainer),
-        pressFeedbackType = PressFeedbackType.Sink
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
+            .clip(heroShape)
+            .background(heroContainer)
     ) {
-        // Upper dual-zone bar (cleanly clipped so large watermark never bleeds into hint below)
+        // Upper unified toggle area (cleanly clipped so large watermark never bleeds into hint below)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
                 .heightIn(min = 82.dp)
                 .clipToBounds()
+                .springPressClickable(
+                    scaleDown = 0.98f,
+                    onClick = onToggleAreaClick
+                )
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = toggleAreaContentDescription
+                }
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onRefreshEnv)
                     .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
             ) {
@@ -351,20 +366,19 @@ fun AppDetailHeroCard(
                 modifier = Modifier
                     .width(104.dp)
                     .fillMaxHeight()
-                    .clickable(onClick = onToggleAreaClick)
             ) {
                 HyperHeroWatermarkIcon(
                     kind = iconKind,
                     tint = heroBadgeColor,
                     scale = watermarkScale,
                     alpha = watermarkAlpha,
-                    contentDescription = toggleAreaContentDescription,
+                    contentDescription = "",
                     modifier = Modifier.align(Alignment.BottomEnd)
                 )
             }
         }
 
-        // Single concise status hint below when needed
+        // Single concise status hint below when needed (tap to refresh environment)
         if (hasExpandedArea) {
             Box(
                 modifier = Modifier
@@ -376,7 +390,10 @@ fun AppDetailHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onRefreshEnv)
+                    .clickable(onClickLabel = "刷新环境状态") {
+                        haptics.tap()
+                        onRefreshEnv()
+                    }
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(

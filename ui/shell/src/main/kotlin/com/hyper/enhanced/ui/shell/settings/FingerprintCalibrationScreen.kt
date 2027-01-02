@@ -1,11 +1,5 @@
 package com.hyper.enhanced.ui.shell.settings
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -46,27 +39,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FpCalibrationProfileView
 import com.hyper.enhanced.data.api.SystemlessBackendView
+import com.hyper.enhanced.design.HyperArrowPreference
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarRefreshButton
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
-import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -119,51 +111,13 @@ internal fun FingerprintCalibrationScreen(
                     title = "超声波指纹校准",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onBack()
-                            }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = onBack)
                     },
                     actions = {
-                        val refreshRotation = if (state.isBusy) {
-                            val infiniteTransition = rememberInfiniteTransition(label = "fpRefreshSpin")
-                            infiniteTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 360f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 900, easing = LinearEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "fpRefreshAngle"
-                            ).value
-                        } else {
-                            0f
-                        }
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onRefresh()
-                            },
-                            enabled = !state.isBusy
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "刷新",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer { rotationZ = refreshRotation }
-                            )
-                        }
+                        HyperTopBarRefreshButton(
+                            isBusy = state.isBusy,
+                            onRefresh = onRefresh
+                        )
                     }
                 )
             }
@@ -271,7 +225,7 @@ internal fun FingerprintCalibrationScreen(
                             }
                         }
                         if (!state.moduleInstalled) {
-                            ArrowPreference(
+                            HyperArrowPreference(
                                 title = "前往后端模块管理",
                                 summary = "查看 HE-systemless-API 安装与挂载状态",
                                 onClick = onOpenBackendSettings
@@ -508,92 +462,45 @@ internal fun FingerprintCalibrationScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = pendingDeleteProfile != null,
             title = "删除校准快照？",
             summary = "将删除「${pendingDeleteProfile?.name.orEmpty()}」及其保存的校准覆盖文件；若为当前激活快照，将先安全回滚到出厂原态。",
-            onDismissRequest = { pendingDeleteProfile = null }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingDeleteProfile = null },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "删除",
-                    onClick = {
-                        val target = pendingDeleteProfile
-                        pendingDeleteProfile = null
-                        if (target != null) {
-                            haptics.reject()
-                            onDeleteProfile(target.id)
-                        }
-                    },
-                    colors = hyperDestructiveTextButtonColors(),
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "删除",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { pendingDeleteProfile = null },
+            onConfirm = {
+                val target = pendingDeleteProfile
+                pendingDeleteProfile = null
+                if (target != null) onDeleteProfile(target.id)
             }
-        }
+        )
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearCacheConfirm,
             title = "清理动态校准缓存？",
             summary = "仅删除 /data/vendor_de/0/fpdata/ 下的 cali_*.so 与 sys_cached_*.so 运行时缓存并重启 mfp-daemon，不会删除已录入的指纹模板。",
-            onDismissRequest = { showClearCacheConfirm = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearCacheConfirm = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认清理",
-                    onClick = {
-                        haptics.confirm()
-                        showClearCacheConfirm = false
-                        onClearRuntimeCache()
-                    },
-                    colors = hyperWarningTonalTextButtonColors(),
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认清理",
+            risk = HyperDialogRisk.Warning,
+            onDismiss = { showClearCacheConfirm = false },
+            onConfirm = {
+                showClearCacheConfirm = false
+                onClearRuntimeCache()
             }
-        }
+        )
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showRollbackConfirm,
             title = "回滚出厂校准？",
             summary = "将卸载 /mnt/vendor/persist/fingerprint 的 overlayfs 挂载、移除启用规则并重启 mfp-daemon，立即恢复物理 persist 分区出厂数据。",
-            onDismissRequest = { showRollbackConfirm = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showRollbackConfirm = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "回滚",
-                    onClick = {
-                        haptics.reject()
-                        showRollbackConfirm = false
-                        onRollbackToFactory()
-                    },
-                    colors = hyperDestructiveTextButtonColors(),
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "回滚",
+            risk = HyperDialogRisk.Danger,
+            onDismiss = { showRollbackConfirm = false },
+            onConfirm = {
+                showRollbackConfirm = false
+                onRollbackToFactory()
             }
-        }
+        )
     }
 }
 

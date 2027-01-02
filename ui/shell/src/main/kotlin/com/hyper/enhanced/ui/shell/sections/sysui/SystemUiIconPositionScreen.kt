@@ -52,7 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
-import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.HyperConfirmDialog
+import com.hyper.enhanced.design.HyperDialogAction
+import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperTopBarBackButton
+import com.hyper.enhanced.design.HyperTopBarIconButton
+import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import com.hyper.enhanced.ui.shell.settings.TopBarSaveIconButton
@@ -227,29 +232,15 @@ fun SystemUiIconPositionScreen(
                     title = "自定义图标顺序",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = ::requestBack) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Back,
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        HyperTopBarBackButton(onBack = ::requestBack)
                     },
                     actions = {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                showResetDialog = true
-                            }
-                        ) {
-                            Symbol(
-                                symbol = MiuixIcons.Symbol.Refresh,
-                                contentDescription = "重置默认顺序",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        HyperTopBarIconButton(
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "重置默认顺序",
+                            iconSize = 21.dp,
+                            onClick = { showResetDialog = true }
+                        )
                         TopBarSaveIconButton(
                             enabled = hasUnsavedChanges,
                             onClick = {
@@ -424,76 +415,48 @@ fun SystemUiIconPositionScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showResetDialog,
             title = "重置为默认顺序？",
             summary = "将恢复系统状态栏图标的默认槽位排列顺序，点击右上角「保存」后写入配置。",
-            onDismissRequest = { showResetDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showResetDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "确认重置",
-                    colors = hyperWarningTonalTextButtonColors(),
-                    onClick = {
-                        showResetDialog = false
-                        haptics.confirm()
-                        localSlots.clear()
-                        localSlots.addAll(resolveSlotMetaList(emptyList()))
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            confirmText = "确认重置",
+            risk = HyperDialogRisk.Warning,
+            onDismiss = { showResetDialog = false },
+            onConfirm = {
+                showResetDialog = false
+                localSlots.clear()
+                localSlots.addAll(resolveSlotMetaList(emptyList()))
             }
-        }
+        )
 
-        OverlayDialog(
+        HyperVerticalActionDialog(
             show = showUnsavedExitDialog,
             title = "放弃未保存的排序？",
             summary = "当前状态栏图标顺序已修改但尚未保存，退出前是否需要保存？",
-            onDismissRequest = { showUnsavedExitDialog = false }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextButton(
+            onDismiss = { showUnsavedExitDialog = false },
+            actions = listOf(
+                HyperDialogAction(
                     text = "保存并退出",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    risk = HyperDialogRisk.Normal,
                     onClick = {
                         showUnsavedExitDialog = false
                         saveAndExit()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                )
-                TextButton(
+                    }
+                ),
+                HyperDialogAction(
                     text = "放弃更改",
-                    colors = hyperWarningTonalTextButtonColors(),
+                    risk = HyperDialogRisk.Warning,
+                    useRejectHaptic = true,
                     onClick = {
                         showUnsavedExitDialog = false
-                        haptics.reject()
                         onBack()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                )
-                TextButton(
+                    }
+                ),
+                HyperDialogAction(
                     text = "取消",
-                    onClick = { showUnsavedExitDialog = false },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
+                    onClick = { showUnsavedExitDialog = false }
                 )
-            }
-        }
+            )
+        )
     }
 }

@@ -271,18 +271,9 @@ fun HyperEnhancedRoot(
                                                     onOpenHostApp = { pkg ->
                                                         navBackStack.pushUnique(HyperRoute.HostApp(pkg))
                                                     },
-                                                    onRestartRegularScopes = {
-                                                        haptics.confirm()
-                                                        actions.onRestartRegularScopes()
-                                                    },
-                                                    onRestartSystemUi = {
-                                                        haptics.confirm()
-                                                        actions.onRestartSystemUi()
-                                                    },
-                                                    onRebootDevice = {
-                                                        haptics.confirm()
-                                                        actions.onRebootDevice()
-                                                    },
+                                                    onRestartRegularScopes = actions::onRestartRegularScopes,
+                                                    onRestartSystemUi = actions::onRestartSystemUi,
+                                                    onRebootDevice = actions::onRebootDevice,
                                                     isFirstPartyOnly = buildInfo.isFirstPartyOnly
                                                 )
                                                 1 -> EnvironmentHideTab(
@@ -321,25 +312,16 @@ fun HyperEnhancedRoot(
                                                     bottomNavPadding = bottomNavPadding,
                                                     systemlessBackend = systemlessBackend,
                                                     onOpenThemeSettings = {
-                                                        haptics.tap()
                                                         navBackStack.pushUnique(HyperRoute.ThemeSettings)
                                                     },
                                                     onOpenSystemlessBackend = {
-                                                        haptics.tap()
                                                         navBackStack.pushUnique(HyperRoute.SystemlessBackend)
                                                     },
                                                     onOpenDeveloperOptions = {
-                                                        haptics.tap()
                                                         navBackStack.pushUnique(HyperRoute.DeveloperOptions())
                                                     },
-                                                    onOpenDebugDrawer = {
-                                                        haptics.tap()
-                                                        actions.onOpenDebugDrawer()
-                                                    },
-                                                    onGrantPermissionsRoot = {
-                                                        haptics.confirm()
-                                                        actions.onGrantPermissionsRoot()
-                                                    }
+                                                    onOpenDebugDrawer = actions::onOpenDebugDrawer,
+                                                    onGrantPermissionsRoot = actions::onGrantPermissionsRoot
                                                 )
                                                 else -> AboutScreen(
                                                     buildInfo = buildInfo,
@@ -386,10 +368,7 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     onProbeSuperLyric = actions::onProbeSuperLyric,
                                     onBack = { navBackStack.popSafe() },
-                                    onRefreshEnv = {
-                                        haptics.tap()
-                                        actions.onRefreshEnv()
-                                    },
+                                    onRefreshEnv = actions::onRefreshEnv,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onRebootDevice = {
@@ -414,15 +393,12 @@ fun HyperEnhancedRoot(
                                         navBackStack.pushUnique(HyperRoute.XiaoAiMusicSources)
                                     },
                                     onOpenSchemeManager = {
-                                        haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.SchemeManager)
                                     },
                                     onOpenIntentFilterApps = { mode ->
-                                        haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.IntentFilterApps(mode))
                                     },
                                     onOpenIntentPinnedApps = {
-                                        haptics.tap()
                                         navBackStack.pushUnique(HyperRoute.IntentPinnedApps)
                                     },
                                     onOpenSystemUiIconDetail = {
@@ -456,10 +432,7 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     onProbeSuperLyric = actions::onProbeSuperLyric,
                                     onBack = { navBackStack.popSafe() },
-                                    onRefreshEnv = {
-                                        haptics.tap()
-                                        actions.onRefreshEnv()
-                                    },
+                                    onRefreshEnv = actions::onRefreshEnv,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
                                     onGetXiaoAiMcpState = actions::onGetXiaoAiMcpState,
@@ -519,10 +492,7 @@ fun HyperEnhancedRoot(
                                     state = systemlessBackend,
                                     onBack = { navBackStack.popSafe() },
                                     onRefresh = actions::onRefreshSystemlessBackend,
-                                    onApplyMounts = {
-                                        haptics.confirm()
-                                        actions.onApplySystemlessMounts()
-                                    }
+                                    onApplyMounts = actions::onApplySystemlessMounts
                                 )
                             }
                             entry<HyperRoute.FingerprintCalibration>(swipeDismiss = swipeBackDirection) {
@@ -534,34 +504,13 @@ fun HyperEnhancedRoot(
                                         navBackStack.pushUnique(HyperRoute.SystemlessBackend)
                                     },
                                     onRefresh = actions::onRefreshSystemlessBackend,
-                                    onCreateProfile = { name ->
-                                        haptics.confirm()
-                                        actions.onCreateFpProfile(name)
-                                    },
-                                    onActivateProfile = { profileId ->
-                                        haptics.confirm()
-                                        actions.onActivateFpProfile(profileId)
-                                    },
-                                    onDeleteProfile = { profileId ->
-                                        haptics.confirm()
-                                        actions.onDeleteFpProfile(profileId)
-                                    },
-                                    onLaunchCalibration = {
-                                        haptics.confirm()
-                                        actions.onLaunchFpCalibration()
-                                    },
-                                    onSyncCalibration = {
-                                        haptics.confirm()
-                                        actions.onSyncFpCalibration()
-                                    },
-                                    onClearRuntimeCache = {
-                                        haptics.confirm()
-                                        actions.onClearFpRuntimeCache()
-                                    },
-                                    onRollbackToFactory = {
-                                        haptics.confirm()
-                                        actions.onRollbackFpToFactory()
-                                    }
+                                    onCreateProfile = actions::onCreateFpProfile,
+                                    onActivateProfile = actions::onActivateFpProfile,
+                                    onDeleteProfile = actions::onDeleteFpProfile,
+                                    onLaunchCalibration = actions::onLaunchFpCalibration,
+                                    onSyncCalibration = actions::onSyncFpCalibration,
+                                    onClearRuntimeCache = actions::onClearFpRuntimeCache,
+                                    onRollbackToFactory = actions::onRollbackFpToFactory
                                 )
                             }
                             entry<HyperRoute.XiaoAiMusicSources>(swipeDismiss = swipeBackDirection) {
