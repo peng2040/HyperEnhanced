@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
@@ -1179,14 +1178,14 @@ private fun LogEntryCardRow(
                 )
                 Text(
                     text = ts,
-                    fontSize = 11.sp,
+                    style = MiuixTheme.textStyles.footnote2,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
             }
             Text(
                 text = entry.message,
-                fontSize = 12.sp,
+                style = MiuixTheme.textStyles.footnote1,
                 fontFamily = FontFamily.Monospace,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -1243,7 +1242,7 @@ private fun AuditEntryCardRow(
                 )
                 Text(
                     text = ts,
-                    fontSize = 11.sp,
+                    style = MiuixTheme.textStyles.footnote2,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -1255,7 +1254,7 @@ private fun AuditEntryCardRow(
                         append(" · ${entry.detail}")
                     }
                 },
-                fontSize = 12.sp,
+                style = MiuixTheme.textStyles.footnote1,
                 fontFamily = FontFamily.Monospace,
                 color = if (isDenied) fg else MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -1466,7 +1465,7 @@ private fun UnitHealthRowItem(
         ) {
             Text(
                 text = unit.unitId,
-                fontSize = 12.sp,
+                style = MiuixTheme.textStyles.footnote1,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -1483,14 +1482,14 @@ private fun UnitHealthRowItem(
                 if (unit.slowCalls != null) append(" · slow=${unit.slowCalls}")
                 if (unit.circuitBroken == true) append(" · circuitBroken=true")
             },
-            fontSize = 11.sp,
+            style = MiuixTheme.textStyles.footnote2,
             fontFamily = FontFamily.Monospace,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         if (!unit.error.isNullOrBlank()) {
             Text(
                 text = "error: ${unit.error}",
-                fontSize = 11.sp,
+                style = MiuixTheme.textStyles.footnote2,
                 fontFamily = FontFamily.Monospace,
                 color = semantic.danger.foreground
             )
@@ -1568,7 +1567,7 @@ private fun ConfigPreviewAndSyncCard(
                     ) {
                         Text(
                             text = redactedConfigJson.ifBlank { "暂无脱敏配置快照" },
-                            fontSize = 11.sp,
+                            style = MiuixTheme.textStyles.footnote2,
                             fontFamily = FontFamily.Monospace,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
@@ -1579,7 +1578,7 @@ private fun ConfigPreviewAndSyncCard(
                                 Text(
                                     text = "${if (item.success) "✓" else "✕"} [${item.storageType}] ${item.target}" +
                                         if (item.message.isNotBlank()) " · ${item.message}" else "",
-                                    fontSize = 11.sp,
+                                    style = MiuixTheme.textStyles.footnote2,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (item.success) {
                                         MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -1679,7 +1678,7 @@ private fun XiaoAiTraceItemView(trace: XiaoAiRouteTraceEntry) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = "$ts [${trace.channel}] → ${trace.targetPackage}",
-            fontSize = 11.sp,
+            style = MiuixTheme.textStyles.footnote2,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
             color = MiuixTheme.colorScheme.onSurface
@@ -1689,7 +1688,7 @@ private fun XiaoAiTraceItemView(trace: XiaoAiRouteTraceEntry) {
                 append(trace.trackSummary)
                 if (trace.reason.isNotBlank()) append(" · ${trace.reason}")
             },
-            fontSize = 11.sp,
+            style = MiuixTheme.textStyles.footnote2,
             fontFamily = FontFamily.Monospace,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )

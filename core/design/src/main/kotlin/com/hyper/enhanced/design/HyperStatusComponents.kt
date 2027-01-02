@@ -374,7 +374,7 @@ fun HyperStatusBadge(
     ) {
         Text(
             text = text,
-            fontSize = 11.sp,
+            style = MiuixTheme.textStyles.footnote2,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
             textAlign = TextAlign.Center,

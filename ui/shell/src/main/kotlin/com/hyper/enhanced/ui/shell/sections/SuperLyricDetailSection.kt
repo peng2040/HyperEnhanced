@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -491,7 +490,7 @@ private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppItem>) {
                     }
                     Text(
                         text = if (app.apiVersion > 0) "API ${app.apiVersion}" else "API 原生",
-                        fontSize = 11.sp,
+                        style = MiuixTheme.textStyles.footnote2,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.primary,
                         modifier = Modifier

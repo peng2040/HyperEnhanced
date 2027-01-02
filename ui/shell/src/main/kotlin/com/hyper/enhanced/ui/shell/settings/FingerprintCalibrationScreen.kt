@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +48,7 @@ import com.hyper.enhanced.design.HyperTopBarRefreshButton
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -133,7 +133,7 @@ internal fun FingerprintCalibrationScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                    val semantic = rememberHyperSemanticColors()
                     HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -146,7 +146,7 @@ internal fun FingerprintCalibrationScreen(
                                 text = "高风险操作 · 涉及指纹校准参数",
                                 style = MiuixTheme.textStyles.headline2,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+                                color = semantic.danger.badgeText
                             )
                             Text(
                                 text = "错误校准可能导致指纹解锁异常。本功能全程通过 Overlayfs 隔离保护物理 persist 分区，请务必确认隔离已激活后再进入原生校准，并随时保留出厂回滚能力。",
@@ -553,7 +553,7 @@ private fun ProfileRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+            val semantic = rememberHyperSemanticColors()
             TextButton(
                 text = if (profile.isActive) "重新挂载" else "激活此快照",
                 onClick = onActivate,
@@ -572,8 +572,8 @@ private fun ProfileRow(
                 contentDescription = "删除快照 ${profile.name}",
                 enabled = enabled,
                 isDestructive = true,
-                containerColor = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
-                tint = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C),
+                containerColor = semantic.danger.container,
+                tint = semantic.danger.badgeText,
                 onClick = onDelete
             )
         }

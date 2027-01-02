@@ -831,7 +831,7 @@ private fun GuidePagerContent(
                                 ) {
                                     Text(
                                         text = "${idx + 1}",
-                                        fontSize = 11.sp,
+                                        style = MiuixTheme.textStyles.footnote2,
                                         fontWeight = FontWeight.Bold,
                                         color = MiuixTheme.colorScheme.onPrimaryContainer
                                     )

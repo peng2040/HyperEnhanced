@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +35,7 @@ import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -60,7 +60,8 @@ internal fun SettingsTab(
 ) {
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
+    val isDark = semantic.isDark
     var showGrantConfirm by remember { mutableStateOf(false) }
     val showDeveloperSection = remember(buildInfo, prefs.developerOptionsUnlocked) {
         isDeveloperOptionsVisible(buildInfo, prefs)
@@ -134,27 +135,17 @@ internal fun SettingsTab(
                         if (activeMountCount > 0) add("${activeMountCount} 项挂载")
                     }.joinToString(" · ")
                     val (badgeText, badgeBg, badgeFg) = when (systemlessBackend.zygisk.state) {
-                        ZygiskStatusModel.ACTIVE -> if (isDark) {
-                            Triple("已激活", Color(0xFF1D3D27), Color(0xFF4ADE80))
-                        } else {
-                            Triple("已激活", Color(0xFFE6F4EA), Color(0xFF145E26))
-                        }
-                        ZygiskStatusModel.VERSION_MISMATCH -> if (isDark) {
-                            Triple("版本不匹配", Color(0xFF362814), Color(0xFFF5B94C))
-                        } else {
-                            Triple("版本不匹配", Color(0xFFFFF1DB), Color(0xFF7A4700))
-                        }
-                        ZygiskStatusModel.ERROR -> if (isDark) {
-                            Triple("异常", Color(0xFF3F1D21), Color(0xFFFF8A90))
-                        } else {
-                            Triple("异常", Color(0xFFFDECEE), Color(0xFFB71C1C))
-                        }
+                        ZygiskStatusModel.ACTIVE -> Triple("已激活", semantic.success.container, semantic.success.foreground)
+                        ZygiskStatusModel.VERSION_MISMATCH -> Triple("版本不匹配", semantic.warning.container, semantic.warning.badgeText)
+                        ZygiskStatusModel.ERROR -> Triple("异常", semantic.danger.container, semantic.danger.badgeText)
                         ZygiskStatusModel.NOT_INSTALLED -> if (!systemlessBackend.moduleInstalled) {
-                            if (isDark) Triple("未安装", Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.65f))
-                            else Triple("未安装", Color.Black.copy(alpha = 0.06f), Color(0xFF525866))
+                            Triple(
+                                "未安装",
+                                if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
+                                semantic.neutral.foreground
+                            )
                         } else {
-                            if (isDark) Triple("待激活", Color(0xFF362814), Color(0xFFF5B94C))
-                            else Triple("待激活", Color(0xFFFFF1DB), Color(0xFF7A4700))
+                            Triple("待激活", semantic.warning.container, semantic.warning.badgeText)
                         }
                     }
                     val backendCardStyle = when (systemlessBackend.zygisk.state) {

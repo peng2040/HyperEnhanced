@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -120,22 +119,20 @@ fun HyperFeedbackPillOverlay(
     ) {
         val msg = feedbackBanner ?: lastMsg
         if (msg != null) {
-            val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+            val semantic = rememberHyperSemanticColors()
+            val isDark = semantic.isDark
             val containerColor = when {
-                msg.isError && isDark -> Color(0xE63D1F21)
-                msg.isError -> Color(0xF2FDECEE)
+                msg.isError -> semantic.danger.container.copy(alpha = if (isDark) 0.90f else 0.95f)
                 isDark -> Color(0xE6222326)
                 else -> Color(0xF5FFFFFF)
             }
             val borderColor = when {
-                msg.isError && isDark -> Color(0x40FF7B82)
-                msg.isError -> Color(0x28D93025)
+                msg.isError -> semantic.danger.border
                 isDark -> Color.White.copy(alpha = 0.14f)
                 else -> Color.Black.copy(alpha = 0.08f)
             }
             val contentColor = when {
-                msg.isError && isDark -> Color(0xFFFFB4B8)
-                msg.isError -> Color(0xFFB3261E)
+                msg.isError -> semantic.danger.badgeText
                 isDark -> Color(0xFFF2F3F5)
                 else -> Color(0xFF1C1C1E)
             }
