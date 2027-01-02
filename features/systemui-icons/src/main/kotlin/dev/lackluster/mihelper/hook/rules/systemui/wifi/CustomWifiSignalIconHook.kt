@@ -113,12 +113,16 @@ internal class WifiIconRenderEngine private constructor(
             val customWifi = if (
                 config.customWifiSvgStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
                 config.customWifiSvgCustom.isNotBlank() &&
-                SimpleSvgParser.parseWifiSignalSegmentCount(config.customWifiSvgCustom) != null
+                runCatching { SimpleSvgParser.parseWifiSignalSegmentCount(config.customWifiSvgCustom) }.getOrNull() != null
             ) config.customWifiSvgCustom else null
             if (customWifi != null) {
-                val customCount = SimpleSvgRenderer.generateWifiSignalPictures(
-                    customWifi, pictures, config.customWifiAlphaFg, config.customWifiAlphaBg
-                )
+                val customCount = runCatching {
+                    SimpleSvgRenderer.generateWifiSignalPictures(
+                        customWifi, pictures, config.customWifiAlphaFg, config.customWifiAlphaBg
+                    )
+                }.onFailure { tr ->
+                    Log.w(SystemUiIconsConstants.TAG, "Custom Wi-Fi signal SVG failed, falling back: ${tr.message}", tr)
+                }.getOrNull()
                 if (customCount != null) {
                     return WifiIconRenderEngine(config, iconHeightResId, pictures, customCount)
                 }
@@ -281,7 +285,9 @@ internal class CustomWifiSignalIconHook(
         val sbIcon = runCatching { ReflectCompat.findField(holder.javaClass, "icon")?.get(holder) }.getOrNull() ?: return false
         val fldRealIcon = ReflectCompat.findField(sbIcon.javaClass, "icon") ?: return false
         val fldPkg = ReflectCompat.findField(sbIcon.javaClass, "pkg")
-        runCatching { fldPkg?.set(sbIcon, SystemUiIconsConstants.MODULE_PACKAGE) }
+        val modulePkg = runCatching { module.getModuleApplicationInfo()?.packageName }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: SystemUiIconsConstants.MODULE_PACKAGE
+        runCatching { fldPkg?.set(sbIcon, modulePkg) }
             .onFailure { tr -> Log.w(SystemUiIconsConstants.TAG, "Failed to set pkg for $SLOT: ${tr.message}", tr) }
         runCatching { fldRealIcon.set(sbIcon, icon) }
             .onFailure { tr ->

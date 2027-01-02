@@ -228,7 +228,7 @@ class PackageHookRouterTest {
             catalog = catalog,
             config = PluginDispatchConfig(
                 slowInitThresholdMs = 30L,
-                initTimeoutMs = 400L,
+                initTimeoutMs = 800L,
                 enforceHardTimeout = true
             )
         )

@@ -292,14 +292,18 @@ internal class CellularIconRenderEngine private constructor(
             val customSingle = if (
                 config.stackedSvgSingleStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
                 config.stackedSvgSingleCustom.isNotBlank() &&
-                SimpleSvgParser.validateSingleSignalSvg(config.stackedSvgSingleCustom)
+                runCatching { SimpleSvgParser.validateSingleSignalSvg(config.stackedSvgSingleCustom) }.getOrDefault(false)
             ) config.stackedSvgSingleCustom else null
             val singleSvg = if (
                 customSingle != null &&
-                SimpleSvgRenderer.generateSingleSignalPictures(
-                    customSingle, engine.vectorCache,
-                    config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
-                )
+                runCatching {
+                    SimpleSvgRenderer.generateSingleSignalPictures(
+                        customSingle, engine.vectorCache,
+                        config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
+                    )
+                }.onFailure { tr ->
+                    Log.w(SystemUiIconsConstants.TAG, "Custom single signal SVG failed, falling back: ${tr.message}", tr)
+                }.getOrDefault(false)
             ) {
                 customSingle
             } else {
@@ -321,14 +325,18 @@ internal class CellularIconRenderEngine private constructor(
             val customStacked = if (
                 config.stackedSvgStackedStyle == SystemUiIconsConstants.SvgStyle.CUSTOM &&
                 config.stackedSvgStackedCustom.isNotBlank() &&
-                SimpleSvgParser.validateStackedSignalSvg(config.stackedSvgStackedCustom)
+                runCatching { SimpleSvgParser.validateStackedSignalSvg(config.stackedSvgStackedCustom) }.getOrDefault(false)
             ) config.stackedSvgStackedCustom else null
             val stackedSvg = if (
                 customStacked != null &&
-                SimpleSvgRenderer.generateStackedSignalPictures(
-                    customStacked, engine.vectorCache,
-                    config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
-                )
+                runCatching {
+                    SimpleSvgRenderer.generateStackedSignalPictures(
+                        customStacked, engine.vectorCache,
+                        config.stackedAlphaFg, config.stackedAlphaBg, config.stackedAlphaError
+                    )
+                }.onFailure { tr ->
+                    Log.w(SystemUiIconsConstants.TAG, "Custom stacked signal SVG failed, falling back: ${tr.message}", tr)
+                }.getOrDefault(false)
             ) {
                 customStacked
             } else {
@@ -638,7 +646,9 @@ internal class StackedMobileIconHook(
         val sbIcon = runCatching { ReflectCompat.findField(holder.javaClass, "icon")?.get(holder) }.getOrNull() ?: return false
         val fldRealIcon = ReflectCompat.findField(sbIcon.javaClass, "icon") ?: return false
         val fldPkg = ReflectCompat.findField(sbIcon.javaClass, "pkg")
-        runCatching { fldPkg?.set(sbIcon, SystemUiIconsConstants.MODULE_PACKAGE) }
+        val modulePkg = runCatching { module.getModuleApplicationInfo()?.packageName }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: SystemUiIconsConstants.MODULE_PACKAGE
+        runCatching { fldPkg?.set(sbIcon, modulePkg) }
             .onFailure { tr -> Log.w(SystemUiIconsConstants.TAG, "Failed to set pkg for $slot: ${tr.message}", tr) }
         runCatching { fldRealIcon.set(sbIcon, newIcon) }
             .onFailure { tr ->

@@ -59,7 +59,10 @@ class HyperEnhancedHookEntry : XposedModule() {
     )
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
-        runCatching { super.onModuleLoaded(param) }
+        try {
+            super.onModuleLoaded(param)
+        } catch (_: Throwable) {
+        }
         loadedProcessName = param.processName
     }
 

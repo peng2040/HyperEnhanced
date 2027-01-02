@@ -180,7 +180,8 @@ internal class IntentResolverSystemHook(
                 val cfg = readConfig()
                 if (!cfg.isSystemEffective) return@intercept rawResult
                 val intent = chain.getArg(0) as? Intent ?: return@intercept rawResult
-                if (intent.getBooleanExtra(EXTRA_BYPASS_GUARD, false)) return@intercept rawResult
+                val bypass = runCatching { intent.getBooleanExtra(EXTRA_BYPASS_GUARD, false) }.getOrDefault(false)
+                if (bypass) return@intercept rawResult
                 val list = rawResult as? MutableList<ResolveInfo> ?: return@intercept rawResult
                 if (list.isEmpty()) return@intercept rawResult
 
@@ -255,7 +256,8 @@ internal class IntentResolverSystemHook(
 
                 val args = chain.args.toMutableList()
                 val intent = args.getOrNull(intentIndex) as? Intent ?: return@intercept chain.proceed()
-                if (intent.getBooleanExtra(EXTRA_BYPASS_GUARD, false)) return@intercept chain.proceed()
+                val bypass = runCatching { intent.getBooleanExtra(EXTRA_BYPASS_GUARD, false) }.getOrDefault(false)
+                if (bypass) return@intercept chain.proceed()
 
                 val callingPackage = if (callingPkgIndex >= 0) args.getOrNull(callingPkgIndex) as? String else null
                 inStartActivityHook.set(true)
@@ -390,7 +392,7 @@ internal class IntentResolverSystemHook(
             partial -> HookHealthState.PARTIAL
             else -> HookHealthState.OK
         }
-        runCatching {
+        try {
             val payload = JSONObject().apply {
                 put("unitId", UNIT_SYSTEM)
                 put("ok", ok)
@@ -402,6 +404,7 @@ internal class IntentResolverSystemHook(
                 }
             }
             statusWriter.writeStatusFile(File(SYSTEM_STATUS_PATH), payload.toString())
+        } catch (_: Throwable) {
         }
     }
 

@@ -274,7 +274,7 @@ object RootGateway {
             }
 
             is RootAction.GrantSelfPermissions -> {
-                val qPkg = RootPolicyEngine.shellQuote(RootHardSafety.SELF_PACKAGE_NAME)
+                val qPkg = RootPolicyEngine.shellQuote(action.selfPackageName)
                 val commands = buildList {
                     for (perm in action.permissions) {
                         add("pm grant $qPkg ${RootPolicyEngine.shellQuote(perm)}")

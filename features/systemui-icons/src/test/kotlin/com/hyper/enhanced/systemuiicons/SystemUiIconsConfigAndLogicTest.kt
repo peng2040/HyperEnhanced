@@ -382,4 +382,25 @@ class SystemUiIconsConfigAndLogicTest {
         assertEquals("1.00K▲", NetworkSpeedHook.formatSpeed(1024L, true, mode = 4, unitMode = 0))
         assertEquals("1.00K▼", NetworkSpeedHook.formatSpeed(1024L, false, mode = 4, unitMode = 0))
     }
+
+    @Test
+    fun parsePathData_malformedCommands_doNotThrow() {
+        val malformed = listOf(
+            "",
+            "M10",
+            "M10 20 L10 Z",
+            "C1 2 3 4 5 Z",
+            "S1 2 3 L 4 5",
+            "Q1 2 Z",
+            "T1 Z",
+            "M10 20 L 30 40 L 50",
+            "123 456"
+        )
+        for (d in malformed) {
+            val commands = SimpleSvgParser.parsePathData(d)
+            assertNotNull(commands)
+        }
+        val valid = SimpleSvgParser.parsePathData("M0 0 L10 0 L10 10 Z")
+        assertEquals(4, valid.size)
+    }
 }

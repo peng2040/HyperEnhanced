@@ -133,7 +133,7 @@ class ScopeManifestConsistencyTest {
 
         val expected = HostCatalogRegistry.FIRST_PARTY_HOSTS.map { it.packageName }.toSet()
         assertEquals(
-            "publicStable scope.list must match FIRST_PARTY_HOSTS (10 system apps only)",
+            "publicStable scope.list must match FIRST_PARTY_HOSTS (11 system apps only)",
             expected,
             publicScopes
         )

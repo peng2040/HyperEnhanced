@@ -180,8 +180,8 @@ internal object RootPolicyEngine {
             is RootAction.GrantSelfPermissions -> {
                 when {
                     // 硬性安全底线：不可被任何策略覆盖
-                    action.selfPackageName != RootHardSafety.SELF_PACKAGE_NAME ->
-                        "RootGateway 安全底线拒绝：仅允许为 ${RootHardSafety.SELF_PACKAGE_NAME} 授权，拒绝 ${action.selfPackageName}"
+                    action.selfPackageName !in RootHardSafety.ALLOWED_SELF_PACKAGE_NAMES ->
+                        "RootGateway 安全底线拒绝：仅允许为自身包名授权，拒绝 ${action.selfPackageName}"
                     callerId !in snapshot.grantSelfPermissionCallers ->
                         "RootGateway 策略拒绝：调用方 $callerId 无权授予自身权限"
                     action.permissions.isEmpty() && action.appOps.isEmpty() ->

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,11 +59,29 @@ internal fun PifEditorScreen(
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
 
+    var lastAppliedInitial by remember { mutableStateOf(initial) }
     val fingerprintState = rememberTextFieldState(initial.fingerprint)
     val manufacturerState = rememberTextFieldState(initial.manufacturer)
     val modelState = rememberTextFieldState(initial.model)
     val securityPatchState = rememberTextFieldState(initial.securityPatch)
     val initialSdkState = rememberTextFieldState(initial.deviceInitialSdkInt)
+
+    LaunchedEffect(initial) {
+        val currentMatchesLast =
+            fingerprintState.text.toString().trim() == lastAppliedInitial.fingerprint &&
+                manufacturerState.text.toString().trim().ifEmpty { "Google" } == lastAppliedInitial.manufacturer &&
+                modelState.text.toString().trim() == lastAppliedInitial.model &&
+                securityPatchState.text.toString().trim() == lastAppliedInitial.securityPatch &&
+                initialSdkState.text.toString().trim() == lastAppliedInitial.deviceInitialSdkInt
+        if (currentMatchesLast && initial != lastAppliedInitial) {
+            fingerprintState.setTextAndPlaceCursorAtEnd(initial.fingerprint)
+            manufacturerState.setTextAndPlaceCursorAtEnd(initial.manufacturer)
+            modelState.setTextAndPlaceCursorAtEnd(initial.model)
+            securityPatchState.setTextAndPlaceCursorAtEnd(initial.securityPatch)
+            initialSdkState.setTextAndPlaceCursorAtEnd(initial.deviceInitialSdkInt)
+            lastAppliedInitial = initial
+        }
+    }
 
     var spoofBuild by remember(initial) { mutableStateOf(initial.spoofBuild) }
     var spoofProps by remember(initial) { mutableStateOf(initial.spoofProps) }
@@ -78,7 +98,16 @@ internal fun PifEditorScreen(
 
     var showExitDialog by remember { mutableStateOf(false) }
 
-    val draftModel by remember {
+    val draftModel by remember(
+        initial,
+        spoofBuild,
+        spoofProps,
+        spoofProvider,
+        spoofSignature,
+        spoofVendingBuild,
+        spoofVendingSdk,
+        debugEnabled
+    ) {
         derivedStateOf {
             initial.copy(
                 fingerprint = fingerprintState.text.toString().trim(),
@@ -96,7 +125,7 @@ internal fun PifEditorScreen(
             )
         }
     }
-    val hasUnsavedChanges by remember {
+    val hasUnsavedChanges by remember(initial, state.targetPath, selectedPath) {
         derivedStateOf { draftModel != initial || selectedPath != state.targetPath }
     }
 

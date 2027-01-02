@@ -9,15 +9,22 @@ package com.hyper.enhanced.root
 internal object RootHardSafety {
 
     const val SELF_PACKAGE_NAME = "com.hyper.enhanced"
+    const val PUBLIC_SELF_PACKAGE_NAME = "io.github.peng2040.hyperenhanced"
     const val PKG_SYSTEM = "system"
     const val PKG_ANDROID = "android"
     const val PKG_SYSTEMUI = "com.android.systemui"
+
+    val ALLOWED_SELF_PACKAGE_NAMES: Set<String> = setOf(
+        SELF_PACKAGE_NAME,
+        PUBLIC_SELF_PACKAGE_NAME
+    )
 
     val PROTECTED_FORCE_STOP_PACKAGES: Set<String> = setOf(
         PKG_SYSTEM,
         PKG_ANDROID,
         PKG_SYSTEMUI,
-        SELF_PACKAGE_NAME
+        SELF_PACKAGE_NAME,
+        PUBLIC_SELF_PACKAGE_NAME
     )
 
     val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")

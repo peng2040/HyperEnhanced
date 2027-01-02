@@ -90,7 +90,7 @@ internal fun HmaOssTemplateEditorScreen(
     val initialSet = remember(initialTemplate) { initialTemplate.appList.toSet() }
     var draftSet by remember(templateName, initialTemplate) { mutableStateOf(initialSet) }
     var draftWhitelist by remember(templateName, initialTemplate) { mutableStateOf(initialTemplate.isWhitelist) }
-    val hasUnsavedChanges by remember {
+    val hasUnsavedChanges by remember(initialSet, initialTemplate) {
         derivedStateOf { draftSet != initialSet || draftWhitelist != initialTemplate.isWhitelist }
     }
 
@@ -351,7 +351,7 @@ internal fun HmaOssScopeManagerScreen(
         }
     }
     var draftChecked by remember(initialChecked) { mutableStateOf(initialChecked) }
-    val hasUnsavedChanges by remember { derivedStateOf { draftChecked != initialChecked } }
+    val hasUnsavedChanges by remember(initialChecked) { derivedStateOf { draftChecked != initialChecked } }
 
     val focusManager = LocalFocusManager.current
     val haptics = rememberHyperHaptics()

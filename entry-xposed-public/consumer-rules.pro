@@ -18,6 +18,7 @@
 -keep class dev.lackluster.mihelper.** { *; }
 -keep class com.hyper.enhanced.passkey.** { *; }
 -keep class com.hyper.enhanced.superlyric.** { *; }
+-keep class com.hyper.enhanced.intentresolver.hook.** { *; }
 
 # Keep DexKit and ignore Unsafe warnings
 -keep class org.luckypray.dexkit.** { *; }

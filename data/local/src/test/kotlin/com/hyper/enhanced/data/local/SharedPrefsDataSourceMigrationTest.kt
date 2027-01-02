@@ -170,7 +170,7 @@ class SharedPrefsDataSourceMigrationTest {
         assertFalse(loaded.bilibili.bilibiliRemoveDynamicSearchAds)
 
         val json = JSONObject(HostConfigJsonCodec.buildHookConfigJson(loaded))
-        assertEquals(201, json.length())
+        assertEquals(214, json.length())
         assertEquals(DEFAULT_MEDIA_VOLUME_STEPS, json.getInt("systemMediaVolumeSteps"))
         assertEquals(MIN_PREDICTIVE_BACK_DISTANCE_DP, json.getInt("miuiHomePredictiveBackDistanceDp"))
         assertEquals(MAX_PREDICTIVE_BACK_CURVE_PERCENT, json.getInt("miuiHomePredictiveBackCurvePercent"))

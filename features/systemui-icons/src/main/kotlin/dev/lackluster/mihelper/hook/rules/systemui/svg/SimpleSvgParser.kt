@@ -156,7 +156,14 @@ internal object SimpleSvgParser {
         var i = 0
         var currentCmd = '\u0000'
 
-        fun hasNumber(): Boolean = i < tokens.size && !tokens[i][0].isLetter()
+        fun hasNumber(index: Int = i): Boolean = index < tokens.size && tokens[index].toFloatOrNull() != null
+        fun hasNumbers(count: Int): Boolean {
+            if (i + count > tokens.size) return false
+            for (offset in 0 until count) {
+                if (!hasNumber(i + offset)) return false
+            }
+            return true
+        }
         fun nextFloat(): Float = tokens[i++].toFloat()
 
         while (i < tokens.size) {
@@ -171,15 +178,19 @@ internal object SimpleSvgParser {
             when (currentCmd) {
                 'M', 'm' -> {
                     val rel = currentCmd == 'm'
-                    if (!hasNumber()) continue
+                    if (!hasNumbers(2)) {
+                        while (hasNumber()) i++
+                        continue
+                    }
                     commands.add(PathCommand.MoveTo(nextFloat(), nextFloat(), rel))
                     currentCmd = if (rel) 'l' else 'L'
                 }
                 'L', 'l' -> {
                     val rel = currentCmd == 'l'
-                    while (hasNumber() && i + 1 < tokens.size) {
+                    while (hasNumbers(2)) {
                         commands.add(PathCommand.LineTo(nextFloat(), nextFloat(), rel))
                     }
+                    while (hasNumber()) i++
                 }
                 'H', 'h' -> {
                     val rel = currentCmd == 'h'
@@ -195,7 +206,7 @@ internal object SimpleSvgParser {
                 }
                 'C', 'c' -> {
                     val rel = currentCmd == 'c'
-                    while (hasNumber() && i + 5 < tokens.size) {
+                    while (hasNumbers(6)) {
                         commands.add(
                             PathCommand.CubicTo(
                                 nextFloat(), nextFloat(),
@@ -205,10 +216,11 @@ internal object SimpleSvgParser {
                             )
                         )
                     }
+                    while (hasNumber()) i++
                 }
                 'S', 's' -> {
                     val rel = currentCmd == 's'
-                    while (hasNumber() && i + 3 < tokens.size) {
+                    while (hasNumbers(4)) {
                         commands.add(
                             PathCommand.SmoothCubicTo(
                                 nextFloat(), nextFloat(),
@@ -217,10 +229,11 @@ internal object SimpleSvgParser {
                             )
                         )
                     }
+                    while (hasNumber()) i++
                 }
                 'Q', 'q' -> {
                     val rel = currentCmd == 'q'
-                    while (hasNumber() && i + 3 < tokens.size) {
+                    while (hasNumbers(4)) {
                         commands.add(
                             PathCommand.QuadTo(
                                 nextFloat(), nextFloat(),
@@ -229,12 +242,14 @@ internal object SimpleSvgParser {
                             )
                         )
                     }
+                    while (hasNumber()) i++
                 }
                 'T', 't' -> {
                     val rel = currentCmd == 't'
-                    while (hasNumber() && i + 1 < tokens.size) {
+                    while (hasNumbers(2)) {
                         commands.add(PathCommand.SmoothQuadTo(nextFloat(), nextFloat(), rel))
                     }
+                    while (hasNumber()) i++
                 }
                 'Z', 'z' -> {
                     commands.add(PathCommand.Close)

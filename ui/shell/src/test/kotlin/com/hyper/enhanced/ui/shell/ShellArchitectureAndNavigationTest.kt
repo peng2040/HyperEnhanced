@@ -66,6 +66,11 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.SystemUiIconPosition,
             HyperRoute.ThemeSettings,
             HyperRoute.XiaoAiMusicSources,
+            HyperRoute.SystemlessBackend,
+            HyperRoute.FingerprintCalibration,
+            HyperRoute.HmaOssTemplateEditor("default"),
+            HyperRoute.HmaOssScopeManager,
+            HyperRoute.PifEditor,
             HyperRoute.DeveloperOptions(),
             HyperRoute.DeveloperOptions(initialTag = "SuperLyric", initialSection = 1)
         )
@@ -322,7 +327,7 @@ class ShellArchitectureAndNavigationTest {
             )
         )
         val entries = buildSystemFeatureEntries(env, ModulePreferences())
-        assertEquals(8, entries.size)
+        assertEquals(10, entries.size)
         assertEquals(
             setOf(
                 SystemFeatureGroup.VISUAL_INTERACTION,

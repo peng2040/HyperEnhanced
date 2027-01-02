@@ -157,8 +157,8 @@ jobs:
           PUBLIC_APK="APKS/HyperEnhanced-public-stable.apk"
           test -f "${PUBLIC_APK}"
           SCOPE_COUNT=$(unzip -p "${PUBLIC_APK}" META-INF/xposed/scope.list | awk 'NF' | wc -l | tr -d ' ')
-          if [ "${SCOPE_COUNT}" != "10" ]; then
-            echo "::error::publicStable scope.list must contain exactly 10 first-party scopes, found ${SCOPE_COUNT}!"
+          if [ "${SCOPE_COUNT}" != "11" ]; then
+            echo "::error::publicStable scope.list must contain exactly 11 first-party scopes, found ${SCOPE_COUNT}!"
             exit 1
           fi
           if unzip -Z1 "${PUBLIC_APK}" | grep -q "^assets/coolapk_target_manifest\.json$"; then

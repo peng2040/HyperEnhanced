@@ -170,10 +170,12 @@ class DeskClockManagedAlarmHookTest {
         assertTrue(reentrantHit)
 
         // Ensure guard clears on exception so next call executes normally
-        runCatching {
+        try {
             DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = { Unit }) {
                 throw IllegalStateException("simulated")
             }
+        } catch (_: IllegalStateException) {
+            // Expected in test
         }
         val afterCrash = DeskClockManagedAlarmHook.runWithReentrancyGuard(fallback = { "fallback" }) {
             "recovered"

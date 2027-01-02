@@ -784,4 +784,48 @@ class RootGatewayPolicyTest {
         assertTrue(okRestart.isSuccess)
         assertTrue(fakeExecutor.executedCommands.last().single().contains("com.google.android.gms.unstable"))
     }
+
+    @Test
+    fun `publicStable self package name is allowed for grant and protected from force-stop`() = runBlocking {
+        val snapshot = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(
+                    callerId = "app_shell",
+                    forceStoppablePackages = setOf(RootHardSafety.PUBLIC_SELF_PACKAGE_NAME)
+                )
+            ),
+            grantSelfPermissionCallers = setOf("app_shell")
+        )
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
+
+        val grantPublic = RootGateway.dispatch(
+            RootAction.GrantSelfPermissions(
+                selfPackageName = RootHardSafety.PUBLIC_SELF_PACKAGE_NAME,
+                permissions = listOf("android.permission.POST_NOTIFICATIONS"),
+                appOps = emptyMap()
+            ),
+            "app_shell"
+        )
+        assertTrue(grantPublic.isSuccess)
+        val cmd = fakeExecutor.executedCommands.last().single()
+        assertTrue(cmd.contains(RootHardSafety.PUBLIC_SELF_PACKAGE_NAME))
+
+        val grantThirdParty = RootGateway.dispatch(
+            RootAction.GrantSelfPermissions(
+                selfPackageName = "com.evil.other",
+                permissions = listOf("android.permission.POST_NOTIFICATIONS"),
+                appOps = emptyMap()
+            ),
+            "app_shell"
+        )
+        assertFalse(grantThirdParty.isSuccess)
+        assertTrue(grantThirdParty.rejectedByPolicy)
+
+        val stopPublic = RootGateway.dispatch(
+            RootAction.ForceStopHostPackage(RootHardSafety.PUBLIC_SELF_PACKAGE_NAME),
+            "app_shell"
+        )
+        assertFalse(stopPublic.isSuccess)
+        assertTrue(stopPublic.rejectedByPolicy)
+    }
 }
