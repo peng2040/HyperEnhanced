@@ -73,7 +73,8 @@ internal class WifiIconRenderEngine private constructor(
         if (iconHeightPx <= 0 || picture.height <= 0 || picture.width <= 0) return null
 
         val contentHeight = max(1, (iconHeightPx * config.customWifiScale).roundToInt())
-        val contentWidth = max(1, (contentHeight * picture.width.toFloat() / picture.height).roundToInt())
+        val maxW = (contentHeight * 8).coerceAtMost(512).coerceAtLeast(1)
+        val contentWidth = (contentHeight * picture.width.toFloat() / picture.height).roundToInt().coerceIn(1, maxW)
         val padStart = (config.customWifiPaddingStartDp * currentDensity).roundToInt()
         val padEnd = (config.customWifiPaddingEndDp * currentDensity).roundToInt()
         val padLeft = if (isRtl) padEnd else padStart
@@ -285,7 +286,7 @@ internal class CustomWifiSignalIconHook(
         val sbIcon = runCatching { ReflectCompat.findField(holder.javaClass, "icon")?.get(holder) }.getOrNull() ?: return false
         val fldRealIcon = ReflectCompat.findField(sbIcon.javaClass, "icon") ?: return false
         val fldPkg = ReflectCompat.findField(sbIcon.javaClass, "pkg")
-        val modulePkg = runCatching { module.getModuleApplicationInfo()?.packageName }.getOrNull()
+        val modulePkg = runCatching { module.getModuleApplicationInfo().packageName }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: SystemUiIconsConstants.MODULE_PACKAGE
         runCatching { fldPkg?.set(sbIcon, modulePkg) }
             .onFailure { tr -> Log.w(SystemUiIconsConstants.TAG, "Failed to set pkg for $SLOT: ${tr.message}", tr) }

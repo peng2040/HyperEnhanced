@@ -35,9 +35,12 @@ object PifConfigCodec {
         "DEBUG"
     )
 
-    private val OTA_LINK_REGEX = Regex("""href="(/about/versions/\d+/download-ota[^"]*)"""")
+    private val OTA_LINK_REGEX = Regex(
+        """href\s*=\s*['"]((?:https://developer\.android\.com)?/about/versions/\d+/download-ota[^'"]*)['"]""",
+        RegexOption.IGNORE_CASE
+    )
     private val DEVICE_ROW_REGEX = Regex(
-        """<tr[^>]*>\s*<td[^>]*>\s*([^<]+?)\s*</td>\s*<td[^>]*>[^<]*<a[^>]+href="[^"]*?([a-z0-9_]+)-ota-([a-z0-9._-]+)-([a-f0-9]+)\.zip"[^>]*>""",
+        """<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>.*?<a[^>]+href\s*=\s*['"][^'"]*?([a-z0-9_]+)-ota-([a-z0-9._-]+)-([a-f0-9]+)\.zip['"][^>]*>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val DEVICE_ROW_FALLBACK_REGEX = Regex(
@@ -98,6 +101,7 @@ object PifConfigCodec {
                 kv[key] = value
             }
         }
+        require(kv.isNotEmpty()) { "未识别到有效的 PIF 键值对" }
         return fromKeyValues(kv)
     }
 
@@ -145,19 +149,23 @@ object PifConfigCodec {
         }
     }
 
+    private fun sanitizePropValue(value: String): String =
+        value.replace("\r", "").replace("\n", "").trim()
+
     private fun encodeProp(model: PifConfigModel): String = buildString {
-        appendLine("FINGERPRINT=${model.fingerprint.trim()}")
-        appendLine("MANUFACTURER=${model.manufacturer.trim().ifEmpty { "Google" }}")
-        appendLine("MODEL=${model.model.trim()}")
+        appendLine("FINGERPRINT=${sanitizePropValue(model.fingerprint)}")
+        appendLine("MANUFACTURER=${sanitizePropValue(model.manufacturer).ifEmpty { "Google" }}")
+        appendLine("MODEL=${sanitizePropValue(model.model)}")
         if (model.securityPatch.isNotBlank()) {
-            appendLine("SECURITY_PATCH=${model.securityPatch.trim()}")
+            appendLine("SECURITY_PATCH=${sanitizePropValue(model.securityPatch)}")
         }
         if (model.deviceInitialSdkInt.isNotBlank()) {
-            appendLine("DEVICE_INITIAL_SDK_INT=${model.deviceInitialSdkInt.trim()}")
+            appendLine("DEVICE_INITIAL_SDK_INT=${sanitizePropValue(model.deviceInitialSdkInt)}")
         }
         for ((k, v) in model.extraFields) {
-            if (k.isNotBlank() && k !in KNOWN_KEYS) {
-                appendLine("$k=$v")
+            val safeKey = sanitizePropValue(k)
+            if (safeKey.isNotBlank() && safeKey !in KNOWN_KEYS) {
+                appendLine("$safeKey=${sanitizePropValue(v)}")
             }
         }
         appendLine("spoofBuild=${model.spoofBuild}")
@@ -273,7 +281,7 @@ object PifConfigCodec {
                 candidates.putIfAbsent(
                     device,
                     PixelBetaCandidate(
-                        model = "Pixel ($device)",
+                        model = "",
                         device = device,
                         product = product,
                         buildId = buildId,

@@ -1,12 +1,15 @@
 package com.hyper.enhanced.ui.shell.shell
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -14,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -75,6 +80,7 @@ private val HMA_BACKUP_TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").
 internal fun EnvironmentHideTab(
     hmaOssState: HmaOssStateView,
     pifState: PifStateView = PifStateView(),
+    isActiveTab: Boolean = true,
     bottomNavPadding: Dp,
     listState: LazyListState = rememberLazyListState(),
     onRefresh: () -> Unit,
@@ -110,23 +116,30 @@ internal fun EnvironmentHideTab(
     var pendingRestoreBackup by remember { mutableStateOf<HmaOssBackupEntry?>(null) }
 
     var showPifCandidatesDialog by remember { mutableStateOf(false) }
+    var lastConsumedCandidates by remember { mutableStateOf<List<PixelBetaCandidate>>(emptyList()) }
+    var pendingPifImport by remember { mutableStateOf<Pair<PifFormat, PifConfigModel>?>(null) }
     var showPifBackupDialog by remember { mutableStateOf(false) }
     var pendingRestorePifBackup by remember { mutableStateOf<PifBackupEntry?>(null) }
     var showRestartGmsDialog by remember { mutableStateOf(false) }
     var pendingCandidate by remember { mutableStateOf<PixelBetaCandidate?>(null) }
 
-    LaunchedEffect(hmaOssState.probed, hmaOssState.loading) {
-        if (!hmaOssState.probed && !hmaOssState.loading) {
+    LaunchedEffect(isActiveTab, hmaOssState.probed, hmaOssState.loading) {
+        if (isActiveTab && !hmaOssState.probed && !hmaOssState.loading) {
             onRefresh()
         }
     }
-    LaunchedEffect(pifState.probed, pifState.loading) {
-        if (!pifState.probed && !pifState.loading) {
+    LaunchedEffect(isActiveTab, pifState.probed, pifState.loading) {
+        if (isActiveTab && !pifState.probed && !pifState.loading) {
             onRefreshPif()
         }
     }
-    LaunchedEffect(pifState.fetchedCandidates) {
-        if (pifState.fetchedCandidates.isNotEmpty() && !pifState.fetchingOnline) {
+    LaunchedEffect(pifState.fetchedCandidates, pifState.fetchingOnline) {
+        if (
+            pifState.fetchedCandidates.isNotEmpty() &&
+            !pifState.fetchingOnline &&
+            pifState.fetchedCandidates != lastConsumedCandidates
+        ) {
+            lastConsumedCandidates = pifState.fetchedCandidates
             showPifCandidatesDialog = true
         }
     }
@@ -659,7 +672,7 @@ internal fun EnvironmentHideTab(
                                         val parsed = PifConfigCodec.parseAuto(raw)
                                         val pair = parsed.getOrNull()
                                         if (pair != null) {
-                                            onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
+                                            pendingPifImport = pair
                                         } else {
                                             onShowFeedback("剪贴板内容无法识别为 PIF 配置", true)
                                         }
@@ -677,7 +690,7 @@ internal fun EnvironmentHideTab(
                                             val parsed = PifConfigCodec.parseAuto(raw)
                                             val pair = parsed.getOrNull()
                                             if (pair != null) {
-                                                onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
+                                                pendingPifImport = pair
                                             } else {
                                                 onShowFeedback(
                                                     "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
@@ -929,45 +942,53 @@ internal fun EnvironmentHideTab(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            hmaOssState.backups.forEach { bak ->
-                val timeLabel = if (bak.modifiedEpochSec > 0L) {
-                    HMA_BACKUP_TIME_FMT.format(Instant.ofEpochSecond(bak.modifiedEpochSec))
-                } else {
-                    "未知时间"
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) {
-                            haptics.tap()
-                            showBackupDialog = false
-                            pendingRestoreBackup = bak
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                hmaOssState.backups.forEach { bak ->
+                    val timeLabel = if (bak.modifiedEpochSec > 0L) {
+                        HMA_BACKUP_TIME_FMT.format(Instant.ofEpochSecond(bak.modifiedEpochSec))
+                    } else {
+                        "未知时间"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) {
+                                haptics.tap()
+                                showBackupDialog = false
+                                pendingRestoreBackup = bak
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = timeLabel,
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${bak.fileName} · ${bak.sizeBytes} B",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = timeLabel,
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${bak.fileName} · ${bak.sizeBytes} B",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "恢复",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary
                         )
                     }
-                    Text(
-                        text = "恢复",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary
-                    )
                 }
             }
             TextButton(
@@ -1026,40 +1047,48 @@ internal fun EnvironmentHideTab(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            pifState.fetchedCandidates.take(8).forEach { cand ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .clickable(role = Role.Button) {
-                            haptics.tap()
-                            showPifCandidatesDialog = false
-                            pendingCandidate = cand
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pifState.fetchedCandidates.forEach { cand ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .clickable(role = Role.Button) {
+                                haptics.tap()
+                                showPifCandidatesDialog = false
+                                pendingCandidate = cand
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cand.model.ifBlank { cand.device },
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${cand.buildId} · ${cand.securityPatch.ifBlank { cand.channelLabel }}",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = cand.model,
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${cand.buildId} · ${cand.securityPatch.ifBlank { cand.channelLabel }}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "预览",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary
                         )
                     }
-                    Text(
-                        text = "预览",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary
-                    )
                 }
             }
             TextButton(
@@ -1122,45 +1151,53 @@ internal fun EnvironmentHideTab(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            pifState.backups.forEach { bak ->
-                val timeLabel = if (bak.modifiedEpochSec > 0L) {
-                    HMA_BACKUP_TIME_FMT.format(Instant.ofEpochSecond(bak.modifiedEpochSec))
-                } else {
-                    "未知时间"
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) {
-                            haptics.tap()
-                            showPifBackupDialog = false
-                            pendingRestorePifBackup = bak
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pifState.backups.forEach { bak ->
+                    val timeLabel = if (bak.modifiedEpochSec > 0L) {
+                        HMA_BACKUP_TIME_FMT.format(Instant.ofEpochSecond(bak.modifiedEpochSec))
+                    } else {
+                        "未知时间"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) {
+                                haptics.tap()
+                                showPifBackupDialog = false
+                                pendingRestorePifBackup = bak
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = timeLabel,
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${bak.fileName} · ${bak.sizeBytes} B",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = timeLabel,
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${bak.fileName} · ${bak.sizeBytes} B",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "恢复",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary
                         )
                     }
-                    Text(
-                        text = "恢复",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary
-                    )
                 }
             }
             TextButton(
@@ -1168,6 +1205,46 @@ internal fun EnvironmentHideTab(
                 onClick = { showPifBackupDialog = false },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // PIF 导入二次确认弹窗
+    val importToConfirm = pendingPifImport
+    OverlayDialog(
+        show = importToConfirm != null,
+        title = "确认导入 PIF 配置",
+        summary = if (importToConfirm != null) {
+            val m = importToConfirm.second
+            "目标：${pifState.targetPath}\n机型：${m.model.ifBlank { "未填写" }}\n补丁：${m.securityPatch.ifBlank { "未填写" }}\n指纹：${m.fingerprint.ifBlank { "未填写" }}"
+        } else {
+            ""
+        },
+        onDismissRequest = { pendingPifImport = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingPifImport = null },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "确认写入",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = {
+                    val chosen = importToConfirm ?: return@TextButton
+                    haptics.confirm()
+                    pendingPifImport = null
+                    onSavePifConfig(pifState.targetPath, chosen.second, pifState.format)
+                },
+                modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 44.dp)
             )
         }
@@ -1254,12 +1331,12 @@ private fun HideModuleSummaryCard(
     modifier: Modifier = Modifier
 ) {
     val badgeBg = if (isHealthy) {
-        MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+        MiuixTheme.colorScheme.primaryContainer
     } else {
         MiuixTheme.colorScheme.secondaryContainer
     }
     val badgeFg = if (isHealthy) {
-        MiuixTheme.colorScheme.primary
+        MiuixTheme.colorScheme.onPrimaryContainer
     } else {
         MiuixTheme.colorScheme.onSecondaryContainer
     }
@@ -1278,7 +1355,7 @@ private fun HideModuleSummaryCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -1296,6 +1373,7 @@ private fun HideModuleSummaryCard(
                     contentColor = badgeFg
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = line1,

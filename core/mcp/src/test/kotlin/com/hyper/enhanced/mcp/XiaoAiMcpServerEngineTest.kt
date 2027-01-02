@@ -286,4 +286,18 @@ class XiaoAiMcpServerEngineTest {
             ?.trim()
             ?: trimmed
     }
+
+    @Test
+    fun validatesLoopbackHostAndOriginHeaders() {
+        assertTrue(XiaoAiMcpServerEngine.isAllowedLoopbackHost("127.0.0.1:28765"))
+        assertTrue(XiaoAiMcpServerEngine.isAllowedLoopbackHost("localhost:28765"))
+        assertTrue(XiaoAiMcpServerEngine.isAllowedLoopbackHost("[::1]:28765"))
+        assertFalse(XiaoAiMcpServerEngine.isAllowedLoopbackHost("evil.example:28765"))
+        assertFalse(XiaoAiMcpServerEngine.isAllowedLoopbackHost("127.0.0.1.evil.com"))
+
+        assertTrue(XiaoAiMcpServerEngine.isAllowedLoopbackOrigin("http://127.0.0.1:28765"))
+        assertTrue(XiaoAiMcpServerEngine.isAllowedLoopbackOrigin("https://localhost:3000"))
+        assertFalse(XiaoAiMcpServerEngine.isAllowedLoopbackOrigin("https://attacker.example"))
+        assertFalse(XiaoAiMcpServerEngine.isAllowedLoopbackOrigin("null"))
+    }
 }

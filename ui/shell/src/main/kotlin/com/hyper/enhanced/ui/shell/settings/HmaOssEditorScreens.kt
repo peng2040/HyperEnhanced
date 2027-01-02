@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -103,6 +106,7 @@ internal fun HmaOssTemplateEditorScreen(
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var showExitDialog by remember { mutableStateOf(false) }
+    var pendingSwitchTemplate by remember { mutableStateOf<String?>(null) }
 
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
@@ -202,6 +206,7 @@ internal fun HmaOssTemplateEditorScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(top = innerPadding.calculateTopPadding())
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
@@ -362,6 +367,7 @@ internal fun HmaOssScopeManagerScreen(
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var showExitDialog by remember { mutableStateOf(false) }
+    var pendingSwitchTemplate by remember { mutableStateOf<String?>(null) }
 
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
@@ -472,6 +478,7 @@ internal fun HmaOssScopeManagerScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(top = innerPadding.calculateTopPadding())
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
@@ -527,7 +534,9 @@ internal fun HmaOssScopeManagerScreen(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 templateNames.forEach { name ->
@@ -540,8 +549,13 @@ internal fun HmaOssScopeManagerScreen(
                                             ButtonDefaults.textButtonColors()
                                         },
                                         onClick = {
+                                            if (name == targetTemplate) return@TextButton
                                             haptics.tick()
-                                            targetTemplate = name
+                                            if (hasUnsavedChanges) {
+                                                pendingSwitchTemplate = name
+                                            } else {
+                                                targetTemplate = name
+                                            }
                                         },
                                         modifier = Modifier.heightIn(min = 44.dp)
                                     )
@@ -629,6 +643,40 @@ internal fun HmaOssScopeManagerScreen(
                 onClick = { showExitDialog = false },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    val switchTarget = pendingSwitchTemplate
+    OverlayDialog(
+        show = switchTarget != null,
+        title = "切换绑定模板",
+        summary = "当前模板「$targetTemplate」有未保存的勾选改动，切换到「${switchTarget.orEmpty()}」将放弃这些改动，确定继续吗？",
+        onDismissRequest = { pendingSwitchTemplate = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingSwitchTemplate = null },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "放弃并切换",
+                colors = hyperWarningTonalTextButtonColors(),
+                onClick = {
+                    val next = switchTarget ?: return@TextButton
+                    haptics.reject()
+                    pendingSwitchTemplate = null
+                    targetTemplate = next
+                },
+                modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 44.dp)
             )
         }

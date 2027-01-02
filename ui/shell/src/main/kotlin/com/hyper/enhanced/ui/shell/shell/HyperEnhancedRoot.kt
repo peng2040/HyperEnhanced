@@ -273,6 +273,7 @@ fun HyperEnhancedRoot(
                                                 1 -> EnvironmentHideTab(
                                                     hmaOssState = hmaOssState,
                                                     pifState = pifState,
+                                                    isActiveTab = pagerState.currentPage == 1,
                                                     bottomNavPadding = bottomNavPadding,
                                                     onRefresh = actions::onRefreshHmaOss,
                                                     onSaveConfig = actions::onSaveHmaOssConfig,

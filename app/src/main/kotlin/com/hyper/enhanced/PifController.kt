@@ -105,21 +105,50 @@ internal class PifController(
     }
 
     private fun httpGet(url: String): String {
-        val conn = URI(url).toURL().openConnection() as HttpURLConnection
+        val uri = URI(url)
+        require(uri.scheme.equals("https", ignoreCase = true)) { "仅允许 HTTPS 请求：$url" }
+        require(uri.host.equals("developer.android.com", ignoreCase = true)) {
+            "仅允许访问 developer.android.com：${uri.host}"
+        }
+        val conn = uri.toURL().openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
             conn.connectTimeout = 10_000
             conn.readTimeout = 12_000
-            conn.instanceFollowRedirects = true
+            conn.instanceFollowRedirects = false
             conn.setRequestProperty(
                 "User-Agent",
                 "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 HyperEnhanced/1.1"
             )
             val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location").orEmpty()
+                val nextUri = uri.resolve(location)
+                require(
+                    nextUri.scheme.equals("https", ignoreCase = true) &&
+                        nextUri.host.equals("developer.android.com", ignoreCase = true)
+                ) { "拒绝跨源重定向：$nextUri" }
+                return httpGet(nextUri.toString())
+            }
             if (code !in 200..299) {
                 error("HTTP $code")
             }
-            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val maxBytes = 2 * 1024 * 1024
+            val buffer = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        error("响应体超过 2MB 上限")
+                    }
+                    out.write(buffer, 0, read)
+                }
+            }
+            return out.toString(Charsets.UTF_8.name())
         } finally {
             conn.disconnect()
         }

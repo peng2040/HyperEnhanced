@@ -727,6 +727,8 @@ class RootGatewayPolicyTest {
         assertTrue(okWrite.isSuccess)
         val writeScript = fakeExecutor.executedCommands.last().single()
         assertTrue(writeScript.contains("base64 -d"))
+        assertTrue(writeScript.contains("HE_B64_EOF"))
+        assertTrue(writeScript.contains("[ ! -L "))
         assertTrue(writeScript.contains("chown system:system"))
         assertTrue(writeScript.contains("chmod 0600"))
 
@@ -778,11 +780,13 @@ class RootGatewayPolicyTest {
         assertTrue(okWrite.isSuccess)
         val writeScript = fakeExecutor.executedCommands.last().single()
         assertTrue(writeScript.contains("base64 -d"))
+        assertTrue(writeScript.contains("HE_B64_EOF"))
+        assertTrue(writeScript.contains("[ -L "))
         assertTrue(writeScript.contains("chmod 0600"))
 
         val okRestart = RootGateway.dispatch(RootAction.RestartGmsUnstable, "app_shell")
         assertTrue(okRestart.isSuccess)
-        assertTrue(fakeExecutor.executedCommands.last().single().contains("com.google.android.gms.unstable"))
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("pkill -fx"))
     }
 
     @Test

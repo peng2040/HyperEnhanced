@@ -121,4 +121,46 @@ class PifConfigCodecTest {
         assertEquals("2026-10-05", list[0].securityPatch)
         assertTrue(list[0].fingerprint.startsWith("google/stallion_beta/stallion:CANARY/ZP11.260918.007/"))
     }
+
+    @Test
+    fun parsePropRejectsGarbageAndEncodeStripsNewlines() {
+        assertTrue(PifConfigCodec.parseAuto("<html>404 Not Found</html>").isFailure)
+        assertTrue(PifConfigCodec.parseAuto("# only comments").isFailure)
+        val encoded = PifConfigCodec.encode(
+            PifConfigModel(
+                fingerprint = "fp\r\nEVIL=1",
+                model = "Pixel\n9",
+                securityPatch = "2026-10-05\r\n",
+                extraFields = mapOf("CUSTOM" to "val\nue")
+            ),
+            PifFormat.PROP
+        )
+        assertFalse(encoded.lineSequence().any { it.startsWith("EVIL=") })
+        assertTrue(encoded.contains("FINGERPRINT=fpEVIL=1"))
+        assertTrue(encoded.contains("MODEL=Pixel9"))
+        assertTrue(encoded.contains("CUSTOM=value"))
+    }
+
+    @Test
+    fun parseGoogleBetaOtaHtmlHandlesInlineTagsAndAbsoluteLinks() {
+        val versionsHtml = """<a href='https://developer.android.com/about/versions/17/download-ota'>Android 17</a>"""
+        assertEquals(
+            "https://developer.android.com/about/versions/17/download-ota",
+            PifConfigCodec.extractLatestBetaOtaPagePath(versionsHtml)
+        )
+        val otaHtml = """
+            <h2>Android 17 Beta 1</h2>
+            <p>Security patch level: 2026-10-05</p>
+            <table>
+              <tr>
+                <td><span>Pixel 9 Pro</span></td>
+                <td><a href='https://dl.google.com/caiman_beta-ota-BP22.250103.008-12938471.zip'>OTA</a></td>
+              </tr>
+            </table>
+        """.trimIndent()
+        val list = PifConfigCodec.parseGoogleBetaOtaHtml(otaHtml)
+        assertEquals(1, list.size)
+        assertEquals("Pixel 9 Pro", list[0].model)
+        assertEquals("caiman", list[0].device)
+    }
 }

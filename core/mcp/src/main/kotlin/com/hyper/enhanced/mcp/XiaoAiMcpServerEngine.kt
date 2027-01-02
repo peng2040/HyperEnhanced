@@ -52,6 +52,9 @@ class XiaoAiMcpServerEngine(
         serverEngine?.let { existing ->
             return runBlocking { existing.engine.resolvedConnectors().firstOrNull()?.port ?: port }
         }
+        require(host == "127.0.0.1" || host == "::1") {
+            "MCP server must only bind to loopback address, got: $host"
+        }
         require(bearerToken.isNotBlank()) { "MCP bearer token must not be blank" }
         val expectedBytes = "Bearer $bearerToken".toByteArray(Charsets.UTF_8)
 
@@ -63,6 +66,16 @@ class XiaoAiMcpServerEngine(
             intercept(ApplicationCallPipeline.Plugins) {
                 val reqPath = call.request.path()
                 if (reqPath == endpointPath || reqPath.startsWith("$endpointPath/")) {
+                    val hostHeader = call.request.headers[HttpHeaders.Host].orEmpty()
+                    val originHeader = call.request.headers[HttpHeaders.Origin]
+                    if (!isAllowedLoopbackHost(hostHeader) || (originHeader != null && !isAllowedLoopbackOrigin(originHeader))) {
+                        call.respondText(
+                            text = """{"error":"forbidden_origin_or_host"}""",
+                            status = HttpStatusCode.Forbidden
+                        )
+                        finish()
+                        return@intercept
+                    }
                     val authHeader = call.request.headers[HttpHeaders.Authorization].orEmpty()
                     val actualBytes = authHeader.toByteArray(Charsets.UTF_8)
                     val matched = actualBytes.size == expectedBytes.size &&
@@ -365,6 +378,27 @@ class XiaoAiMcpServerEngine(
         private const val TAG = "XiaoAiMcpServer"
         private const val MIN_LEAD_MIN = 5
         private const val MAX_LEAD_MIN = 120
+
+        internal fun isAllowedLoopbackHost(hostHeader: String): Boolean {
+            val h = hostHeader.trim().lowercase()
+            if (h.isEmpty()) return true
+            val hostOnly = if (h.startsWith("[")) {
+                h.substringBefore(']').plus("]")
+            } else {
+                h.substringBefore(':')
+            }
+            return hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "[::1]"
+        }
+
+        internal fun isAllowedLoopbackOrigin(originHeader: String): Boolean {
+            val origin = originHeader.trim().lowercase()
+            if (origin.isEmpty()) return true
+            val uri = runCatching { java.net.URI(origin) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase() ?: return false
+            if (scheme != "http" && scheme != "https") return false
+            val host = uri.host?.lowercase() ?: return false
+            return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+        }
 
         const val TOOL_PING = "ping"
         const val TOOL_LIST_MUSIC_APPS = "list_music_apps"

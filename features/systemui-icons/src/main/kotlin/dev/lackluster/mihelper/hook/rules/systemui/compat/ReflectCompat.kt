@@ -132,7 +132,14 @@ internal object ReflectCompat {
         if (module.apiVersion >= 102) {
             builder.setId(id)
         }
-        builder.intercept { chain -> interceptor(chain) }
+        builder.intercept { chain ->
+            try {
+                interceptor(chain)
+            } catch (t: Throwable) {
+                android.util.Log.w("HyperEnhancedSysUiIcons", "Hook $id failed, fail-open: ${t.message}")
+                chain.proceed()
+            }
+        }
     }
 
     fun hookConstructor(
@@ -145,7 +152,14 @@ internal object ReflectCompat {
         if (module.apiVersion >= 102) {
             builder.setId(id)
         }
-        builder.intercept { chain -> interceptor(chain) }
+        builder.intercept { chain ->
+            try {
+                interceptor(chain)
+            } catch (t: Throwable) {
+                android.util.Log.w("HyperEnhancedSysUiIcons", "Hook $id failed, fail-open: ${t.message}")
+                chain.proceed()
+            }
+        }
     }
 
     fun dpToPx(valueDp: Float, context: Context): Int =

@@ -107,9 +107,12 @@ object XiaoAiMcpLocalMusicDispatcher {
         requested: String?,
         availableApps: () -> List<McpMusicAppItem>
     ): String? {
+        val apps = runCatching { availableApps() }.getOrDefault(emptyList())
         val trimmed = requested?.trim().orEmpty()
-        if (trimmed.isNotEmpty()) return trimmed
-        return runCatching { availableApps().firstOrNull()?.packageName }.getOrNull()
+        if (trimmed.isNotEmpty()) {
+            return trimmed.takeIf { pkg -> apps.any { it.packageName == pkg } }
+        }
+        return apps.firstOrNull()?.packageName
     }
 
     private fun buildEffectiveQuery(query: String, song: String, artist: String): String {

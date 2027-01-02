@@ -256,7 +256,8 @@ internal class CellularIconRenderEngine private constructor(
         val pic = vectorCache[key] ?: return null
         if (currentIconHeightPx <= 0 || pic.width <= 0 || pic.height <= 0) return null
         val targetH = max(1, (currentIconHeightPx * config.stackedScale).roundToInt())
-        val targetW = max(1, (targetH * pic.width.toFloat() / pic.height.toFloat()).roundToInt())
+        val maxW = (targetH * 8).coerceAtMost(512).coerceAtLeast(1)
+        val targetW = (targetH * pic.width.toFloat() / pic.height.toFloat()).roundToInt().coerceIn(1, maxW)
         val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ALPHA_8)
         val canvas = Canvas(bmp)
         canvas.scale(targetW.toFloat() / pic.width, targetH.toFloat() / pic.height)
@@ -646,7 +647,7 @@ internal class StackedMobileIconHook(
         val sbIcon = runCatching { ReflectCompat.findField(holder.javaClass, "icon")?.get(holder) }.getOrNull() ?: return false
         val fldRealIcon = ReflectCompat.findField(sbIcon.javaClass, "icon") ?: return false
         val fldPkg = ReflectCompat.findField(sbIcon.javaClass, "pkg")
-        val modulePkg = runCatching { module.getModuleApplicationInfo()?.packageName }.getOrNull()
+        val modulePkg = runCatching { module.getModuleApplicationInfo().packageName }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: SystemUiIconsConstants.MODULE_PACKAGE
         runCatching { fldPkg?.set(sbIcon, modulePkg) }
             .onFailure { tr -> Log.w(SystemUiIconsConstants.TAG, "Failed to set pkg for $slot: ${tr.message}", tr) }
@@ -702,12 +703,14 @@ internal class StackedMobileIconHook(
             ) CellularIconState.StandaloneNetType(dataSim.networkType) else CellularIconState.None
 
             val single1 = with(IconStateMappers) {
-                if (!airplane && showSim1 && !sim1.signalLevel.isAbsent) sim1.toSingleSignal(config.stackedSmallTypeShowOnSingle)
-                else CellularIconState.None
+                if (!airplane && showSim1 && !sim1.signalLevel.isAbsent) {
+                    sim1.toSingleSignal(config.stackedSmallTypeShowOnSingle, config.stackedSmallTypeShowRoaming)
+                } else CellularIconState.None
             }
             val single2 = with(IconStateMappers) {
-                if (!airplane && showSim2 && !sim2.signalLevel.isAbsent) sim2.toSingleSignal(config.stackedSmallTypeShowOnSingle)
-                else CellularIconState.None
+                if (!airplane && showSim2 && !sim2.signalLevel.isAbsent) {
+                    sim2.toSingleSignal(config.stackedSmallTypeShowOnSingle, config.stackedSmallTypeShowRoaming)
+                } else CellularIconState.None
             }
             return listOf(stacked, standalone, single1, single2)
         }

@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected as semanticsSelected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -51,7 +54,7 @@ fun HyperCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val bgColor = when (style) {
         HyperCardSurfaceStyle.Standard -> MiuixTheme.colorScheme.surfaceContainer
         HyperCardSurfaceStyle.Frosted -> MiuixTheme.colorScheme.surfaceContainer.copy(
@@ -65,7 +68,12 @@ fun HyperCard(
         else -> Color.Black.copy(alpha = 0.06f)
     }
 
-    val baseModifier = modifier
+    val semanticModifier = if (selected) {
+        modifier.semantics { this.semanticsSelected = true }
+    } else {
+        modifier
+    }
+    val baseModifier = semanticModifier
         .clip(shape)
         .background(bgColor, shape)
         .border(width = borderWidth, color = borderColor, shape = shape)

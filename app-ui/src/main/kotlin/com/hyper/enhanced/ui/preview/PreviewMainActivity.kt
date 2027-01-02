@@ -22,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.design.resolveFeedbackTimeoutMillis
 import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.CalendarCollectionItem
@@ -170,9 +172,18 @@ class PreviewMainActivity : ComponentActivity() {
                 feedbackBanner = FeedbackBannerMessage(text = message, isError = isError)
             }
 
+            val accessibilityManager = LocalAccessibilityManager.current
             LaunchedEffect(feedbackBanner?.id) {
-                if (feedbackBanner != null) {
-                    delay(2600L)
+                val current = feedbackBanner ?: return@LaunchedEffect
+                val baseMs = resolveFeedbackTimeoutMillis(current.text, current.isError)
+                val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                    originalTimeoutMillis = baseMs,
+                    containsIcons = true,
+                    containsText = true,
+                    containsControls = true
+                ) ?: baseMs
+                delay(timeoutMs)
+                if (feedbackBanner?.id == current.id) {
                     feedbackBanner = null
                 }
             }
@@ -403,7 +414,7 @@ class PreviewMainActivity : ComponentActivity() {
                     pifState = pifState
                 )
 
-                HyperAppTheme(config = designConfig) {
+                HyperAppTheme(config = designConfig, applySystemBars = false) {
                     if (previewFloatingVisible && !showDebugDrawer && activeBridgeSheet == null) {
                         DebugFloatingTrigger(
                             label = "调试",

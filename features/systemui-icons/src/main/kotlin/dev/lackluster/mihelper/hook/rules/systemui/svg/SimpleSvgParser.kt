@@ -64,6 +64,8 @@ internal object SimpleSvgParser {
         val vbW = viewBox?.get(2) ?: WIDTH_REGEX.find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
         val vbH = viewBox?.get(3) ?: HEIGHT_REGEX.find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
         if (vbW <= 0f || vbH <= 0f) return null
+        val aspect = vbW / vbH
+        if (aspect > 16f || aspect < 1f / 16f) return null
 
         val paths = buildList {
             for (match in PATH_TAG_REGEX.findAll(svg)) {

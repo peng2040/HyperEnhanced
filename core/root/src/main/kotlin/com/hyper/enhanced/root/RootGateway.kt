@@ -370,7 +370,7 @@ object RootGateway {
             }
 
             RootAction.RestartGmsUnstable -> {
-                executor.exec("pkill -f com.google.android.gms.unstable 2>/dev/null || true; echo OK").toDispatchResult()
+                executor.exec("pkill -fx 'com\\.google\\.android\\.gms\\.unstable' 2>/dev/null || true; echo OK").toDispatchResult()
             }
         }
     }
@@ -409,6 +409,10 @@ object RootGateway {
         val ext = if (action.targetPath.endsWith(".json", ignoreCase = true)) "json" else "prop"
         val doBackup = if (action.createBackup) "1" else "0"
         return """
+            if [ -L $qTarget ]; then
+              echo "PIF_TARGET_SYMLINK" >&2
+              exit 57
+            fi
             parent=$(dirname $qTarget)
             mkdir -p "${'$'}parent" || exit 51
             if [ "$doBackup" = "1" ] && [ -s $qTarget ]; then
@@ -418,9 +422,11 @@ object RootGateway {
               cp -f $qTarget "${'$'}bak" && chmod 0600 "${'$'}bak"
               ls -1t $qBakDir/pif_* 2>/dev/null | tail -n +11 | xargs -r rm -f
             fi
-            tmp="${'$'}parent/.pif.he.tmp"
+            tmp="${'$'}parent/.pif.he.${'$'}${'$'}.tmp"
             rm -f "${'$'}tmp"
-            printf '%s' '$b64' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 52; }
+            cat <<'HE_B64_EOF' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 52; }
+$b64
+HE_B64_EOF
             if [ ! -s "${'$'}tmp" ]; then
               rm -f "${'$'}tmp"
               echo "PIF_TMP_EMPTY" >&2
@@ -436,14 +442,21 @@ object RootGateway {
         val qBak = RootPolicyEngine.shellQuote("${RootPolicyEngine.PIF_BACKUP_DIR}/${action.backupName}")
         val qTarget = RootPolicyEngine.shellQuote(action.targetPath)
         return """
+            if [ -L $qTarget ]; then
+              echo "PIF_TARGET_SYMLINK" >&2
+              exit 57
+            fi
             if [ ! -s $qBak ]; then
               echo "PIF_BACKUP_MISSING" >&2
               exit 55
             fi
             parent=$(dirname $qTarget)
             mkdir -p "${'$'}parent" || exit 51
-            cp -f $qBak $qTarget || exit 56
-            chmod 0600 $qTarget 2>/dev/null || true
+            tmp="${'$'}parent/.pif.he.${'$'}${'$'}.restore.tmp"
+            rm -f "${'$'}tmp"
+            cp -f $qBak "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 56; }
+            chmod 0600 "${'$'}tmp" 2>/dev/null || true
+            mv -f "${'$'}tmp" $qTarget || { rm -f "${'$'}tmp"; exit 54; }
             echo "OK:$qTarget"
         """.trimIndent()
     }
@@ -487,14 +500,18 @@ object RootGateway {
         return """
             rt_dir=""
             for d in /data/misc/hide_my_applist_*; do
-              if [ -d "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
+              if [ -d "${'$'}d" ] && [ ! -L "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
             done
             if [ -z "${'$'}rt_dir" ]; then
               echo "HMA_RUNTIME_DIR_MISSING" >&2
               exit 41
             fi
             cfg="${'$'}rt_dir/config.json"
-            tmp="${'$'}rt_dir/.config.json.he.tmp"
+            if [ -L "${'$'}cfg" ]; then
+              echo "HMA_CFG_SYMLINK" >&2
+              exit 47
+            fi
+            tmp="${'$'}rt_dir/.config.json.he.${'$'}${'$'}.tmp"
             if [ "$doBackup" = "1" ] && [ -s "${'$'}cfg" ]; then
               mkdir -p $qBakDir && chmod 0755 $qBakDir
               ts=$(date +%Y%m%d_%H%M%S)
@@ -503,7 +520,9 @@ object RootGateway {
               ls -1t $qBakDir/config_*.json 2>/dev/null | tail -n +11 | xargs -r rm -f
             fi
             rm -f "${'$'}tmp"
-            printf '%s' '$b64' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 42; }
+            cat <<'HE_B64_EOF' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 42; }
+$b64
+HE_B64_EOF
             if [ ! -s "${'$'}tmp" ]; then
               rm -f "${'$'}tmp"
               echo "HMA_TMP_EMPTY" >&2
@@ -528,13 +547,17 @@ object RootGateway {
             fi
             rt_dir=""
             for d in /data/misc/hide_my_applist_*; do
-              if [ -d "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
+              if [ -d "${'$'}d" ] && [ ! -L "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
             done
             if [ -z "${'$'}rt_dir" ]; then
               echo "HMA_RUNTIME_DIR_MISSING" >&2
               exit 41
             fi
             cfg="${'$'}rt_dir/config.json"
+            if [ -L "${'$'}cfg" ]; then
+              echo "HMA_CFG_SYMLINK" >&2
+              exit 47
+            fi
             cat $qBak > "${'$'}cfg" || exit 46
             chown system:system "${'$'}cfg" 2>/dev/null || true
             chmod 0600 "${'$'}cfg" 2>/dev/null || true

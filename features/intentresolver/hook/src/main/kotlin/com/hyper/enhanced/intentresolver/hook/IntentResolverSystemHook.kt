@@ -19,6 +19,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class IntentResolverSystemHook(
     private val module: XposedModule,
@@ -39,18 +40,29 @@ internal class IntentResolverSystemHook(
     @Volatile
     private var lastConfigReadMs: Long = 0L
 
+    private val configRefreshing = AtomicBoolean(false)
+
     private fun readConfig(forceRefresh: Boolean = false): IntentResolverHookConfig {
         val now = System.currentTimeMillis()
         if (!forceRefresh && now - lastConfigReadMs < CONFIG_CACHE_MS) {
             return lastConfig
         }
-        val parsed = runCatching {
-            val json = configStore.getSystemConfigSnapshot()
-            IntentResolverHookConfig.fromJsonObject(json)
-        }.getOrDefault(IntentResolverHookConfig())
-        lastConfig = parsed
-        lastConfigReadMs = now
-        return parsed
+        if (!forceRefresh && !configRefreshing.compareAndSet(false, true)) {
+            return lastConfig
+        }
+        try {
+            val parsed = runCatching {
+                val json = configStore.getSystemConfigSnapshot()
+                IntentResolverHookConfig.fromJsonObject(json)
+            }.getOrDefault(IntentResolverHookConfig())
+            lastConfig = parsed
+            lastConfigReadMs = now
+            return parsed
+        } finally {
+            if (!forceRefresh) {
+                configRefreshing.set(false)
+            }
+        }
     }
 
     fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
@@ -122,11 +134,17 @@ internal class IntentResolverSystemHook(
             val builder = module.hook(method)
             if (module.apiVersion >= 102) builder.setId("intentresolver:applink_verify")
             builder.intercept { chain ->
-                val cfg = readConfig()
-                if (cfg.globalEnabled && cfg.masterEnabled && cfg.bypassAppLinkVerify) {
-                    false
-                } else {
-                    chain.proceed()
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_SYSTEM,
+                    actionName = "applink_verify",
+                    bypass = { chain.proceed() }
+                ) {
+                    val cfg = readConfig()
+                    if (cfg.globalEnabled && cfg.masterEnabled && cfg.bypassAppLinkVerify) {
+                        false
+                    } else {
+                        chain.proceed()
+                    }
                 }
             }
             count++
@@ -147,11 +165,17 @@ internal class IntentResolverSystemHook(
             val builder = module.hook(method)
             if (module.apiVersion >= 102) builder.setId("intentresolver:wakepath")
             builder.intercept { chain ->
-                val cfg = readConfig()
-                if (cfg.globalEnabled && cfg.masterEnabled && cfg.bypassWakePathChecker) {
-                    true
-                } else {
-                    chain.proceed()
+                SafeHookGuard.guardCall(
+                    unitId = UNIT_SYSTEM,
+                    actionName = "wakepath",
+                    bypass = { chain.proceed() }
+                ) {
+                    val cfg = readConfig()
+                    if (cfg.globalEnabled && cfg.masterEnabled && cfg.bypassWakePathChecker) {
+                        true
+                    } else {
+                        chain.proceed()
+                    }
                 }
             }
             count++
