@@ -67,7 +67,6 @@ import com.hyper.enhanced.ui.shell.model.SystemFeatureIds
 import com.hyper.enhanced.ui.shell.model.buildRelatedFeatureLinks
 import com.hyper.enhanced.ui.shell.model.countSystemFeatureActive
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
-import com.hyper.enhanced.ui.shell.model.hostLogTagForFeature
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
 import com.hyper.enhanced.ui.shell.model.isScopeInstalled
 import com.hyper.enhanced.ui.shell.model.scopeDisplayName
@@ -120,7 +119,6 @@ internal fun SystemFeatureDetailScreen(
     onShowFeedback: (String, Boolean) -> Unit = { _, _ -> },
     onRebootDevice: () -> Unit = {},
     onRestartSystemUi: () -> Unit = {},
-    onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
     onOpenSchemeManager: () -> Unit = {},
     onOpenIntentFilterApps: (String) -> Unit = {},
@@ -396,24 +394,6 @@ internal fun SystemFeatureDetailScreen(
                         statusHint = heroStatusHint,
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
-
-                    if (isPartial || isFailed) {
-                        val logTag = remember(featureId) { hostLogTagForFeature(featureId) }
-                        HyperCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
-                        ) {
-                            ArrowPreference(
-                                title = "查看相关日志 →",
-                                summary = "直达开发者日志中心并自动筛选 $logTag 模块日志",
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenDeveloperLogs(logTag)
-                                }
-                            )
-                        }
-                    }
                 }
 
                 when (featureId) {
@@ -1080,7 +1060,6 @@ internal fun SystemFeatureDetailScreen(
                             onProbeSuperLyric = onProbeSuperLyric,
                             onUpdatePrefs = onUpdatePrefs,
                             onShowFeedback = onShowFeedback,
-                            onOpenDeveloperLogs = onOpenDeveloperLogs,
                             isFirstPartyOnly = isFirstPartyOnly
                         )
                     }

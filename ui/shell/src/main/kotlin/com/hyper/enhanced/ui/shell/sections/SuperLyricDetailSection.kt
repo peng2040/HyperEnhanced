@@ -72,7 +72,6 @@ fun LazyListScope.superLyricSystemDetailItems(
     onProbeSuperLyric: suspend () -> SuperLyricProbeSnapshot,
     onUpdatePrefs: (ModulePreferences) -> Unit,
     onShowFeedback: (String, Boolean) -> Unit,
-    onOpenDeveloperLogs: (String) -> Unit = {},
     isFirstPartyOnly: Boolean = false
 ) {
     val installedVersions = env?.installedSuperLyricMusicVersions.orEmpty()
@@ -121,17 +120,6 @@ fun LazyListScope.superLyricSystemDetailItems(
             onProbeSuperLyric = onProbeSuperLyric,
             onUpdatePrefs = onUpdatePrefs,
             onShowFeedback = onShowFeedback
-        )
-    }
-
-    item(key = "superlyric_maint_title") {
-        SmallTitle(text = "维护与诊断", insideMargin = SuperLyricSmallTitleMargin)
-    }
-
-    item(key = "superlyric_maint_card") {
-        SuperLyricDeveloperLinkCard(
-            dexKitCacheVersion = prefs.superLyricDexKitCacheVersion,
-            onOpenDeveloperLogs = onOpenDeveloperLogs
         )
     }
 
@@ -502,27 +490,5 @@ private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppItem>) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SuperLyricDeveloperLinkCard(
-    dexKitCacheVersion: Int,
-    onOpenDeveloperLogs: (String) -> Unit
-) {
-    val haptics = rememberHyperHaptics()
-    HyperCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-    ) {
-        ArrowPreference(
-            title = "前往开发者选项管理日志与缓存",
-            summary = "日志级别、宿主详细日志与 DexKit 分桶缓存（代际 $dexKitCacheVersion）已统一收口至开发者选项",
-            onClick = {
-                haptics.tap()
-                onOpenDeveloperLogs("SuperLyric")
-            }
-        )
     }
 }

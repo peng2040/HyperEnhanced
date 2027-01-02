@@ -144,7 +144,6 @@ dependencies {
 
     // L2-upper (UI track)
     implementation(project(":ui:shell"))
-    implementation(project(":ui:debug"))
 
     // L2-upper (Business Domain track)
     implementation(project(":features:calendar:domain"))

@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.CURRENT_LEGAL_AGREEMENT_VERSION
-import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LocalAppIconProvider
@@ -49,7 +48,6 @@ import com.hyper.enhanced.ui.shell.model.toDesignThemeConfig
 import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconDetailScreen
 import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconPositionScreen
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
-import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
 import com.hyper.enhanced.ui.shell.settings.FingerprintCalibrationScreen
 import com.hyper.enhanced.ui.shell.settings.HmaOssScopeManagerScreen
 import com.hyper.enhanced.ui.shell.settings.HmaOssTemplateEditorScreen
@@ -91,7 +89,6 @@ fun HyperEnhancedRoot(
     actions: HostShellActions,
     appIconProvider: LocalAppIconProvider? = null,
     feedbackBanner: FeedbackBannerMessage? = null,
-    diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot(),
     systemlessBackend: SystemlessBackendView = SystemlessBackendView(),
     hmaOssState: HmaOssStateView = HmaOssStateView(),
     pifState: PifStateView = PifStateView()
@@ -317,10 +314,6 @@ fun HyperEnhancedRoot(
                                                     onOpenSystemlessBackend = {
                                                         navBackStack.pushUnique(HyperRoute.SystemlessBackend)
                                                     },
-                                                    onOpenDeveloperOptions = {
-                                                        navBackStack.pushUnique(HyperRoute.DeveloperOptions())
-                                                    },
-                                                    onOpenDebugDrawer = actions::onOpenDebugDrawer,
                                                     onGrantPermissionsRoot = actions::onGrantPermissionsRoot
                                                 )
                                                 else -> AboutScreen(
@@ -332,12 +325,6 @@ fun HyperEnhancedRoot(
                                                     bottomNavPadding = bottomNavPadding,
                                                     onOpenUrl = actions::onOpenUrl,
                                                     onOpenOnboarding = { replayOnboarding = true },
-                                                    developerOptionsUnlocked = prefs.developerOptionsUnlocked,
-                                                    onUnlockDeveloperOptions = {
-                                                        if (!prefs.developerOptionsUnlocked) {
-                                                            actions.onUpdatePrefs(prefs.copy(developerOptionsUnlocked = true))
-                                                        }
-                                                    },
                                                     onShowFeedback = actions::onShowFeedback
                                                 )
                                             }
@@ -378,15 +365,6 @@ fun HyperEnhancedRoot(
                                     onRestartSystemUi = {
                                         haptics.confirm()
                                         actions.onRestartSystemUi()
-                                    },
-                                    onOpenDeveloperLogs = { tag ->
-                                        haptics.tap()
-                                        navBackStack.pushUnique(
-                                            HyperRoute.DeveloperOptions(
-                                                initialTag = tag,
-                                                initialSection = 0
-                                            )
-                                        )
                                     },
                                     onOpenXiaoAiMusicSources = {
                                         haptics.tap()
@@ -447,15 +425,6 @@ fun HyperEnhancedRoot(
                                     onRestartSystemUi = {
                                         haptics.confirm()
                                         actions.onRestartSystemUi()
-                                    },
-                                    onOpenDeveloperLogs = { tag ->
-                                        haptics.tap()
-                                        navBackStack.pushUnique(
-                                            HyperRoute.DeveloperOptions(
-                                                initialTag = tag,
-                                                initialSection = 0
-                                            )
-                                        )
                                     },
                                     onOpenXiaoAiMusicSources = {
                                         haptics.tap()
@@ -571,17 +540,6 @@ fun HyperEnhancedRoot(
                                     prefs = prefs,
                                     onUpdatePrefs = actions::onUpdatePrefs,
                                     onShowFeedback = actions::onShowFeedback,
-                                    onBack = { navBackStack.popSafe() }
-                                )
-                            }
-                            entry<HyperRoute.DeveloperOptions>(swipeDismiss = swipeBackDirection) { route ->
-                                DeveloperOptionsScreen(
-                                    prefs = prefs,
-                                    diagnostics = diagnostics,
-                                    buildInfo = buildInfo,
-                                    actions = actions,
-                                    initialTag = route.initialTag,
-                                    initialSection = route.initialSection,
                                     onBack = { navBackStack.popSafe() }
                                 )
                             }

@@ -66,7 +66,6 @@ import com.hyper.enhanced.ui.shell.model.buildRelatedSettings
 import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
-import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
 import com.hyper.enhanced.ui.shell.sections.superLyricMusicAppDetailItems
 import com.hyper.enhanced.ui.shell.sections.miuiHomeDetailItems
@@ -103,7 +102,6 @@ internal fun HostAppDetailScreen(
     onShowFeedback: (String, Boolean) -> Unit = { _, _ -> },
     onRebootDevice: () -> Unit = {},
     onRestartSystemUi: () -> Unit = {},
-    onOpenDeveloperLogs: (String) -> Unit = {},
     onOpenXiaoAiMusicSources: () -> Unit = {},
     onOpenSystemUiIconDetail: () -> Unit = {},
     onOpenSystemUiIconPosition: () -> Unit = {},
@@ -562,21 +560,6 @@ internal fun HostAppDetailScreen(
                         statusHint = heroStatusHint,
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
-
-                    if (isPartial || isFailed) {
-                        val logTag = remember(packageName) { hostLogTagForPackage(packageName) }
-                        HyperCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
-                        ) {
-                            ArrowPreference(
-                                title = "查看相关日志 →",
-                                summary = "直达开发者日志中心并自动筛选 $logTag 模块日志",
-                                onClick = { onOpenDeveloperLogs(logTag) }
-                            )
-                        }
-                    }
                 }
 
                 when (packageName) {
@@ -615,7 +598,6 @@ internal fun HostAppDetailScreen(
                             onProbeSuperLyric = onProbeSuperLyric,
                             onUpdatePrefs = onUpdatePrefs,
                             onShowFeedback = onShowFeedback,
-                            onOpenDeveloperLogs = onOpenDeveloperLogs,
                             isFirstPartyOnly = isFirstPartyOnly
                         )
                         item { HyperSmallTitle(text = "媒体音量阶数") }

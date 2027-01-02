@@ -36,7 +36,6 @@ import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.rememberHyperSemanticColors
-import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -54,8 +53,6 @@ internal fun SettingsTab(
     listState: LazyListState = rememberLazyListState(),
     onOpenThemeSettings: () -> Unit,
     onOpenSystemlessBackend: () -> Unit = {},
-    onOpenDeveloperOptions: () -> Unit = {},
-    onOpenDebugDrawer: () -> Unit = {},
     onGrantPermissionsRoot: () -> Unit
 ) {
     val haptics = rememberHyperHaptics()
@@ -63,9 +60,6 @@ internal fun SettingsTab(
     val semantic = rememberHyperSemanticColors()
     val isDark = semantic.isDark
     var showGrantConfirm by remember { mutableStateOf(false) }
-    val showDeveloperSection = remember(buildInfo, prefs.developerOptionsUnlocked) {
-        isDeveloperOptionsVisible(buildInfo, prefs)
-    }
     val themeModeLabel = when (prefs.themeMode) {
         AppThemeMode.SYSTEM -> "跟随系统"
         AppThemeMode.LIGHT -> "浅色"
@@ -170,33 +164,6 @@ internal fun SettingsTab(
                             },
                             onClick = onOpenSystemlessBackend
                         )
-                    }
-                }
-
-                if (showDeveloperSection) {
-                    item { HyperSmallTitle(text = "开发者") }
-                    item {
-                        val devSummary = buildList {
-                            add("统一日志与诊断矩阵")
-                            if (prefs.showDebugFloatingButton) add("悬浮按钮已开")
-                            if (prefs.hostVerboseLogEnabled) add("宿主详细日志")
-                        }.joinToString(" · ")
-                        HyperCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                        ) {
-                            HyperArrowPreference(
-                                title = "开发者选项",
-                                summary = devSummary,
-                                onClick = onOpenDeveloperOptions
-                            )
-                            HyperArrowPreference(
-                                title = "打开诊断抽屉",
-                                summary = "随时拉起完整健康诊断与调试抽屉",
-                                onClick = onOpenDebugDrawer
-                            )
-                        }
                     }
                 }
             }

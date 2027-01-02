@@ -1,6 +1,5 @@
 package com.hyper.enhanced.ui.shell.model
 
-import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.BilibiliPrefs
 import com.hyper.enhanced.data.api.CoolApkPrefs
 import com.hyper.enhanced.data.api.HostCatalogRegistry
@@ -43,68 +42,6 @@ data class HostAppEntry(
 )
 
 private val HYPEROS_4_REGEX = Regex("""(?:^|OS|HyperOS\s*)4(?:\.|$)""", RegexOption.IGNORE_CASE)
-
-private val DEFAULT_VISIBLE_DEV_CHANNELS = setOf("debug", "private", "privatestable", "preview")
-
-val DEVELOPER_LOG_TAGS: List<String> = listOf(
-    "HyperEnhanced",
-    "RootGateway",
-    "DebugAction",
-    "CLI",
-    "Calendar",
-    "XiaoAi",
-    "DeskClock",
-    "Passkey",
-    "Native",
-    "SystemUI",
-    "Zygisk",
-    "CoolApk",
-    "Bilibili",
-    "SuperLyric",
-    "Fanqie",
-    "SystemTweaks",
-    "IntentResolver"
-)
-
-fun isPublicStableChannel(buildInfo: AppBuildInfo): Boolean =
-    !buildInfo.isPrivateBuild && buildInfo.buildChannel.lowercase() !in DEFAULT_VISIBLE_DEV_CHANNELS
-
-fun isDeveloperOptionsVisible(
-    buildInfo: AppBuildInfo,
-    prefs: ModulePreferences
-): Boolean = prefs.developerOptionsUnlocked || !isPublicStableChannel(buildInfo)
-
-fun hostLogTagForPackage(packageName: String): String = when (packageName) {
-    HostCatalogRegistry.PKG_SYSTEM -> "SystemTweaks"
-    HostCatalogRegistry.PKG_SYSTEMUI -> "SystemUI"
-    HostCatalogRegistry.PKG_MIUI_HOME -> "Native"
-    HostCatalogRegistry.PKG_CALENDAR -> "Calendar"
-    HostCatalogRegistry.PKG_XIAOAI -> "XiaoAi"
-    HostCatalogRegistry.PKG_DESKCLOCK -> "DeskClock"
-    HostCatalogRegistry.PKG_SETTINGS -> "Passkey"
-    HostCatalogRegistry.PKG_SECURITY_CENTER -> "SystemTweaks"
-    HostCatalogRegistry.PKG_XIAOMI_SCANNER -> "Passkey"
-    HostCatalogRegistry.PKG_CONTACTS -> "SystemTweaks"
-    HostCatalogRegistry.PKG_FANQIE -> "Fanqie"
-    HostCatalogRegistry.PKG_COOLAPK -> "CoolApk"
-    HostCatalogRegistry.PKG_BILIBILI -> "Bilibili"
-    in HostCatalogRegistry.SUPERLYRIC_MUSIC_PACKAGE_SET -> "SuperLyric"
-    else -> "HyperEnhanced"
-}
-
-fun hostLogTagForFeature(featureId: String): String = when (featureId) {
-    SystemFeatureIds.SYSTEM_UI_ICONS -> "SystemUI"
-    SystemFeatureIds.HOME_GESTURE -> "Native"
-    SystemFeatureIds.SYSTEM_TWEAKS -> "SystemTweaks"
-    SystemFeatureIds.INTENT_RESOLVER -> "IntentResolver"
-    SystemFeatureIds.PASSKEY -> "Passkey"
-    SystemFeatureIds.SYSTEM_PURIFY -> "SystemTweaks"
-    SystemFeatureIds.SCHEDULE_REMINDER -> "Calendar"
-    SystemFeatureIds.SUPER_LYRIC -> "SuperLyric"
-    SystemFeatureIds.XIAOAI_MCP -> "XiaoAi"
-    SystemFeatureIds.FINGERPRINT_CALIBRATION -> "Systemless"
-    else -> "HyperEnhanced"
-}
 
 fun scopeDisplayName(pkg: String): String = when (pkg) {
     HostCatalogRegistry.PKG_SYSTEM -> "系统框架"

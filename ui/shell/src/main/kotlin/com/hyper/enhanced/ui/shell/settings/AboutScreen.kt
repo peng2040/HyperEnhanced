@@ -31,8 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,7 +65,6 @@ import com.hyper.enhanced.design.HyperDynamicLogo
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.design.rememberHyperAuroraState
-import com.hyper.enhanced.ui.shell.model.isPublicStableChannel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -221,8 +218,6 @@ fun AboutScreen(
     bottomNavPadding: Dp,
     onOpenUrl: (String) -> Unit,
     onOpenOnboarding: () -> Unit = {},
-    developerOptionsUnlocked: Boolean = false,
-    onUnlockDeveloperOptions: () -> Unit = {},
     onShowFeedback: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val haptics = rememberHyperHaptics()
@@ -250,9 +245,6 @@ fun AboutScreen(
     val appVersion = buildInfo.versionName.ifBlank { "1.1.0-RC1" }
     var showLicenseDialog by remember { mutableStateOf(false) }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
-    var versionTapCount by remember { mutableIntStateOf(0) }
-    var lastVersionTapMs by remember { mutableLongStateOf(0L) }
-    val versionInteractionSource = remember { MutableInteractionSource() }
 
     // HyperCeiler metallic neutral title gradient (no loud blue-purple-pink clash)
     val titleGradient = remember(isDark) {
@@ -366,31 +358,6 @@ fun AboutScreen(
                             scaleX = scale
                             scaleY = scale
                             alpha = (1f - (actionBarPaddingPx / logoPaddingPx) * min).coerceIn(0f, 1f)
-                        }
-                        .springPressClickable(scaleDown = 0.96f) {
-                            val now = System.currentTimeMillis()
-                            if (now - lastVersionTapMs > 2_500L) {
-                                versionTapCount = 1
-                            } else {
-                                versionTapCount += 1
-                            }
-                            lastVersionTapMs = now
-                            val needUnlock = isPublicStableChannel(buildInfo) && !developerOptionsUnlocked
-                            if (!needUnlock) {
-                                if (versionTapCount >= 3) {
-                                    haptics.tap()
-                                    onShowFeedback("开发者选项已处于开启状态，请前往「设置」查看", false)
-                                    versionTapCount = 0
-                                }
-                            } else if (versionTapCount >= 7) {
-                                haptics.confirm()
-                                versionTapCount = 0
-                                onUnlockDeveloperOptions()
-                                onShowFeedback("已解锁开发者选项，请前往「设置」查看", false)
-                            } else if (versionTapCount >= 3) {
-                                haptics.tick()
-                                onShowFeedback("再轻点 ${7 - versionTapCount} 次解锁开发者选项", false)
-                            }
                         }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center

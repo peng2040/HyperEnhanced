@@ -1,10 +1,7 @@
 package com.hyper.enhanced.ui.shell.model
 
-import com.hyper.enhanced.data.api.AlarmDryRunResultView
-import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HmaOssConfigModel
-import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.PifConfigModel
@@ -36,24 +33,9 @@ interface HostShellActions {
     suspend fun onScanFilterableApps(): List<FilterableAppItem> = emptyList()
     fun onInvalidateAppScanCache() {}
 
-    fun onOpenDebugDrawer() {}
-    fun onRefreshDiagnostics() {
-        onRefreshEnv()
-    }
     fun onCopyText(label: String, text: String) {
         onShowFeedback("已复制：$label")
     }
-    fun onClearLogBuffer(reason: String = "manual_clear") {}
-    fun onExportDiagnosticsBundle(format: DiagnosticsExportFormat) {}
-    suspend fun onFetchHostLogcat(
-        tags: List<String>,
-        maxLines: Int = 120,
-        minLevel: String = "I"
-    ): List<LogEntryView> = emptyList()
-    fun onForceResyncAllHostConfigs() {}
-    fun onResetUnitCircuitBreaker(unitId: String) {}
-    fun onClearDexKitCache(targetPackage: String = "all") {}
-    suspend fun onRunAlarmDryRun(dateIso: String? = null): AlarmDryRunResultView? = null
     fun onGetXiaoAiMcpState(): XiaoAiMcpUiState = XiaoAiMcpUiState()
     fun onToggleXiaoAiMcpService(enabled: Boolean) {}
     fun onCopyXiaoAiMcpConfigJson() {}

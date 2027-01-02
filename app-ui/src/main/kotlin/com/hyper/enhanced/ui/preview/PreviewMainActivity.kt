@@ -26,11 +26,9 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.design.resolveFeedbackTimeoutMillis
 import com.hyper.enhanced.contract.AppBuildInfo
-import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.CalendarCollectionItem
 import com.hyper.enhanced.data.api.CalendarImportSummary
 import com.hyper.enhanced.data.api.CombinedImportSummary
-import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HmaOssBackupEntry
 import com.hyper.enhanced.data.api.HmaOssConfigModel
@@ -38,7 +36,6 @@ import com.hyper.enhanced.data.api.HmaOssPresetCache
 import com.hyper.enhanced.data.api.HmaOssScopeEntry
 import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HmaOssTemplate
-import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.PifBackupEntry
 import com.hyper.enhanced.data.api.PifConfigModel
 import com.hyper.enhanced.data.api.PifFormat
@@ -260,72 +257,9 @@ class PreviewMainActivity : ComponentActivity() {
 
                     override suspend fun onScanFilterableApps(): List<FilterableAppItem> = store.scanFilterableApps()
 
-                    override fun onOpenDebugDrawer() {
-                        showDebugDrawer = true
-                    }
-
-                    override fun onRefreshDiagnostics() {
-                        store.appendMockLog("INFO", "PreviewShell", "模拟刷新完整诊断快照")
-                        showFeedback("已刷新模板诊断矩阵与日志")
-                    }
-
                     override fun onCopyText(label: String, text: String) {
                         copyToClipboard(text)
                         showFeedback("已复制：$label")
-                    }
-
-                    override fun onClearLogBuffer(reason: String) {
-                        store.clearLogsWithAudit(source = "ui_settings", reason = reason)
-                        showFeedback("已清空日志缓冲并写入脱敏留痕记录")
-                    }
-
-                    override fun onExportDiagnosticsBundle(format: DiagnosticsExportFormat) {
-                        val snap = store.diagnostics.value
-                        val payload = when (format) {
-                            DiagnosticsExportFormat.JSON -> snap.redactedBundleJson.ifBlank { snap.redactedReportText }
-                            DiagnosticsExportFormat.MARKDOWN -> snap.redactedBundleMarkdown.ifBlank { snap.redactedReportText }
-                        }
-                        copyToClipboard(payload)
-                        val label = if (format == DiagnosticsExportFormat.JSON) "JSON" else "Markdown"
-                        store.appendMockLog("INFO", "DebugAction", "模拟 SAF 导出脱敏诊断包 format=$label")
-                        showFeedback("预览模式：已模拟导出 $label 脱敏诊断包并复制至剪贴板")
-                    }
-
-                    override suspend fun onFetchHostLogcat(
-                        tags: List<String>,
-                        maxLines: Int,
-                        minLevel: String
-                    ): List<LogEntryView> {
-                        val existing = store.diagnostics.value.hostLogcatLines
-                        val filtered = if (tags.isEmpty()) existing else existing.filter { line ->
-                            tags.any { tag -> line.tag.equals(tag, ignoreCase = true) }
-                        }
-                        return filtered.takeLast(maxLines)
-                    }
-
-                    override fun onForceResyncAllHostConfigs() {
-                        store.appendMockLog("INFO", "DebugAction", "模拟强制重推全部已安装宿主配置（CE/DE/System）")
-                        showFeedback("预览模式：已模拟重推全部宿主配置")
-                    }
-
-                    override fun onResetUnitCircuitBreaker(unitId: String) {
-                        store.resetUnitCircuitBreaker(unitId)
-                        showFeedback("已重置单元「$unitId」熔断状态，重启宿主后恢复")
-                    }
-
-                    override fun onClearDexKitCache(targetPackage: String) {
-                        store.appendMockLog("INFO", "DebugAction", "模拟清理 DexKit 分桶缓存 target=$targetPackage")
-                        showFeedback("预览模式：已清理 DexKit 分桶缓存")
-                    }
-
-                    override suspend fun onRunAlarmDryRun(dateIso: String?): AlarmDryRunResultView? {
-                        store.appendMockLog("INFO", "DebugAction", "模拟执行课表闹钟 Dry-Run 预演")
-                        return store.diagnostics.value.alarmDryRunPreview ?: AlarmDryRunResultView(
-                            targetDateIso = dateIso ?: "2026-03-02",
-                            morningSummary = "07:20 早课闹钟 · 提前 40 分钟（高等数学 08:00）",
-                            noonSummary = "13:35 午休闹钟 · 提前 25 分钟（数据结构 14:00）",
-                            countdownSummary = "上课前 30 分钟展示实时倒计时（只读预演）"
-                        )
                     }
 
                     override fun onRefreshHmaOss() {
@@ -409,7 +343,6 @@ class PreviewMainActivity : ComponentActivity() {
                     actions = shellActions,
                     appIconProvider = null,
                     feedbackBanner = feedbackBanner,
-                    diagnostics = diagnostics,
                     hmaOssState = hmaOssState,
                     pifState = pifState
                 )

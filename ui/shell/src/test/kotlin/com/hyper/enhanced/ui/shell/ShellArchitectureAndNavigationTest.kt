@@ -8,7 +8,6 @@ import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.IntentResolverPrefs
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
-import com.hyper.enhanced.ui.shell.model.DEVELOPER_LOG_TAGS
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HyperRoute
@@ -22,11 +21,7 @@ import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countSystemFeatureActive
 import com.hyper.enhanced.ui.shell.model.diagnoseAppScopes
-import com.hyper.enhanced.ui.shell.model.hostLogTagForFeature
-import com.hyper.enhanced.ui.shell.model.hostLogTagForPackage
 import com.hyper.enhanced.ui.shell.model.isAppEnvExactMatch
-import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
-import com.hyper.enhanced.ui.shell.model.isPublicStableChannel
 import com.hyper.enhanced.ui.shell.model.isScopeInstalled
 import com.hyper.enhanced.ui.shell.model.navigateToPackage
 import com.hyper.enhanced.ui.shell.model.popSafe
@@ -70,41 +65,11 @@ class ShellArchitectureAndNavigationTest {
             HyperRoute.FingerprintCalibration,
             HyperRoute.HmaOssTemplateEditor("default"),
             HyperRoute.HmaOssScopeManager,
-            HyperRoute.PifEditor,
-            HyperRoute.DeveloperOptions(),
-            HyperRoute.DeveloperOptions(initialTag = "SuperLyric", initialSection = 1)
+            HyperRoute.PifEditor
         )
         val encoded = Json.encodeToString(routes)
         val decoded = Json.decodeFromString<List<HyperRoute>>(encoded)
         assertEquals(routes, decoded)
-    }
-
-    @Test
-    fun developerOptionsVisibilityByBuildChannelAndUnlockState() {
-        val debugInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "debug")
-        val privateInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "private", isPrivateBuild = true)
-        val previewInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "preview")
-        val publicInfo = AppBuildInfo(versionName = "1.1.0", versionCode = 1L, buildChannel = "release", isPrivateBuild = false)
-
-        val lockedPrefs = ModulePreferences(developerOptionsUnlocked = false)
-        val unlockedPrefs = ModulePreferences(developerOptionsUnlocked = true)
-
-        assertFalse(isPublicStableChannel(debugInfo))
-        assertFalse(isPublicStableChannel(privateInfo))
-        assertFalse(isPublicStableChannel(previewInfo))
-        assertTrue(isPublicStableChannel(publicInfo))
-
-        assertTrue(isDeveloperOptionsVisible(debugInfo, lockedPrefs))
-        assertTrue(isDeveloperOptionsVisible(privateInfo, lockedPrefs))
-        assertTrue(isDeveloperOptionsVisible(previewInfo, lockedPrefs))
-        assertFalse(isDeveloperOptionsVisible(publicInfo, lockedPrefs))
-        assertTrue(isDeveloperOptionsVisible(publicInfo, unlockedPrefs))
-
-        assertEquals(17, DEVELOPER_LOG_TAGS.size)
-        assertEquals("SystemUI", hostLogTagForPackage(HostCatalogRegistry.PKG_SYSTEMUI))
-        assertEquals("CoolApk", hostLogTagForPackage(HostCatalogRegistry.PKG_COOLAPK))
-        assertEquals("Bilibili", hostLogTagForPackage(HostCatalogRegistry.PKG_BILIBILI))
-        assertEquals("SuperLyric", hostLogTagForPackage("com.netease.cloudmusic"))
     }
 
     @Test
@@ -372,11 +337,6 @@ class ShellArchitectureAndNavigationTest {
             ),
             uiOnlyTargets
         )
-        assertEquals("IntentResolver", hostLogTagForFeature(SystemFeatureIds.INTENT_RESOLVER))
-
-        assertEquals("SystemUI", hostLogTagForFeature(SystemFeatureIds.SYSTEM_UI_ICONS))
-        assertEquals("Passkey", hostLogTagForFeature(SystemFeatureIds.PASSKEY))
-        assertEquals("SuperLyric", hostLogTagForFeature(SystemFeatureIds.SUPER_LYRIC))
 
         val passkeyOffPrefs = ModulePreferences(
             passkeyMasterEnabled = false,

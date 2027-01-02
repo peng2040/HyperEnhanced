@@ -44,12 +44,6 @@ sealed interface HyperRoute : NavKey {
     data object SystemUiIconPosition : HyperRoute
 
     @Serializable
-    data class DeveloperOptions(
-        val initialTag: String = "",
-        val initialSection: Int = 0
-    ) : HyperRoute
-
-    @Serializable
     data class HmaOssTemplateEditor(val templateName: String) : HyperRoute
 
     @Serializable
