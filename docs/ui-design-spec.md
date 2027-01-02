@@ -71,6 +71,11 @@
 - **`MiuixIcons.Symbol.Next`（右箭头 `>`）**：仅用于钻取跳转至下一级页面，**严禁用于重置默认值**。
 - **滑块参数重置**：统一使用 `MiuixIcons.Symbol.Refresh`，且**仅在当前值偏离默认值时**显示重置图标并允许点击重置；处于默认值时仅展示纯数值。
 
+### 4.3 并列模块等宽等高卡片与操作按钮对齐规范
+- **同级模块禁止一上一下堆叠**：同一页面内的同级并列核心模块/状态摘要卡（如「隐藏」页的 `HMA-OSS` 与 `PIF 指纹`），必须采用**双列等宽等高卡片**（外层 `Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp))`，左右子卡片严格 `Modifier.weight(1f).fillMaxHeight()`），禁止将同级模块一上一下拉成超长垂直瀑布。
+- **按钮区严格等宽对齐，禁止锯齿排布**：卡片内的多按钮操作区必须保持每行等宽（推荐 `2×N` 网格，每行 2 个 `Modifier.weight(1f).heightIn(min = 44.dp)`），严禁出现“上 1 下 2”、“上 2 下 3”或“上 2 下 1”等不等宽锯齿排布。
+- **弹窗按钮排布一致**：`OverlayDialog` 含 2 个按钮时同行等宽 2 列（左「取消」，右确认）；含 3 个按钮时统一采用等宽通栏竖排（每个按钮 `Modifier.fillMaxWidth().heightIn(min = 44.dp)`，顺序：主操作 → 次/警示操作 → 取消），严禁“上 2 下 1”混排。
+
 ---
 
 ## 5. 搜索栏、筛选排序与空态规范（Sticky Search & ContentUnavailable）
@@ -163,3 +168,4 @@
 8. [ ] 未保存编辑页与全屏覆盖态已接入 `BackHandler` 防静默丢失/误退 App。
 9. [ ] 紧邻文本的图标 `contentDescription = null`；`Slider`、折叠头、微调按钮语义完整；无裸露英文枚举。
 10. [ ] 触觉反馈按 `tap / tick / confirm / reject` 统一使用；无新增 deprecated API 告警。
+11. [ ] 同级并列模块卡片采用等宽等高双列排布（无一上一下堆叠）；多按钮操作区严格 `2×N` 等宽对齐；含 3 个按钮的弹窗统一等宽通栏竖排（无“上 2 下 1”或锯齿排布）。

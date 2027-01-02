@@ -369,31 +369,19 @@ internal fun PifEditorScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showExitDialog = false },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                )
-                TextButton(
-                    text = "保存并退出",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    enabled = draftModel.fingerprint.isNotBlank(),
-                    onClick = {
-                        haptics.confirm()
-                        showExitDialog = false
-                        saveAndExit()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                )
-            }
+            TextButton(
+                text = "保存并退出",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                enabled = draftModel.fingerprint.isNotBlank(),
+                onClick = {
+                    haptics.confirm()
+                    showExitDialog = false
+                    saveAndExit()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
             TextButton(
                 text = "放弃更改",
                 colors = hyperWarningTonalTextButtonColors(),
@@ -402,6 +390,13 @@ internal fun PifEditorScreen(
                     showExitDialog = false
                     onBack()
                 },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "取消",
+                onClick = { showExitDialog = false },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)

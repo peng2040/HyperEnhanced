@@ -1,11 +1,13 @@
 package com.hyper.enhanced.ui.shell.shell
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,17 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -44,9 +51,7 @@ import com.hyper.enhanced.data.api.PifConfigModel
 import com.hyper.enhanced.data.api.PifFormat
 import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.data.api.PixelBetaCandidate
-import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCeilerCard
-import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -99,6 +104,9 @@ internal fun EnvironmentHideTab(
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
 
+    // 0 = HMA-OSS, 1 = PIF 指纹（顶部双列等宽等高卡片切换）
+    var selectedModule by rememberSaveable { mutableIntStateOf(0) }
+
     var showCreateTemplateDialog by remember { mutableStateOf(false) }
     val newTemplateNameState = rememberTextFieldState()
     var newTemplateWhitelist by remember { mutableStateOf(false) }
@@ -106,6 +114,7 @@ internal fun EnvironmentHideTab(
     var pendingImportModel by remember { mutableStateOf<HmaOssConfigModel?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingRestoreBackup by remember { mutableStateOf<HmaOssBackupEntry?>(null) }
+
     var showPifCandidatesDialog by remember { mutableStateOf(false) }
     var showPifBackupDialog by remember { mutableStateOf(false) }
     var pendingRestorePifBackup by remember { mutableStateOf<PifBackupEntry?>(null) }
@@ -135,41 +144,21 @@ internal fun EnvironmentHideTab(
     val recommendedPackages = remember(hmaOssState.presets) {
         HmaOssConfigCodec.collectRecommendedHidePackages(hmaOssState.presets)
     }
-    val busy = hmaOssState.loading || hmaOssState.isBusy
+    val hmaBusy = hmaOssState.loading || hmaOssState.isBusy
+    val pifBusy = pifState.loading || pifState.isBusy || pifState.fetchingOnline
 
-    val heroVisualState = when {
-        busy -> HyperHeroVisualState.LOADING
-        hmaOssState.lastError != null -> HyperHeroVisualState.FAILED
-        !hmaOssState.moduleInstalled && !hmaOssState.appInstalled -> HyperHeroVisualState.DISABLED
-        hmaOssState.isServiceActive && hmaOssState.configPresent -> HyperHeroVisualState.ACTIVE
-        hmaOssState.isServiceActive || hmaOssState.moduleInstalled -> HyperHeroVisualState.PARTIAL
-        else -> HyperHeroVisualState.FAILED
-    }
-    val heroTitle = when {
-        busy -> "检测中"
-        hmaOssState.isServiceActive && hmaOssState.configPresent -> "已激活"
-        hmaOssState.isServiceActive -> "待配置"
-        hmaOssState.moduleInstalled -> "已安装"
-        else -> "未就绪"
-    }
-    val heroStatusLabel = when {
-        busy -> "刷新中"
+    val hmaBadgeLabel = when {
+        hmaBusy -> "检测中"
         hmaOssState.isServiceActive && hmaOssState.configPresent -> "工作中"
-        hmaOssState.isServiceActive -> "未建配置"
+        hmaOssState.isServiceActive -> "待配置"
         hmaOssState.moduleInstalled -> "未激活"
         else -> "未安装"
     }
-    val heroSubtitle = buildList {
-        val ver = hmaOssState.moduleVersion.ifBlank { "未检测" }
-        add("HMA-OSS $ver")
-        add("${config.templates.size} 模板")
-        add("${config.scope.size} 作用域")
-    }.joinToString(" · ")
-    val heroHint = when {
-        !hmaOssState.lastError.isNullOrBlank() -> hmaOssState.lastError
-        !hmaOssState.moduleInstalled && !hmaOssState.appInstalled -> "未检测到 HMA-OSS 模块与管理应用，仍可编辑并导出 JSON"
-        hmaOssState.isServiceActive && !hmaOssState.configPresent -> "当前尚未生成 config.json，可用下方智能预设一键创建"
-        else -> null
+    val pifBadgeLabel = when {
+        pifState.fetchingOnline -> "拉取中"
+        pifState.loading || pifState.isBusy -> "处理中"
+        pifState.filePresent -> "已就绪"
+        else -> "未创建"
     }
 
     Scaffold(
@@ -182,12 +171,13 @@ internal fun EnvironmentHideTab(
                         onClick = {
                             haptics.tap()
                             onRefresh()
+                            onRefreshPif()
                         },
-                        enabled = !busy
+                        enabled = !hmaBusy && !pifBusy
                     ) {
                         Symbol(
                             symbol = MiuixIcons.Symbol.Refresh,
-                            contentDescription = "刷新环境隐藏状态",
+                            contentDescription = "刷新环境隐藏与 PIF 状态",
                             tint = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier.size(22.dp)
                         )
@@ -207,366 +197,317 @@ internal fun EnvironmentHideTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                AppDetailHeroCard(
-                    visualState = heroVisualState,
-                    title = heroTitle,
-                    subtitle = heroSubtitle,
-                    statusLabel = heroStatusLabel,
-                    statusHint = heroHint,
-                    toggleAreaContentDescription = "刷新 HMA-OSS 状态",
-                    onRefreshEnv = {
-                        haptics.tap()
-                        onRefresh()
-                    },
-                    onToggleAreaClick = {
-                        haptics.tap()
-                        onRefresh()
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-            }
-
-            item { HyperSmallTitle(text = "智能扫描与预设") }
-
-            item {
-                val categorySummary = if (hmaOssState.presets.categories.isEmpty()) {
-                    "尚未读取到 HMA-OSS 预设缓存，点击右上角刷新重试"
-                } else {
-                    HmaOssConfigCodec.DEFAULT_RECOMMENDED_CATEGORIES.mapNotNull { key ->
-                        val count = hmaOssState.presets.categories[key]?.size ?: 0
-                        if (count > 0) "${HmaOssConfigCodec.CATEGORY_LABELS[key] ?: key} $count" else null
-                    }.joinToString(" · ").ifEmpty { "预设缓存暂无可推荐项" }
-                }
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "一键填充敏感应用模板",
-                            style = MiuixTheme.textStyles.headline2,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = categorySummary,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TextButton(
-                                text = if (recommendedPackages.isNotEmpty()) {
-                                    "写入默认隐藏 (${recommendedPackages.size})"
-                                } else {
-                                    "暂无推荐项"
-                                },
-                                enabled = !busy && recommendedPackages.isNotEmpty(),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                onClick = {
-                                    haptics.confirm()
-                                    val updated = HmaOssConfigCodec.applyPackagesToTemplate(
-                                        config = config,
-                                        templateName = HmaOssConfigModel.DEFAULT_TEMPLATE_NAME,
-                                        packagesToAdd = recommendedPackages
-                                    )
-                                    onSaveConfig(updated)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
+            // 顶部并列双列等宽等高模块卡片（HMA-OSS | PIF 指纹）
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp)
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    HyperSmallTitle(text = "隐藏模板 · ${templateEntries.size}")
-                    TextButton(
-                        text = "新建模板",
-                        enabled = !busy,
+                    HideModuleSummaryCard(
+                        title = "HMA-OSS",
+                        badgeText = hmaBadgeLabel,
+                        isHealthy = hmaOssState.isServiceActive && hmaOssState.configPresent,
+                        line1 = hmaOssState.moduleVersion.ifBlank { "未检测模块" },
+                        line2 = "${config.templates.size} 模板 · ${config.scope.size} 作用域",
+                        selected = selectedModule == 0,
                         onClick = {
-                            haptics.tap()
-                            newTemplateNameState.setTextAndPlaceCursorAtEnd("")
-                            newTemplateWhitelist = false
-                            showCreateTemplateDialog = true
+                            if (selectedModule != 0) {
+                                haptics.tick()
+                                selectedModule = 0
+                            }
                         },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    HideModuleSummaryCard(
+                        title = "PIF 指纹",
+                        badgeText = pifBadgeLabel,
+                        isHealthy = pifState.filePresent,
+                        line1 = pifState.config.model.ifBlank { "未配置机型" },
+                        line2 = pifState.config.securityPatch.ifBlank { pifState.format.displayLabel },
+                        selected = selectedModule == 1,
+                        onClick = {
+                            if (selectedModule != 1) {
+                                haptics.tick()
+                                selectedModule = 1
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
 
-            item {
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    if (templateEntries.isEmpty()) {
+            if (selectedModule == 0) {
+                val hmaError = hmaOssState.lastError
+                if (!hmaError.isNullOrBlank()) {
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = hmaError,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+
+                item { HyperSmallTitle(text = "快捷操作") }
+
+                item {
+                    val categorySummary = if (hmaOssState.presets.categories.isEmpty()) {
+                        "尚未读取到 HMA-OSS 预设缓存，点击右上角刷新重试"
+                    } else {
+                        HmaOssConfigCodec.DEFAULT_RECOMMENDED_CATEGORIES.mapNotNull { key ->
+                            val count = hmaOssState.presets.categories[key]?.size ?: 0
+                            if (count > 0) "${HmaOssConfigCodec.CATEGORY_LABELS[key] ?: key} $count" else null
+                        }.joinToString(" · ").ifEmpty { "预设缓存暂无可推荐项" }
+                    }
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "还没有隐藏模板",
-                                style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "可点击上方「写入默认隐藏」或右上角「新建模板」快速创建。",
-                                style = MiuixTheme.textStyles.body2,
+                                text = categorySummary,
+                                style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
-                        }
-                    } else {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            templateEntries.forEachIndexed { idx, (name, tpl) ->
-                                Row(
+                            // 严格 2×2 等宽网格
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = if (recommendedPackages.isNotEmpty()) {
+                                        "填充预设 (${recommendedPackages.size})"
+                                    } else {
+                                        "填充预设"
+                                    },
+                                    enabled = !hmaBusy && recommendedPackages.isNotEmpty(),
+                                    onClick = {
+                                        haptics.confirm()
+                                        val updated = HmaOssConfigCodec.applyPackagesToTemplate(
+                                            config = config,
+                                            templateName = HmaOssConfigModel.DEFAULT_TEMPLATE_NAME,
+                                            packagesToAdd = recommendedPackages
+                                        )
+                                        onSaveConfig(updated)
+                                    },
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 56.dp)
-                                        .clickable {
-                                            haptics.tap()
-                                            onOpenTemplateEditor(name)
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                                TextButton(
+                                    text = "写入热重载",
+                                    enabled = !hmaBusy,
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    onClick = {
+                                        haptics.confirm()
+                                        onSaveConfig(config)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = "导入 JSON",
+                                    enabled = !hmaBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        onRequestImportConfigJson { raw ->
+                                            val parsed = HmaOssConfigCodec.parseConfig(raw)
+                                            val model = parsed.getOrNull()
+                                            if (model != null) {
+                                                pendingImportModel = model
+                                            } else {
+                                                onShowFeedback(
+                                                    "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
+                                                    true
+                                                )
+                                            }
                                         }
-                                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                                TextButton(
+                                    text = "导出 JSON",
+                                    enabled = !hmaBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        val encoded = runCatching { HmaOssConfigCodec.encodeConfig(config) }.getOrNull()
+                                        if (encoded != null) {
+                                            onExportConfigJson(encoded)
+                                        } else {
+                                            onShowFeedback("当前配置编码失败", true)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HyperSmallTitle(text = "隐藏模板 · ${templateEntries.size}")
+                        TextButton(
+                            text = "新建模板",
+                            enabled = !hmaBusy,
+                            onClick = {
+                                haptics.tap()
+                                newTemplateNameState.setTextAndPlaceCursorAtEnd("")
+                                newTemplateWhitelist = false
+                                showCreateTemplateDialog = true
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        )
+                    }
+                }
+
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        if (templateEntries.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "还没有隐藏模板",
+                                    style = MiuixTheme.textStyles.body1,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "可点击上方「填充预设」或「新建模板」快速创建。",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                templateEntries.forEach { (name, tpl) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .clickable {
+                                                haptics.tap()
+                                                onOpenTemplateEditor(name)
+                                            }
+                                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = name,
+                                                    style = MiuixTheme.textStyles.body1,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MiuixTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                HyperStatusBadge(
+                                                    text = if (tpl.isWhitelist) "白名单" else "黑名单",
+                                                    containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MiuixTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
                                             Text(
-                                                text = name,
-                                                style = MiuixTheme.textStyles.body1,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MiuixTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            HyperStatusBadge(
-                                                text = if (tpl.isWhitelist) "白名单" else "黑名单",
-                                                containerColor = MiuixTheme.colorScheme.secondaryContainer,
-                                                contentColor = MiuixTheme.colorScheme.onSecondaryContainer
+                                                text = "包含 ${tpl.appList.size} 个应用，点击编辑列表",
+                                                style = MiuixTheme.textStyles.body2,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             )
                                         }
-                                        Text(
-                                            text = "包含 ${tpl.appList.size} 个应用，点击编辑列表",
-                                            style = MiuixTheme.textStyles.body2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        TextButton(
+                                            text = "删除",
+                                            enabled = !hmaBusy,
+                                            colors = hyperWarningTonalTextButtonColors(),
+                                            onClick = {
+                                                haptics.tap()
+                                                pendingDeleteTemplate = name
+                                            },
+                                            modifier = Modifier.heightIn(min = 44.dp)
                                         )
                                     }
-                                    TextButton(
-                                        text = "删除",
-                                        enabled = !busy,
-                                        colors = hyperWarningTonalTextButtonColors(),
-                                        onClick = {
-                                            haptics.tap()
-                                            pendingDeleteTemplate = name
-                                        },
-                                        modifier = Modifier.heightIn(min = 44.dp)
-                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            item { HyperSmallTitle(text = "生效应用作用域") }
+                item { HyperSmallTitle(text = "作用域与备份") }
 
-            item {
-                val appliedCount = config.scope.values.count {
-                    it.applyTemplates.isNotEmpty() || it.extraAppList.isNotEmpty() || it.useWhitelist
-                }
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    ArrowPreference(
-                        title = "批量管理作用域",
-                        summary = "已登记 ${config.scope.size} 个应用 · 其中 $appliedCount 个已绑定规则",
-                        onClick = {
-                            haptics.tap()
-                            onOpenScopeManager()
-                        }
-                    )
-                }
-            }
-
-            item { HyperSmallTitle(text = "HMA-OSS 全局选项") }
-
-            item {
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    HyperSwitchPreference(
-                        title = "强制挂载应用数据隔离",
-                        summary = "forceMountData，增强 Android 11+ 数据目录隔离",
-                        checked = config.forceMountData,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(forceMountData = checked))
-                        }
-                    )
-                    HyperSwitchPreference(
-                        title = "跳过系统应用数据隔离",
-                        summary = "skipSystemAppDataIsolation，降低系统组件异常风险",
-                        checked = config.skipSystemAppDataIsolation,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(skipSystemAppDataIsolation = checked))
-                        }
-                    )
-                    HyperSwitchPreference(
-                        title = "关闭 Activity 启动拦截",
-                        summary = "disableActivityLaunchProtection，默认关闭以防探测",
-                        checked = config.disableActivityLaunchProtection,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(disableActivityLaunchProtection = checked))
-                        }
-                    )
-                    HyperSwitchPreference(
-                        title = "启用替代应用数据隔离",
-                        summary = "altAppDataIsolation，无属性模式下尝试隔离",
-                        checked = config.altAppDataIsolation,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(altAppDataIsolation = checked))
-                        }
-                    )
-                    HyperSwitchPreference(
-                        title = "详细日志",
-                        summary = "detailLog，仅在排查隐藏失效时临时开启",
-                        checked = config.detailLog,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(detailLog = checked))
-                        }
-                    )
-                    HyperSwitchPreference(
-                        title = "仅记录错误日志",
-                        summary = "errorOnlyLog，开启后忽略常规拦截信息日志",
-                        checked = config.errorOnlyLog,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            haptics.tick()
-                            onSaveConfig(config.copy(errorOnlyLog = checked))
-                        }
-                    )
-                }
-            }
-
-            item { HyperSmallTitle(text = "同步、导入导出与备份") }
-
-            item {
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    Column(
+                item {
+                    val appliedCount = config.scope.values.count {
+                        it.applyTemplates.isNotEmpty() || it.extraAppList.isNotEmpty() || it.useWhitelist
+                    }
+                    HyperCeilerCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
-                        TextButton(
-                            text = "写入并热重载 HMA-OSS",
-                            enabled = !busy,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        ArrowPreference(
+                            title = "批量管理作用域",
+                            summary = "已登记 ${config.scope.size} 个应用 · 其中 $appliedCount 个已绑定规则",
                             onClick = {
-                                haptics.confirm()
-                                onSaveConfig(config)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 46.dp)
+                                haptics.tap()
+                                onOpenScopeManager()
+                            }
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TextButton(
-                                text = "导出 JSON",
-                                enabled = !busy,
-                                onClick = {
-                                    haptics.tap()
-                                    val encoded = runCatching { HmaOssConfigCodec.encodeConfig(config) }.getOrNull()
-                                    if (encoded != null) {
-                                        onExportConfigJson(encoded)
-                                    } else {
-                                        onShowFeedback("当前配置编码失败", true)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                            TextButton(
-                                text = "导入 JSON",
-                                enabled = !busy,
-                                onClick = {
-                                    haptics.tap()
-                                    onRequestImportConfigJson { raw ->
-                                        val parsed = HmaOssConfigCodec.parseConfig(raw)
-                                        val model = parsed.getOrNull()
-                                        if (model != null) {
-                                            pendingImportModel = model
-                                        } else {
-                                            onShowFeedback(
-                                                "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
-                                                true
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                        }
                         ArrowPreference(
                             title = "恢复历史备份",
                             summary = if (hmaOssState.backups.isEmpty()) {
-                                "每次写入会自动备份，当前暂无历史记录"
+                                "每次写入会自动备份，当前暂无记录"
                             } else {
                                 "共 ${hmaOssState.backups.size} 份自动备份，点击选择恢复"
                             },
-                            enabled = !busy && hmaOssState.backups.isNotEmpty(),
+                            enabled = !hmaBusy && hmaOssState.backups.isNotEmpty(),
                             onClick = {
                                 haptics.tap()
                                 showBackupDialog = true
@@ -574,156 +515,250 @@ internal fun EnvironmentHideTab(
                         )
                     }
                 }
-            }
 
-            item { HyperSmallTitle(text = "PIF 指纹配置") }
+                item { HyperSmallTitle(text = "HMA-OSS 全局选项") }
 
-            item {
-                val pifBusy = pifState.loading || pifState.isBusy || pifState.fetchingOnline
-                val pifStatusText = when {
-                    pifState.fetchingOnline -> "拉取中"
-                    pifState.loading || pifState.isBusy -> "处理中"
-                    pifState.filePresent -> "已就绪"
-                    else -> "未创建"
-                }
-                val pifSummary = buildList {
-                    add(pifState.config.model.ifBlank { "未配置机型" })
-                    if (pifState.config.securityPatch.isNotBlank()) add("补丁 ${pifState.config.securityPatch}")
-                    add(pifState.format.displayLabel)
-                }.joinToString(" · ")
-                HyperCeilerCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                ) {
-                    Column(
+                item {
+                    HyperCeilerCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        HyperSwitchPreference(
+                            title = "强制挂载应用数据隔离",
+                            summary = "forceMountData，增强 Android 11+ 数据目录隔离",
+                            checked = config.forceMountData,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(forceMountData = checked))
+                            }
+                        )
+                        HyperSwitchPreference(
+                            title = "跳过系统应用数据隔离",
+                            summary = "skipSystemAppDataIsolation，降低系统组件异常风险",
+                            checked = config.skipSystemAppDataIsolation,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(skipSystemAppDataIsolation = checked))
+                            }
+                        )
+                        HyperSwitchPreference(
+                            title = "关闭 Activity 启动拦截",
+                            summary = "disableActivityLaunchProtection，默认关闭以防探测",
+                            checked = config.disableActivityLaunchProtection,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(disableActivityLaunchProtection = checked))
+                            }
+                        )
+                        HyperSwitchPreference(
+                            title = "启用替代应用数据隔离",
+                            summary = "altAppDataIsolation，无属性模式下尝试隔离",
+                            checked = config.altAppDataIsolation,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(altAppDataIsolation = checked))
+                            }
+                        )
+                        HyperSwitchPreference(
+                            title = "详细日志",
+                            summary = "detailLog，仅在排查隐藏失效时临时开启",
+                            checked = config.detailLog,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(detailLog = checked))
+                            }
+                        )
+                        HyperSwitchPreference(
+                            title = "仅记录错误日志",
+                            summary = "errorOnlyLog，开启后忽略常规拦截信息日志",
+                            checked = config.errorOnlyLog,
+                            enabled = !hmaBusy,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                onSaveConfig(config.copy(errorOnlyLog = checked))
+                            }
+                        )
+                    }
+                }
+            } else {
+                // PIF 指纹配置页签
+                val pifError = pifState.lastError
+                if (!pifError.isNullOrBlank()) {
+                    item {
+                        HyperCeilerCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
                         ) {
-                            Text(
-                                text = "PIF 快速配置",
-                                style = MiuixTheme.textStyles.headline2,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            HyperStatusBadge(
-                                text = pifStatusText,
-                                containerColor = MiuixTheme.colorScheme.secondaryContainer,
-                                contentColor = MiuixTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                        Text(
-                            text = pifSummary,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Text(
-                            text = "路径：${pifState.targetPath}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        val pifError = pifState.lastError
-                        if (!pifError.isNullOrBlank()) {
                             Text(
                                 text = pifError,
                                 style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.error
+                                color = MiuixTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    }
+                }
+
+                item { HyperSmallTitle(text = "快捷操作") }
+
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            TextButton(
-                                text = "编辑指纹与开关",
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                enabled = !pifBusy,
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenPifEditor()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
+                            Text(
+                                text = "路径：${pifState.targetPath}",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
-                            TextButton(
-                                text = if (pifState.fetchingOnline) "拉取中..." else "拉取官方 Beta",
-                                enabled = !pifBusy,
-                                onClick = {
-                                    haptics.tap()
-                                    onFetchPixelBetaCandidates()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TextButton(
-                                text = "剪贴板导入",
-                                enabled = !pifBusy,
-                                onClick = {
-                                    haptics.tap()
-                                    val raw = onReadClipboardText().orEmpty()
-                                    if (raw.isBlank()) {
-                                        onShowFeedback("剪贴板为空", true)
-                                        return@TextButton
-                                    }
-                                    val parsed = PifConfigCodec.parseAuto(raw)
-                                    val pair = parsed.getOrNull()
-                                    if (pair != null) {
-                                        onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
-                                    } else {
-                                        onShowFeedback("剪贴板内容无法识别为 PIF 配置", true)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                            TextButton(
-                                text = "导入文件",
-                                enabled = !pifBusy,
-                                onClick = {
-                                    haptics.tap()
-                                    onRequestImportPifText { raw ->
+                            // 严格 3×2 等宽网格
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = "编辑指纹与开关",
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    enabled = !pifBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenPifEditor()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                                TextButton(
+                                    text = if (pifState.fetchingOnline) "拉取中..." else "拉取官方 Beta",
+                                    enabled = !pifBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        onFetchPixelBetaCandidates()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = "剪贴板导入",
+                                    enabled = !pifBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        val raw = onReadClipboardText().orEmpty()
+                                        if (raw.isBlank()) {
+                                            onShowFeedback("剪贴板为空", true)
+                                            return@TextButton
+                                        }
                                         val parsed = PifConfigCodec.parseAuto(raw)
                                         val pair = parsed.getOrNull()
                                         if (pair != null) {
                                             onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
                                         } else {
-                                            onShowFeedback(
-                                                "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
-                                                true
-                                            )
+                                            onShowFeedback("剪贴板内容无法识别为 PIF 配置", true)
                                         }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                                TextButton(
+                                    text = "导入文件",
+                                    enabled = !pifBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        onRequestImportPifText { raw ->
+                                            val parsed = PifConfigCodec.parseAuto(raw)
+                                            val pair = parsed.getOrNull()
+                                            if (pair != null) {
+                                                onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
+                                            } else {
+                                                onShowFeedback(
+                                                    "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
+                                                    true
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = "导出文件",
+                                    enabled = !pifBusy && pifState.config.fingerprint.isNotBlank(),
+                                    onClick = {
+                                        haptics.tap()
+                                        val content = PifConfigCodec.encode(pifState.config, pifState.format)
+                                        onExportPifText(pifState.format.displayLabel, content)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                                TextButton(
+                                    text = "重启 GMS 生效",
+                                    colors = hyperWarningTonalTextButtonColors(),
+                                    enabled = !pifBusy,
+                                    onClick = {
+                                        haptics.tap()
+                                        showRestartGmsDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item { HyperSmallTitle(text = "当前指纹摘要与备份") }
+
+                item {
+                    HyperCeilerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = pifState.config.fingerprint.ifBlank { "尚未写入指纹" },
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
-                            TextButton(
-                                text = "导出文件",
-                                enabled = !pifBusy && pifState.config.fingerprint.isNotBlank(),
-                                onClick = {
-                                    haptics.tap()
-                                    val content = PifConfigCodec.encode(pifState.config, pifState.format)
-                                    onExportPifText(pifState.format.displayLabel, content)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
+                            Text(
+                                text = "格式：${pifState.format.displayLabel} · spoofBuild=${if (pifState.config.spoofBuild) "开" else "关"} · spoofProps=${if (pifState.config.spoofProps) "开" else "关"}",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                         }
                         ArrowPreference(
@@ -738,18 +773,6 @@ internal fun EnvironmentHideTab(
                                 haptics.tap()
                                 showPifBackupDialog = true
                             }
-                        )
-                        TextButton(
-                            text = "重启 GMS Unstable 生效",
-                            colors = hyperWarningTonalTextButtonColors(),
-                            enabled = !pifBusy,
-                            onClick = {
-                                haptics.tap()
-                                showRestartGmsDialog = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 44.dp)
                         )
                     }
                 }
@@ -856,7 +879,7 @@ internal fun EnvironmentHideTab(
         }
     }
 
-    // 导入 JSON 选择合并或覆盖
+    // 导入 JSON：3 按钮统一等宽通栏竖排（严禁上 2 下 1）
     val imported = pendingImportModel
     OverlayDialog(
         show = imported != null,
@@ -872,31 +895,19 @@ internal fun EnvironmentHideTab(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingImportModel = null },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                )
-                TextButton(
-                    text = "合并写入",
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        val inc = imported ?: return@TextButton
-                        haptics.confirm()
-                        pendingImportModel = null
-                        onSaveConfig(HmaOssConfigCodec.mergeImportedConfig(config, inc, overwrite = false))
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                )
-            }
+            TextButton(
+                text = "合并写入",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = {
+                    val inc = imported ?: return@TextButton
+                    haptics.confirm()
+                    pendingImportModel = null
+                    onSaveConfig(HmaOssConfigCodec.mergeImportedConfig(config, inc, overwrite = false))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
             TextButton(
                 text = "完全覆盖写入",
                 colors = hyperDestructiveTextButtonColors(),
@@ -910,10 +921,17 @@ internal fun EnvironmentHideTab(
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
             )
+            TextButton(
+                text = "取消",
+                onClick = { pendingImportModel = null },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
         }
     }
 
-    // 历史备份列表弹窗
+    // HMA 历史备份列表弹窗
     OverlayDialog(
         show = showBackupDialog,
         title = "选择历史备份",
@@ -964,7 +982,6 @@ internal fun EnvironmentHideTab(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
             TextButton(
                 text = "取消",
                 onClick = { showBackupDialog = false },
@@ -975,7 +992,7 @@ internal fun EnvironmentHideTab(
         }
     }
 
-    // 恢复备份二次确认
+    // 恢复 HMA 备份二次确认
     val restoreTarget = pendingRestoreBackup
     OverlayDialog(
         show = restoreTarget != null,
@@ -1233,6 +1250,82 @@ internal fun EnvironmentHideTab(
                     .weight(1f)
                     .heightIn(min = 44.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun HideModuleSummaryCard(
+    title: String,
+    badgeText: String,
+    isHealthy: Boolean,
+    line1: String,
+    line2: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val borderColor = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent
+    val badgeBg = if (isHealthy) {
+        MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        MiuixTheme.colorScheme.secondaryContainer
+    }
+    val badgeFg = if (isHealthy) {
+        MiuixTheme.colorScheme.primary
+    } else {
+        MiuixTheme.colorScheme.onSecondaryContainer
+    }
+
+    HyperCeilerCard(
+        modifier = modifier
+            .border(width = if (selected) 1.5.dp else 0.dp, color = borderColor, shape = shape)
+            .clip(shape)
+            .clickable(role = Role.Tab, onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.headline2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                HyperStatusBadge(
+                    text = badgeText,
+                    containerColor = badgeBg,
+                    contentColor = badgeFg
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = line1,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = line2,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
