@@ -65,6 +65,7 @@ import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperDynamicLogo
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.design.rememberHyperAuroraState
 import com.hyper.enhanced.ui.shell.model.isPublicStableChannel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -355,11 +356,9 @@ fun AboutScreen(
                         "v$appVersion | Release"
                     }
                 }
-                Text(
-                    text = versionBadgeText,
-                    style = MiuixTheme.textStyles.body2,
-                    color = heroSubtitleColor,
+                Box(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .graphicsLayer {
                             val sy = scrollState.value.toFloat()
                             val min = (sy / actionBarPaddingPx).coerceIn(0f, 1f)
@@ -368,10 +367,7 @@ fun AboutScreen(
                             scaleY = scale
                             alpha = (1f - (actionBarPaddingPx / logoPaddingPx) * min).coerceIn(0f, 1f)
                         }
-                        .clickable(
-                            interactionSource = versionInteractionSource,
-                            indication = null
-                        ) {
+                        .springPressClickable(scaleDown = 0.96f) {
                             val now = System.currentTimeMillis()
                             if (now - lastVersionTapMs > 2_500L) {
                                 versionTapCount = 1
@@ -396,8 +392,15 @@ fun AboutScreen(
                                 onShowFeedback("再轻点 ${7 - versionTapCount} 次解锁开发者选项", false)
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                )
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = versionBadgeText,
+                        style = MiuixTheme.textStyles.body2,
+                        color = heroSubtitleColor
+                    )
+                }
             }
         }
 

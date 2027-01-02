@@ -1,10 +1,15 @@
 package com.hyper.enhanced.ui.shell.shell
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,12 +65,19 @@ import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.HyperMotion
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.ui.shell.settings.ActiveFilterStatusStrip
+import com.hyper.enhanced.ui.shell.settings.ExpandableTopSearchBar
+import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
+import com.hyper.enhanced.ui.shell.settings.TopBarSearchAndFilterActions
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HostAppEntry
 import com.hyper.enhanced.ui.shell.model.ScopeDiagnostic
 import com.hyper.enhanced.ui.shell.model.SystemFeatureEntry
 import com.hyper.enhanced.ui.shell.model.SystemFeatureGroup
+import com.hyper.enhanced.ui.shell.model.SystemFeatureIds
 import com.hyper.enhanced.ui.shell.model.buildSystemFeatureEntries
 import com.hyper.enhanced.ui.shell.model.countBilibiliActiveFeatures
 import com.hyper.enhanced.ui.shell.model.countCoolApkActiveFeatures
@@ -77,24 +88,19 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Power
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -102,13 +108,12 @@ private val CompactSmallTitleMargin = PaddingValues(start = 28.dp, end = 28.dp, 
 private val HOME_SEGMENTS = listOf("系统功能", "第三方应用")
 
 private enum class HomeFilterMode(
-    val menuLabel: String,
-    val activeChipLabel: String?
+    val menuLabel: String
 ) {
-    ALL("全部", null),
-    ENABLED("已开启", "已开启"),
-    ABNORMAL("异常", "异常"),
-    DISABLED("未开启", "未开启");
+    ALL("全部"),
+    ENABLED("已开启"),
+    ABNORMAL("异常"),
+    DISABLED("未开启");
 
     fun matches(state: HookBadgeState): Boolean = when (this) {
         ALL -> true
@@ -119,12 +124,11 @@ private enum class HomeFilterMode(
 }
 
 private enum class HomeSortMode(
-    val menuLabel: String,
-    val activeChipLabel: String?
+    val menuLabel: String
 ) {
-    DEFAULT("默认分组", null),
-    STATUS("状态优先", "状态"),
-    NAME("名称 A-Z", "名称")
+    DEFAULT("默认分组"),
+    STATUS("状态优先"),
+    NAME("名称 A-Z")
 }
 
 private fun HookBadgeState.sortRank(): Int = when (this) {
@@ -202,7 +206,6 @@ private enum class PowerMenuAction(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeAppsTab(
     env: HostEnvironmentSnapshot?,
@@ -224,56 +227,47 @@ internal fun HomeAppsTab(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val focusManager = LocalFocusManager.current
+    val haptics = rememberHyperHaptics()
     var pendingPowerAction by remember { mutableStateOf<PowerMenuAction?>(null) }
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
     var filterMode by rememberSaveable { mutableStateOf(HomeFilterMode.ALL) }
     var sortMode by rememberSaveable { mutableStateOf(HomeSortMode.DEFAULT) }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     val effectiveSegment = if (isFirstPartyOnly) 0 else selectedSegment.coerceIn(0, 1)
     val isSearching = searchQuery.trim().isNotEmpty()
     val isFilterOrSortActive = filterMode != HomeFilterMode.ALL || sortMode != HomeSortMode.DEFAULT
-    val activeListState = if (effectiveSegment == 1 && !isSearching) thirdPartyListState else systemListState
-    val isSearchPinned by remember(activeListState) {
-        derivedStateOf { activeListState.firstVisibleItemIndex >= 1 }
+    val activeListState = systemListState
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) {
+            isSearchExpanded = true
+        }
     }
-    val pinnedDividerAlpha by animateFloatAsState(
-        targetValue = if (isSearchPinned) 1f else 0f,
-        animationSpec = tween(180),
-        label = "searchPinnedDividerAlpha"
-    )
+
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) {
+            onSearchQueryChange("")
+        }
+        isSearchExpanded = false
+    }
+    val openSystemFeature: (String) -> Unit = { featureId ->
+        haptics.tap()
+        onOpenSystemFeature(featureId)
+    }
+    val openHostApp: (String) -> Unit = { packageName ->
+        haptics.tap()
+        onOpenHostApp(packageName)
+    }
+
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty()) {
+        closeSearch()
+    }
 
     LaunchedEffect(activeListState.isScrollInProgress) {
         if (activeListState.isScrollInProgress) {
             focusManager.clearFocus()
         }
-    }
-
-    val filterMenuEntry = remember(filterMode) {
-        DropdownEntry(
-            items = HomeFilterMode.entries.map { mode ->
-                DropdownItem(
-                    text = mode.menuLabel,
-                    selected = filterMode == mode,
-                    onClick = {
-                        focusManager.clearFocus()
-                        filterMode = mode
-                    }
-                )
-            }
-        )
-    }
-    val sortMenuEntry = remember(sortMode) {
-        DropdownEntry(
-            items = HomeSortMode.entries.map { mode ->
-                DropdownItem(
-                    text = mode.menuLabel,
-                    selected = sortMode == mode,
-                    onClick = {
-                        focusManager.clearFocus()
-                        sortMode = mode
-                    }
-                )
-            }
-        )
     }
 
     val powerMenuEntry = remember {
@@ -564,6 +558,22 @@ internal fun HomeAppsTab(
                     title = "HyperEnhanced",
                     scrollBehavior = scrollBehavior,
                     actions = {
+                        TopBarSearchAndFilterActions(
+                            isSearchExpanded = isSearchExpanded,
+                            onToggleSearch = {
+                                if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                            },
+                            filters = HomeFilterMode.entries,
+                            selectedFilter = filterMode,
+                            onSelectFilter = { filterMode = it },
+                            filterLabel = { it.menuLabel },
+                            sorts = HomeSortMode.entries,
+                            selectedSort = sortMode,
+                            onSelectSort = { sortMode = it },
+                            sortLabel = { it.menuLabel },
+                            isFilterOrSortActive = isFilterOrSortActive,
+                            onBeforeFilterAction = { focusManager.clearFocus() }
+                        )
                         OverlayIconDropdownMenu(
                             entry = powerMenuEntry,
                             renderInRootScaffold = false
@@ -586,19 +596,33 @@ internal fun HomeAppsTab(
                 )
             }
         ) { innerPadding ->
-            LazyColumn(
-                state = activeListState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = innerPadding.calculateTopPadding())
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = 8.dp,
-                    bottom = bottomNavPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "home_hero_card") {
+                ExpandableTopSearchBar(
+                    expanded = isSearchExpanded,
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    onSearch = { focusManager.clearFocus() },
+                    onClose = closeSearch,
+                    placeholder = if (isFirstPartyOnly) "搜索功能" else "搜索功能或应用"
+                )
+
+                LazyColumn(
+                    state = activeListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = bottomNavPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (!isSearchExpanded) {
+                        item(key = "home_hero_card") {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -617,7 +641,10 @@ internal fun HomeAppsTab(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable(onClick = onRefreshEnv)
+                                    .springPressClickable(
+                                        scaleDown = 0.985f,
+                                        onClick = onRefreshEnv
+                                    )
                                     .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                             ) {
@@ -679,7 +706,7 @@ internal fun HomeAppsTab(
                                 modifier = Modifier
                                     .width(104.dp)
                                     .fillMaxHeight()
-                                    .clickable {
+                                    .springPressClickable(scaleDown = 0.92f) {
                                         onToggleGlobalEnabled(!globalEnabled)
                                     }
                             ) {
@@ -694,68 +721,35 @@ internal fun HomeAppsTab(
                             }
                         }
                     }
+                    }
                 }
 
-                stickyHeader(key = "home_search_field") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
-                        Row(
+                if (!isFirstPartyOnly && !isSearching && !isSearchExpanded) {
+                    item(key = "home_segment_tabs") {
+                        HyperSlidingTabRow(
+                            tabs = HOME_SEGMENTS,
+                            selectedIndex = effectiveSegment,
+                            onSelect = { index -> selectedSegment = index },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            InputField(
-                                query = searchQuery,
-                                onQueryChange = onSearchQueryChange,
-                                onSearch = { focusManager.clearFocus() },
-                                expanded = false,
-                                onExpandedChange = {},
-                                label = if (isFirstPartyOnly) "搜索功能" else "搜索功能或应用",
-                                modifier = Modifier.weight(1f)
-                            )
-                            SearchActionCapsule(
-                                entry = filterMenuEntry,
-                                symbol = MiuixIcons.Symbol.Filter,
-                                activeLabel = filterMode.activeChipLabel,
-                                contentDescription = "筛选列表",
-                                isDark = isDark
-                            )
-                            SearchActionCapsule(
-                                entry = sortMenuEntry,
-                                symbol = MiuixIcons.Symbol.Sort1,
-                                activeLabel = sortMode.activeChipLabel,
-                                contentDescription = "排序列表",
-                                isDark = isDark
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.5.dp)
-                                .background(
-                                    MiuixTheme.colorScheme.onBackground.copy(
-                                        alpha = 0.08f * pinnedDividerAlpha
-                                    )
-                                )
+                                .padding(horizontal = 12.dp)
                         )
                     }
                 }
 
-                if (!isFirstPartyOnly && !isSearching) {
-                    item(key = "home_segment_tabs") {
-                        TabRowWithContour(
-                            tabs = HOME_SEGMENTS,
-                            selectedTabIndex = effectiveSegment,
-                            onTabSelected = { selectedSegment = it },
-                            maxWidth = 280.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
+                if (isFilterOrSortActive) {
+                    item(key = "home_active_filter_strip") {
+                        val activeLabel = listOfNotNull(
+                            if (filterMode != HomeFilterMode.ALL) "筛选：${filterMode.menuLabel}" else null,
+                            if (sortMode != HomeSortMode.DEFAULT) "排序：${sortMode.menuLabel}" else null
+                        ).joinToString(" · ")
+                        ActiveFilterStatusStrip(
+                            summaryText = activeLabel,
+                            showReset = true,
+                            onReset = {
+                                filterMode = HomeFilterMode.ALL
+                                sortMode = HomeSortMode.DEFAULT
+                            }
                         )
                     }
                 }
@@ -767,11 +761,12 @@ internal fun HomeAppsTab(
                                 message = if (isFilterOrSortActive) "当前搜索和筛选条件下无匹配项" else "未找到匹配的功能或应用",
                                 showReset = true,
                                 resetLabel = if (isFilterOrSortActive) "重置" else "清空搜索",
-                                onReset = {
-                                    onSearchQueryChange("")
-                                    filterMode = HomeFilterMode.ALL
-                                    sortMode = HomeSortMode.DEFAULT
-                                }
+                                        onReset = {
+                                            haptics.tick()
+                                            onSearchQueryChange("")
+                                            filterMode = HomeFilterMode.ALL
+                                            sortMode = HomeSortMode.DEFAULT
+                                        }
                             )
                         }
                     } else if (sortMode != HomeSortMode.DEFAULT) {
@@ -787,7 +782,7 @@ internal fun HomeAppsTab(
                                     filteredSystemFeatures.forEach { feature ->
                                         SystemFeatureRow(
                                             entry = feature,
-                                            onClick = { onOpenSystemFeature(feature.featureId) }
+                                            onClick = { openSystemFeature(feature.featureId) }
                                         )
                                     }
                                 }
@@ -804,7 +799,7 @@ internal fun HomeAppsTab(
                                     filteredPurifyApps.forEach { app ->
                                         HostAppRow(
                                             entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
+                                            onClick = { openHostApp(app.packageName) }
                                         )
                                     }
                                 }
@@ -821,7 +816,7 @@ internal fun HomeAppsTab(
                                     filteredMusicApps.forEach { app ->
                                         HostAppRow(
                                             entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
+                                            onClick = { openHostApp(app.packageName) }
                                         )
                                     }
                                 }
@@ -841,7 +836,7 @@ internal fun HomeAppsTab(
                                     items.forEach { feature ->
                                         SystemFeatureRow(
                                             entry = feature,
-                                            onClick = { onOpenSystemFeature(feature.featureId) }
+                                            onClick = { openSystemFeature(feature.featureId) }
                                         )
                                     }
                                 }
@@ -858,7 +853,7 @@ internal fun HomeAppsTab(
                                     filteredPurifyApps.forEach { app ->
                                         HostAppRow(
                                             entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
+                                            onClick = { openHostApp(app.packageName) }
                                         )
                                     }
                                 }
@@ -875,59 +870,7 @@ internal fun HomeAppsTab(
                                     filteredMusicApps.forEach { app ->
                                         HostAppRow(
                                             entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (effectiveSegment == 0) {
-                    if (filteredSystemFeatures.isEmpty()) {
-                        item(key = "sys_filter_empty") {
-                            HomeEmptyFilterCard(
-                                message = "当前条件下暂无匹配的系统功能",
-                                showReset = isFilterOrSortActive,
-                                onReset = {
-                                    filterMode = HomeFilterMode.ALL
-                                    sortMode = HomeSortMode.DEFAULT
-                                }
-                            )
-                        }
-                    } else if (sortMode != HomeSortMode.DEFAULT) {
-                        val sortedTitle = if (sortMode == HomeSortMode.STATUS) "按状态排序" else "按名称排序"
-                        item(key = "sys_sorted_title") {
-                            HyperSmallTitle(text = sortedTitle)
-                        }
-                        item(key = "sys_sorted_card") {
-                            HyperCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                            ) {
-                                filteredSystemFeatures.forEach { feature ->
-                                    SystemFeatureRow(
-                                        entry = feature,
-                                        onClick = { onOpenSystemFeature(feature.featureId) }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        groupedSystemFeatures.forEach { (group, items) ->
-                            item(key = "sys_title_${group.name}") {
-                                HyperSmallTitle(text = group.title)
-                            }
-                            item(key = "sys_card_${group.name}") {
-                                HyperCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp)
-                                ) {
-                                    items.forEach { feature ->
-                                        SystemFeatureRow(
-                                            entry = feature,
-                                            onClick = { onOpenSystemFeature(feature.featureId) }
+                                            onClick = { openHostApp(app.packageName) }
                                         )
                                     }
                                 }
@@ -935,58 +878,120 @@ internal fun HomeAppsTab(
                         }
                     }
                 } else {
-                    if (filteredPurifyApps.isEmpty() && filteredMusicApps.isEmpty()) {
-                        item(key = "third_party_empty") {
-                            HomeEmptyFilterCard(
-                                message = if (isFilterOrSortActive && (thirdPartyPurifyApps.isNotEmpty() || thirdPartyMusicApps.isNotEmpty())) {
-                                    "当前条件下暂无匹配的第三方应用"
-                                } else {
-                                    "未检测到已适配的第三方应用或音乐播放器"
-                                },
-                                showReset = isFilterOrSortActive && (thirdPartyPurifyApps.isNotEmpty() || thirdPartyMusicApps.isNotEmpty()),
-                                onReset = {
-                                    filterMode = HomeFilterMode.ALL
-                                    sortMode = HomeSortMode.DEFAULT
-                                }
-                            )
-                        }
-                    } else {
-                        if (filteredPurifyApps.isNotEmpty()) {
-                            item(key = "third_purify_title") { HyperSmallTitle(text = "应用净化") }
-                            item(key = "third_purify_card") {
-                                HyperCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp)
-                                ) {
-                                    filteredPurifyApps.forEach { app ->
-                                        HostAppRow(
-                                            entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
+                    item(key = "home_segment_content") {
+                        AnimatedContent(
+                            targetState = effectiveSegment,
+                            transitionSpec = {
+                                val direction = if (targetState > initialState) 1 else -1
+                                (slideInHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
+                                    direction * (width / 8)
+                                } + fadeIn(animationSpec = HyperMotion.EffectSpring)) togetherWith
+                                    (slideOutHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
+                                        -direction * (width / 8)
+                                    } + fadeOut(animationSpec = HyperMotion.EffectSpring)) using null
+                            },
+                            label = "homeSegmentTransition"
+                        ) { segment ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (segment == 0) {
+                                    if (filteredSystemFeatures.isEmpty()) {
+                                        HomeEmptyFilterCard(
+                                            message = "当前条件下暂无匹配的系统功能",
+                                            showReset = isFilterOrSortActive,
+                                            onReset = {
+                                                haptics.tick()
+                                                filterMode = HomeFilterMode.ALL
+                                                sortMode = HomeSortMode.DEFAULT
+                                            }
                                         )
+                                    } else if (sortMode != HomeSortMode.DEFAULT) {
+                                        val sortedTitle = if (sortMode == HomeSortMode.STATUS) "按状态排序" else "按名称排序"
+                                        HyperSmallTitle(text = sortedTitle)
+                                        HyperCard(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp)
+                                        ) {
+                                            filteredSystemFeatures.forEach { feature ->
+                                                SystemFeatureRow(
+                                                    entry = feature,
+                                                    onClick = { openSystemFeature(feature.featureId) }
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        groupedSystemFeatures.forEach { (group, items) ->
+                                            HyperSmallTitle(text = group.title)
+                                            HyperCard(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp)
+                                            ) {
+                                                items.forEach { feature ->
+                                                    SystemFeatureRow(
+                                                        entry = feature,
+                                                        onClick = { openSystemFeature(feature.featureId) }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                        }
-                        if (filteredMusicApps.isNotEmpty()) {
-                            item(key = "third_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
-                            item(key = "third_music_card") {
-                                HyperCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp)
-                                ) {
-                                    filteredMusicApps.forEach { app ->
-                                        HostAppRow(
-                                            entry = app,
-                                            onClick = { onOpenHostApp(app.packageName) }
+                                } else {
+                                    if (filteredPurifyApps.isEmpty() && filteredMusicApps.isEmpty()) {
+                                        HomeEmptyFilterCard(
+                                            message = if (isFilterOrSortActive && (thirdPartyPurifyApps.isNotEmpty() || thirdPartyMusicApps.isNotEmpty())) {
+                                                "当前条件下暂无匹配的第三方应用"
+                                            } else {
+                                                "未检测到已适配的第三方应用或音乐播放器"
+                                            },
+                                            showReset = isFilterOrSortActive && (thirdPartyPurifyApps.isNotEmpty() || thirdPartyMusicApps.isNotEmpty()),
+                                            onReset = {
+                                                haptics.tick()
+                                                filterMode = HomeFilterMode.ALL
+                                                sortMode = HomeSortMode.DEFAULT
+                                            }
                                         )
+                                    } else {
+                                        if (filteredPurifyApps.isNotEmpty()) {
+                                            HyperSmallTitle(text = "应用净化")
+                                            HyperCard(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp)
+                                            ) {
+                                                filteredPurifyApps.forEach { app ->
+                                                    HostAppRow(
+                                                        entry = app,
+                                                        onClick = { openHostApp(app.packageName) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (filteredMusicApps.isNotEmpty()) {
+                                            HyperSmallTitle(text = "超级歌词音乐应用")
+                                            HyperCard(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp)
+                                            ) {
+                                                filteredMusicApps.forEach { app ->
+                                                    HostAppRow(
+                                                        entry = app,
+                                                        onClick = { openHostApp(app.packageName) }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
         }
 
@@ -1020,6 +1025,11 @@ internal fun HomeAppsTab(
                     onClick = {
                         val action = pendingPowerAction
                         pendingPowerAction = null
+                        if (action == PowerMenuAction.REBOOT_DEVICE) {
+                            haptics.reject()
+                        } else if (action != null) {
+                            haptics.confirm()
+                        }
                         when (action) {
                             PowerMenuAction.RESTART_REGULAR_SCOPES -> onRestartRegularScopes()
                             PowerMenuAction.RESTART_SYSTEM_UI -> onRestartSystemUi()
@@ -1028,71 +1038,6 @@ internal fun HomeAppsTab(
                         }
                     },
                     modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchActionCapsule(
-    entry: DropdownEntry,
-    symbol: VariableSymbol,
-    activeLabel: String?,
-    contentDescription: String,
-    isDark: Boolean
-) {
-    val isActive = !activeLabel.isNullOrBlank()
-    val containerColor by animateColorAsState(
-        targetValue = if (isActive) {
-            MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-        } else {
-            MiuixTheme.colorScheme.surfaceContainerHigh
-        },
-        animationSpec = tween(200),
-        label = "searchCapsuleContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isActive) {
-            MiuixTheme.colorScheme.primary
-        } else {
-            MiuixTheme.colorScheme.onSurfaceContainerHigh
-        },
-        animationSpec = tween(200),
-        label = "searchCapsuleContent"
-    )
-
-    OverlayIconDropdownMenu(
-        entry = entry,
-        renderInRootScaffold = false,
-        backgroundColor = containerColor,
-        cornerRadius = 22.5.dp,
-        minHeight = 45.dp,
-        minWidth = 45.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 45.dp)
-                .widthIn(min = 45.dp)
-                .animateContentSize()
-                .padding(horizontal = if (isActive) 12.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Symbol(
-                symbol = symbol,
-                contentDescription = contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(if (isActive) 18.dp else 20.dp)
-            )
-            if (isActive) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = activeLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1
                 )
             }
         }
@@ -1159,14 +1104,20 @@ private fun SystemFeatureRow(
         else -> BasicComponentDefaults.summaryColor()
     }
 
+    val isHighRisk = entry.featureId == SystemFeatureIds.FINGERPRINT_CALIBRATION
+    val highRiskRowBg = if (isDark) Color(0xFF2E171A) else Color(0xFFFDF0F1)
+    val highRiskIconBg = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+    val highRiskFg = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+
     val (badgeBg, badgeFg) = badgeColors(entry.badgeState, isDark)
-    val iconTint = if (entry.isPlaceholder) {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    } else {
-        MiuixTheme.colorScheme.primary
+    val iconTint = when {
+        isHighRisk -> highRiskFg
+        entry.isPlaceholder -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        else -> MiuixTheme.colorScheme.primary
     }
 
     ArrowPreference(
+        modifier = if (isHighRisk) Modifier.background(highRiskRowBg) else Modifier,
         title = entry.displayName,
         summary = summaryText,
         summaryColor = summaryColor,
@@ -1176,7 +1127,7 @@ private fun SystemFeatureRow(
                     .padding(end = 6.dp)
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(neutralBadgeBg),
+                    .background(if (isHighRisk) highRiskIconBg else neutralBadgeBg),
                 contentAlignment = Alignment.Center
             ) {
                 Symbol(
@@ -1188,12 +1139,31 @@ private fun SystemFeatureRow(
             }
         },
         endActions = {
-            HyperStatusBadge(
-                text = entry.badgeText,
-                containerColor = badgeBg,
-                contentColor = badgeFg,
-                modifier = Modifier.widthIn(min = 42.dp)
-            )
+            if (isHighRisk) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HyperStatusBadge(
+                        text = "高风险",
+                        containerColor = highRiskIconBg,
+                        contentColor = highRiskFg
+                    )
+                    HyperStatusBadge(
+                        text = entry.badgeText,
+                        containerColor = badgeBg,
+                        contentColor = badgeFg,
+                        modifier = Modifier.widthIn(min = 42.dp)
+                    )
+                }
+            } else {
+                HyperStatusBadge(
+                    text = entry.badgeText,
+                    containerColor = badgeBg,
+                    contentColor = badgeFg,
+                    modifier = Modifier.widthIn(min = 42.dp)
+                )
+            }
         },
         onClick = onClick
     )

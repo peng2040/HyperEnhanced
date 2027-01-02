@@ -1,10 +1,8 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +47,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -60,6 +59,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -78,7 +78,6 @@ private val FILTER_APP_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IntentFilterAppsScreen(
     mode: String,
@@ -102,6 +101,7 @@ fun IntentFilterAppsScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -110,9 +110,20 @@ fun IntentFilterAppsScreen(
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != AppListFilter.USER || selectedSort != AppListSort.SELECTED_FIRST
 
-    BackHandler(enabled = searchQuery.isNotEmpty()) {
-        searchQuery = ""
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
+
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty()) {
+        closeSearch()
     }
 
     val appsState by produceState<List<FilterableAppItem>?>(
@@ -160,6 +171,22 @@ fun IntentFilterAppsScreen(
                         }
                     },
                     actions = {
+                        TopBarSearchAndFilterActions(
+                            isSearchExpanded = isSearchExpanded,
+                            onToggleSearch = {
+                                if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                            },
+                            filters = FILTER_APP_TABS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { selectedFilterName = it.name },
+                            filterLabel = { if (it == AppListFilter.SELECTED) "已屏蔽" else it.label },
+                            sorts = FILTER_APP_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = { selectedSortName = it.name },
+                            sortLabel = { it.label },
+                            isFilterOrSortActive = isFilterOrSortActive,
+                            onBeforeFilterAction = { focusManager.clearFocus() }
+                        )
                         IconButton(
                             onClick = {
                                 haptics.tap()
@@ -184,95 +211,94 @@ fun IntentFilterAppsScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .imePadding()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = 8.dp,
-                    bottom = paddingValues.calculateBottomPadding() + 28.dp
-                )
             ) {
-                item(key = "filter_intro") {
-                    HyperCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                ExpandableTopSearchBar(
+                    expanded = isSearchExpanded,
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = { focusManager.clearFocus() },
+                    onClose = closeSearch,
+                    placeholder = "搜索应用名或包名"
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 28.dp
+                    )
+                ) {
+                    if (!isSearchExpanded) {
+                        item(key = "filter_intro") {
+                            HyperCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
                             ) {
-                                Text(
-                                    text = "已屏蔽 ${selectedSet.size} 个应用",
-                                    style = MiuixTheme.textStyles.headline2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                                if (selectedSet.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { showClearDialog = true }
-                                            .semantics(mergeDescendants = true) { role = Role.Button }
-                                            .padding(horizontal = 10.dp),
-                                        contentAlignment = Alignment.Center
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "清空",
-                                            style = MiuixTheme.textStyles.footnote1,
+                                            text = "已屏蔽 ${selectedSet.size} 个应用",
+                                            style = MiuixTheme.textStyles.headline2,
                                             fontWeight = FontWeight.Medium,
-                                            color = MiuixTheme.colorScheme.primary
+                                            color = MiuixTheme.colorScheme.onSurface
                                         )
+                                        if (selectedSet.isNotEmpty()) {
+                                            CompactIconActionButton(
+                                                symbol = MiuixIcons.Symbol.Delete,
+                                                contentDescription = "清空屏蔽列表",
+                                                isDestructive = true,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    showClearDialog = true
+                                                }
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = description,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
                                 }
                             }
-                            Text(
-                                text = description,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
 
-                stickyHeader(key = "filter_bar") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
-                        AppListFilterBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onSearch = { focusManager.clearFocus() },
-                            filters = FILTER_APP_TABS,
-                            selectedFilter = selectedFilter,
-                            onSelectFilter = {
-                                haptics.tick()
-                                selectedFilterName = it.name
-                            },
-                            sorts = FILTER_APP_SORTS,
-                            selectedSort = selectedSort,
-                            onSelectSort = {
-                                haptics.tick()
-                                selectedSortName = it.name
-                            },
-                            resultCount = filteredApps.size,
-                            selectedFilterLabelOverride = "已屏蔽",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                    if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                        item(key = "filter_status_strip") {
+                            val filterText = if (selectedFilter == AppListFilter.SELECTED) "已屏蔽" else selectedFilter.label
+                            val summaryText = buildList {
+                                add("匹配 ${filteredApps.size} 项")
+                                if (selectedFilter != AppListFilter.USER) add("筛选：$filterText")
+                                if (selectedSort != AppListSort.SELECTED_FIRST) add("排序：${selectedSort.label}")
+                            }.joinToString(" · ")
+                            ActiveFilterStatusStrip(
+                                summaryText = summaryText,
+                                showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                                onReset = {
+                                    searchQuery = ""
+                                    selectedFilterName = AppListFilter.USER.name
+                                    selectedSortName = AppListSort.SELECTED_FIRST.name
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                     }
-                }
 
                 if (appsState == null) {
                     item(key = "filter_loading") {
@@ -386,6 +412,7 @@ fun IntentFilterAppsScreen(
                         }
                     }
                 }
+            }
             }
         }
 

@@ -15,6 +15,13 @@
 
 与功能架构规范配合阅读：[feature-development-spec.md](./feature-development-spec.md)。
 
+### 1.1 复杂 UI 改造 4 步协作闭环
+涉及复杂页面布局重构、视觉层级调整、导航结构变动或多方案交互权衡的 UI 改造，默认按以下 4 步闭环推进：
+1. **真机截屏诊断**：针对用户反馈“某页怪怪的”的页面，先结合真机截屏与源码列出具体视觉/交互病灶（挤窄、折行、叠字、割裂、热区不足等）。
+2. **HTML 多方案与微调对比**：动代码前，使用全局 `miuix-html-preview` Skill（紧凑 JSON spec + 共享模板，不重复手写 CSS/JS）输出「现状 vs 2~3 个备选方案」，默认支持浅/深色切换、关键交互态预设及**细节微调开关**（信息密度 / 卡片圆角 / 卡片描边等），供用户边点边拍板。
+3. **轻量真机手感验收**：按选定方案改完 Compose 后，优先通过 `:app-ui:installDebug` 轻量预览壳（或用户手动安装）在主力真机实测字体、圆角、深浅色、模糊、软键盘与侧滑返回手势。
+4. **原子提交 & 合批正式打包**：单页验透且 `:ui:shell:testDebugUnitTest` 零回归后再做原子化 Git 提交，并按需合批构建正式 `privateStable` APK。
+
 ---
 
 ## 2. 触控目标与手势规范（Hit Targets & Gestures）
@@ -56,6 +63,17 @@
 
 - **语义隔离**：严禁将高影响/破坏性动作放在弹窗左下角并命名为中性「全部关闭」等容易与「关闭弹窗」混淆的文案；弹窗底栏左侧应固定为「取消」或「关闭」。
 
+#### 3.2.1 高风险容器表面样式与入口防误触
+除了按钮配色分级，涉及底层挂载、系统关键协议、硬件/指纹校准、模块冲突与运行错误的高风险区域与入口，必须统一使用 [HyperCard.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCard.kt) 的语义表面样式（保持 `>= 4.5:1` 文本对比度，禁止仅靠颜色传达状态）：
+
+| 表面样式 | 浅色底 / 描边（`1.dp`） | 深色底 / 描边（`1.dp`） | 警示标题色（浅 / 深） | 典型场景 |
+|---|---|---|---|---|
+| `HyperCardSurfaceStyle.Danger` | `#FDF0F1` / `#D93025` (28%) | `#2E171A` / `#FF8A90` (32%) | `#B71C1C` / `#FF8A90` | 指纹校准顶部警示卡、解锁受保护系统核心 Scheme、Scheme 已解锁摘要、后端模块 `ERROR`/`VERSION_MISMATCH`、HMA-OSS / PIF 错误卡 |
+| `HyperCardSurfaceStyle.Warning` | `#FFF6E6` / `#B45309` (28%) | `#2D2212` / `#F5B94C` (32%) | `#7A4700` / `#F5B94C` | 指纹校准与回滚操作卡、`mounts.d` 挂载状态卡、独立版 SuperLyric 冲突提示卡、后端模块入口常态提示 |
+
+- **一级页入口防误触**：首页等一级列表中的高危功能入口（如「超声波指纹校准」），应在行背景、图标容器与前景色同步弱红突出，并叠加显式文字 `HyperStatusBadge("高风险")`，让用户在点入二级页前即可明确感知风险；`HyperCard` 选中态（`selected = true`）仍优先展示 `1.5.dp` 主题主色描边。
+- **独立拆分高危开关**：如「解锁受保护的系统核心 Scheme」必须从普通设置卡中拆出，单独置于 `HyperSmallTitle("高风险操作（慎用）")` 与 `HyperCardSurfaceStyle.Danger` 卡片中。
+
 ---
 
 ## 4. Hero 卡片、图标语义与信息密度（Apple HIG Clarity & M3 Expressive）
@@ -63,7 +81,7 @@
 ### 4.1 Hero 状态卡片结构
 - **精简固定 2 行主信息**：
   - 第 1 行：主状态标题（**禁止使用中圆点 `·` 拼接**，如 `已激活`、`部分激活`、`完全适配`）+ 同色系胶囊工作状态徽章 `HyperStatusBadge`（如 `工作中`、`已受限`、`已停止`、`未工作`、`未适配`、`待命中`）。
-  - 第 2 行：单行精简摘要（首页合并为 `ROOT · LSPosed API $lspApi` 或缺失项提示，移除冗余 `Rust Runtime` 行；详情页合并为 `版本 $ver` 或 `当前 $installed / 适配 $verified`）。
+  - 第 2 行：单行精简摘要（首页合并为 `ROOT · LSPosed API $lspApi` 或缺失项提示，移除冗余 `Rust Runtime` 行；详情页采用状态摘要型，如 `已开启 N 项增强 · 版本 $ver`、关闭态 `点击卡片开启总开关`、子项未开 `已启用总开关，请勾选下方子项`，不再在 Hero 卡片中展示适配版本号）。
 - **详情页异常区**：仅展示 **1 条核心原因** `statusHint`（无前缀圆点），移除冗长的 `LSPosed 已勾选：...` 列表。
 - **右侧水印图标统一**：[HyperStatusComponents.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperStatusComponents.kt) 中的 `HyperHeroWatermarkIcon` 对全部 5 种状态共用统一 `88.dp` 圆形外框（`5.5.dp` 描边）与 `44.dp` 内部符号尺寸（`OK` / `Close1` / `Power` / `Refresh` / 无外圈圆角感叹号 `!`）。
 
@@ -79,29 +97,30 @@
 
 ---
 
-## 5. 搜索栏、筛选排序与空态规范（Sticky Search & ContentUnavailable）
+## 5. 搜索栏、筛选排序与分段 Tab 规范（TopBar Collapse & Sliding Tabs）
 
-以 [HomeAppsTab.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/shell/HomeAppsTab.kt) 为全仓基准，所有包含搜索框的列表子页（`IntentFilterAppsScreen`、`IntentPinnedAppsScreen`、`SchemeManagerScreen`、`XiaoAiMusicSourcesScreen` 等）须统一遵守：
+### 5.1 全仓统一：TopAppBar 顶栏收纳模式
+主页（`HomeAppsTab`）与全部二级列表页（`SchemeManagerScreen`、`IntentFilterAppsScreen`、`IntentPinnedAppsScreen`、`HmaOssEditorScreens`、`XiaoAiMusicSourcesScreen`）统一复用 [AppPickerComponents.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/settings/AppPickerComponents.kt) 中的顶栏收纳组件套装：
+- **默认浏览态零割裂**：不在顶部说明卡/Hero 卡与内容之间常驻吸顶搜索栏。
+- **顶栏收纳入口（`TopBarSearchAndFilterActions`）**：搜索（`MiuixIcons.Symbol.Search`）与合并后的筛选/排序菜单（`OverlayIconDropdownMenu` + `MiuixIcons.Symbol.Filter`）收纳至 `TopAppBar` 右侧 `actions`，热区均 `>= 44.dp`。激活非默认筛选或排序时，图标切换主色底并叠加状态圆点。
+- **按需展开原生 `SearchBar`（`ExpandableTopSearchBar`）**：点击搜索图标后，在 `TopAppBar` 下方展开全宽原生 MIUIX `SearchBar` +「取消」按钮，并隐藏顶部摘要/Hero 卡以直达结果；必须接入 `BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty())`，确保侧滑返回先收起搜索栏。
+- **轻量状态条（`ActiveFilterStatusStrip`）**：仅当搜索态或筛选/排序非默认时，在列表上方展示一行主题色胶囊提示（含匹配数、当前筛选/排序）与一键「重置」按钮。
+- **无顶栏弹窗例外**：如 `CallerAppPickerDialog` 等无 `TopAppBar` 的弹窗继续复用内联 `AppListFilterBar` / `ListFilterSortBar`。
 
-1. **滑动吸顶冻结**：
-   - 将 `LazyColumn` 的顶栏避让放在 `Modifier.padding(top = innerPadding.calculateTopPadding())`，`contentPadding.top` 仅留呼吸间距（如 `8.dp`）。
-   - 搜索栏（及紧邻的筛选/排序控制条）放入 `stickyHeader`，外层包裹 `MiuixTheme.colorScheme.background` 实底背景；吸顶态底部渐显 `0.5.dp` 极淡分隔线以区分内容层级。
-2. **右侧筛选与排序胶囊**：
-   - 搜索栏占位文案保持简短（如 `"搜索功能或应用"`），避免窄屏挤压。
-   - 右侧胶囊与 `InputField`（`45.dp`）严格等高并保留 `heightIn(min = 45.dp)`，使用 MIUIX 原生 `OverlayIconDropdownMenu` + `DropdownItem(selected = ...)`。
-   - 默认态为 `45.dp` 圆形图标胶囊（`Filter` / `Sort1`），激活非默认项时平滑展开为带短文案的主题色浅底高亮胶囊（如 `异常`、`状态`）。
-3. **滚动收键盘与防跳滚**：
-   - 列表中统一添加：
-     ```kotlin
-     LaunchedEffect(listState.isScrollInProgress) {
-         if (listState.isScrollInProgress) {
-             focusManager.clearFocus()
-         }
-     }
-     ```
-   - 日志类页面（如 `DeveloperOptionsScreen`）的自动滚底逻辑必须仅在搜索词为空（`normalizedQuery.isEmpty()`）时触发，防止输入筛选词时强制将搜索框滚出视野。
-4. **可操作空态**：
-   - 因搜索或筛选无匹配结果时，必须提供一键恢复操作（复用 [AppPickerComponents.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/settings/AppPickerComponents.kt) 中的 `EmptyFilterResultCard` 或首页 `HomeEmptyFilterCard`）。
+### 5.2 分段 Tab 滑块规范（Dock 同源物理反馈）
+- 主页与二级页的分段 Tab 统一复用 [AppPickerComponents.kt](../ui/shell/src/main/kotlin/com/hyper/enhanced/ui/shell/settings/AppPickerComponents.kt) 中的 **`HyperSlidingTabRow`**（底层基于 MIUIX `GlassSegmentedTabRow`），支持与底部 Dock 栏一致的**按住跟手拖动、边缘弹簧拉伸形变、按压加深**及索引切换 `haptics.tick()` 反馈；配合内容区 `AnimatedContent` 方向性 Folme 物理弹簧切换（`HyperMotion.SpatialSpring` + `EffectSpring`）。
+
+### 5.3 通用要求：滚动收键盘与可操作空态
+- 列表中统一添加：
+  ```kotlin
+  LaunchedEffect(listState.isScrollInProgress) {
+      if (listState.isScrollInProgress) {
+          focusManager.clearFocus()
+      }
+  }
+  ```
+- 日志类页面（如 `DeveloperOptionsScreen`）的自动滚底逻辑必须仅在搜索词为空（`normalizedQuery.isEmpty()`）时触发，防止输入筛选词时强制将搜索框滚出视野。
+- 因搜索或筛选无匹配结果时，必须提供一键恢复操作（复用 `EmptyFilterResultCard` 或首页 `HomeEmptyFilterCard`）。
 
 ---
 
@@ -164,9 +183,10 @@
 3. [ ] 弹窗左下角未把危险动作伪装成「关闭 / 取消」。
 4. [ ] 浅/深色模式下文本与小字号状态徽章对比度均 `>= 4.5:1`，且无纯颜色传达状态。
 5. [ ] 重置默认图标统一为 `Refresh`（仅在值非默认时可点），未使用 `Next` 右箭头。
-6. [ ] 列表搜索栏已实现 `stickyHeader` 吸顶冻结、滚动自动收键盘、空态一键重置筛选/清空搜索。
+6. [ ] 主页与全部二级列表页已统一使用 TopAppBar 顶栏收纳搜索/筛选/排序（`TopBarSearchAndFilterActions` + `ExpandableTopSearchBar` + `ActiveFilterStatusStrip` + `BackHandler`）；无顶栏弹窗复用 `AppListFilterBar`；分段 Tab 统一使用支持 Dock 风格跟手拖动的 `HyperSlidingTabRow`。
 7. [ ] 含输入框的弹窗与 Sheet 已附加 `.imePadding()`；长文弹窗操作按钮已固定在滚动区外。
 8. [ ] 未保存编辑页与全屏覆盖态已接入 `BackHandler` 防静默丢失/误退 App。
 9. [ ] 紧邻文本的图标 `contentDescription = null`；`Slider`、折叠头、微调按钮语义完整；无裸露英文枚举。
 10. [ ] 触觉反馈按 `tap / tick / confirm / reject` 统一使用；无新增 deprecated API 告警。
 11. [ ] 全仓卡片统一使用自研 `HyperCard`（纯 Compose 自绘 + 常驻 `0.5.dp` 极细描边）；同级并列模块使用 `HyperEqualWidthCardRow` 等宽等高双列排布（无一上一下堆叠）；多按钮操作区严格 `2×N` 等宽对齐；含 3 个按钮的弹窗统一等宽通栏竖排（无“上 2 下 1”或锯齿排布）。
+12. [ ] 涉及复杂布局重构或多方案权衡的 UI 改造，开工前已提供可交互 HTML 视觉对比原型并获用户确认。

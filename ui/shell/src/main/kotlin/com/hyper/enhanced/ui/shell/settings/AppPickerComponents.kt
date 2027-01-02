@@ -1,7 +1,11 @@
 package com.hyper.enhanced.ui.shell.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,17 +35,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class AppListFilter(val label: String) {
@@ -109,6 +134,332 @@ internal fun rememberDebouncedQuery(query: String, delayMs: Long = 180L): String
 }
 
 @Composable
+internal fun TopBarSaveIconButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String = "保存"
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val activeBg = MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        backgroundColor = if (enabled) activeBg else Color.Unspecified,
+        cornerRadius = 22.dp,
+        minHeight = 44.dp,
+        minWidth = 44.dp
+    ) {
+        Symbol(
+            symbol = MiuixIcons.Symbol.Ok,
+            contentDescription = contentDescription,
+            tint = if (enabled) {
+                MiuixTheme.colorScheme.primary
+            } else {
+                MiuixTheme.colorScheme.onBackground.copy(alpha = 0.32f)
+            },
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}
+
+@Composable
+internal fun CompactIconActionButton(
+    symbol: VariableSymbol,
+    contentDescription: String,
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    tint: Color? = null,
+    containerColor: Color? = null,
+    onClick: () -> Unit
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val neutralBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    val resolvedBg = when {
+        !enabled -> neutralBg.copy(alpha = 0.05f)
+        containerColor != null -> containerColor
+        isDestructive -> if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+        else -> neutralBg
+    }
+    val resolvedTint = when {
+        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.40f)
+        tint != null -> tint
+        isDestructive -> if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+        else -> MiuixTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .springPressClickable(
+                enabled = enabled,
+                scaleDown = 0.90f,
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(resolvedBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Symbol(
+                symbol = symbol,
+                contentDescription = null,
+                tint = resolvedTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HyperSlidingTabRow(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberHyperHaptics()
+    val backdrop = rememberLayerBackdrop()
+    GlassSegmentedTabRow(
+        tabs = tabs,
+        selectedIndex = selectedIndex,
+        onSelect = { index ->
+            if (index != selectedIndex) {
+                haptics.tick()
+                onSelect(index)
+            }
+        },
+        backdrop = backdrop,
+        surfaceAlpha = 0f,
+        shadow = null,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun <F, S> TopBarSearchAndFilterActions(
+    isSearchExpanded: Boolean,
+    onToggleSearch: () -> Unit,
+    filters: List<F>,
+    selectedFilter: F,
+    onSelectFilter: (F) -> Unit,
+    filterLabel: (F) -> String,
+    sorts: List<S>,
+    selectedSort: S,
+    onSelectSort: (S) -> Unit,
+    sortLabel: (S) -> String,
+    isFilterOrSortActive: Boolean,
+    onBeforeFilterAction: () -> Unit = {}
+) {
+    val haptics = rememberHyperHaptics()
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val activeActionBg = MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+
+    val filterMenuEntry = remember(filters, selectedFilter, filterLabel) {
+        DropdownEntry(
+            items = filters.map { item ->
+                DropdownItem(
+                    text = filterLabel(item),
+                    selected = item == selectedFilter,
+                    onClick = {
+                        haptics.tick()
+                        onBeforeFilterAction()
+                        onSelectFilter(item)
+                    }
+                )
+            }
+        )
+    }
+    val sortMenuEntry = remember(sorts, selectedSort, sortLabel) {
+        DropdownEntry(
+            items = sorts.map { item ->
+                DropdownItem(
+                    text = sortLabel(item),
+                    selected = item == selectedSort,
+                    onClick = {
+                        haptics.tick()
+                        onBeforeFilterAction()
+                        onSelectSort(item)
+                    }
+                )
+            }
+        )
+    }
+    val menuEntries = remember(filterMenuEntry, sortMenuEntry, sorts) {
+        if (sorts.size > 1) listOf(filterMenuEntry, sortMenuEntry) else listOf(filterMenuEntry)
+    }
+
+    IconButton(
+        onClick = {
+            haptics.tap()
+            onToggleSearch()
+        },
+        backgroundColor = if (isSearchExpanded) activeActionBg else Color.Unspecified,
+        cornerRadius = 22.dp,
+        minHeight = 44.dp,
+        minWidth = 44.dp
+    ) {
+        Symbol(
+            symbol = MiuixIcons.Symbol.Search,
+            contentDescription = if (isSearchExpanded) "收起搜索" else "搜索",
+            tint = if (isSearchExpanded) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+    OverlayIconDropdownMenu(
+        entries = menuEntries,
+        renderInRootScaffold = false,
+        collapseOnSelection = true,
+        backgroundColor = if (isFilterOrSortActive) activeActionBg else Color.Unspecified,
+        cornerRadius = 22.dp,
+        minHeight = 44.dp,
+        minWidth = 44.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Symbol(
+                symbol = MiuixIcons.Symbol.Filter,
+                contentDescription = if (isFilterOrSortActive) "筛选与排序，已启用" else "筛选与排序",
+                tint = if (isFilterOrSortActive) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+                modifier = Modifier.size(21.dp)
+            )
+            if (isFilterOrSortActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MiuixTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExpandableTopSearchBar(
+    expanded: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClose: () -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberHyperHaptics()
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+        modifier = modifier
+    ) {
+        SearchBar(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            inputField = {
+                InputField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onSearch = { onSearch() },
+                    expanded = expanded,
+                    onExpandedChange = { next ->
+                        if (!next) onClose()
+                    },
+                    label = placeholder
+                )
+            },
+            outsideEndAction = {
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                        .padding(end = 8.dp)
+                        .clip(CircleShape)
+                        .springPressClickable(
+                            scaleDown = 0.90f,
+                            onHaptic = { haptics.tap() }
+                        ) {
+                            onClose()
+                        }
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "关闭搜索"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.Close1,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
+            expanded = expanded,
+            onExpandedChange = { next ->
+                if (!next) onClose()
+            }
+        ) {}
+    }
+}
+
+@Composable
+internal fun ActiveFilterStatusStrip(
+    summaryText: String,
+    showReset: Boolean,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberHyperHaptics()
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val stripBg = MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(stripBg)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = summaryText,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.primary
+            )
+        }
+        if (showReset) {
+            CompactIconActionButton(
+                symbol = MiuixIcons.Symbol.Reset,
+                contentDescription = "重置筛选与排序",
+                tint = MiuixTheme.colorScheme.primary,
+                onClick = {
+                    haptics.tick()
+                    onReset()
+                }
+            )
+        }
+    }
+}
+
+@Composable
 internal fun <F, S> ListFilterSortBar(
     query: String,
     onQueryChange: (String) -> Unit,
@@ -172,7 +523,7 @@ internal fun <F, S> ListFilterSortBar(
                     modifier = Modifier
                         .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable {
+                        .springPressClickable(scaleDown = 0.94f) {
                             val currentIdx = sorts.indexOf(selectedSort).coerceAtLeast(0)
                             onSelectSort(sorts[(currentIdx + 1) % sorts.size])
                         }

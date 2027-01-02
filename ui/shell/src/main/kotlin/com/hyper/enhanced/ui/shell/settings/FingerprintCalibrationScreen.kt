@@ -1,5 +1,11 @@
 package com.hyper.enhanced.ui.shell.settings
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,6 +16,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,8 +47,11 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FpCalibrationProfileView
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -48,11 +62,13 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -74,6 +90,7 @@ internal fun FingerprintCalibrationScreen(
     onClearRuntimeCache: () -> Unit,
     onRollbackToFactory: () -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteProfile by remember { mutableStateOf<FpCalibrationProfileView?>(null) }
@@ -85,6 +102,7 @@ internal fun FingerprintCalibrationScreen(
     val trimmedNewName = newProfileNameState.text.toString().trim()
 
     LaunchedEffect(Unit) {
+        delay(260L)
         onRefresh()
     }
 
@@ -101,7 +119,12 @@ internal fun FingerprintCalibrationScreen(
                     title = "超声波指纹校准",
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onBack()
+                            }
+                        ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Back,
                                 contentDescription = "返回",
@@ -111,12 +134,34 @@ internal fun FingerprintCalibrationScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = onRefresh, enabled = !state.isBusy) {
+                        val refreshRotation = if (state.isBusy) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "fpRefreshSpin")
+                            infiniteTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 900, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "fpRefreshAngle"
+                            ).value
+                        } else {
+                            0f
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onRefresh()
+                            },
+                            enabled = !state.isBusy
+                        ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
                                 contentDescription = "刷新",
                                 tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = refreshRotation }
                             )
                         }
                     }
@@ -133,6 +178,31 @@ internal fun FingerprintCalibrationScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                    HyperCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        style = HyperCardSurfaceStyle.Danger
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "高风险操作 · 涉及指纹校准参数",
+                                style = MiuixTheme.textStyles.headline2,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+                            )
+                            Text(
+                                text = "错误校准可能导致指纹解锁异常。本功能全程通过 Overlayfs 隔离保护物理 persist 分区，请务必确认隔离已激活后再进入原生校准，并随时保留出厂回滚能力。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                }
+
                 item { HyperSmallTitle(text = "传感器与隔离状态") }
 
                 item {
@@ -235,18 +305,29 @@ internal fun FingerprintCalibrationScreen(
                                     ProfileRow(
                                         profile = profile,
                                         enabled = canWrite,
-                                        onActivate = { onActivateProfile(profile.id) },
-                                        onDelete = { pendingDeleteProfile = profile }
+                                        onActivate = {
+                                            haptics.confirm()
+                                            onActivateProfile(profile.id)
+                                        },
+                                        onDelete = {
+                                            haptics.tap()
+                                            pendingDeleteProfile = profile
+                                        }
                                     )
                                 }
                             }
 
                             TextButton(
                                 text = "新建校准快照",
-                                onClick = { showCreateDialog = true },
+                                onClick = {
+                                    haptics.tap()
+                                    showCreateDialog = true
+                                },
                                 enabled = canWrite,
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                             )
                         }
                     }
@@ -258,7 +339,8 @@ internal fun FingerprintCalibrationScreen(
                     HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 12.dp),
+                        style = HyperCardSurfaceStyle.Warning
                     ) {
                         Column(
                             modifier = Modifier
@@ -273,29 +355,49 @@ internal fun FingerprintCalibrationScreen(
                             )
                             TextButton(
                                 text = "进入安全校准 (GFDelmarSetting)",
-                                onClick = onLaunchCalibration,
+                                onClick = {
+                                    haptics.tap()
+                                    onLaunchCalibration()
+                                },
                                 enabled = canWrite && state.fpOverlayActive,
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                             )
                             TextButton(
                                 text = "保存校准到当前快照 (sync)",
-                                onClick = onSyncCalibration,
+                                onClick = {
+                                    haptics.confirm()
+                                    onSyncCalibration()
+                                },
                                 enabled = canWrite && state.fpOverlayActive,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                             )
                             TextButton(
                                 text = "清理动态校准缓存（保留已录指纹）",
-                                onClick = { showClearCacheConfirm = true },
+                                onClick = {
+                                    haptics.tap()
+                                    showClearCacheConfirm = true
+                                },
                                 enabled = state.isGoodixUltrasonicSupported && !state.isBusy,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                             )
                             TextButton(
                                 text = "一键回滚出厂校准",
-                                onClick = { showRollbackConfirm = true },
+                                onClick = {
+                                    haptics.tap()
+                                    showRollbackConfirm = true
+                                },
                                 enabled = state.fpOverlayActive && !state.isBusy,
                                 colors = hyperDestructiveTextButtonColors(),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                             )
                         }
                     }
@@ -309,7 +411,10 @@ internal fun FingerprintCalibrationScreen(
             summary = "物理 persist 分区不会被修改，可随时一键回滚出厂状态",
             onDismissRequest = { showCreateDialog = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.imePadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -346,6 +451,7 @@ internal fun FingerprintCalibrationScreen(
                         val selected = trimmedNewName == suggestion
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (selected) {
@@ -355,9 +461,11 @@ internal fun FingerprintCalibrationScreen(
                                     }
                                 )
                                 .clickable {
+                                    haptics.tick()
                                     newProfileNameState.setTextAndPlaceCursorAtEnd(suggestion)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = suggestion,
@@ -388,6 +496,7 @@ internal fun FingerprintCalibrationScreen(
                         onClick = {
                             val name = trimmedNewName
                             if (name.isNotEmpty()) {
+                                haptics.confirm()
                                 onCreateProfile(name)
                                 showCreateDialog = false
                             }
@@ -419,7 +528,10 @@ internal fun FingerprintCalibrationScreen(
                     onClick = {
                         val target = pendingDeleteProfile
                         pendingDeleteProfile = null
-                        if (target != null) onDeleteProfile(target.id)
+                        if (target != null) {
+                            haptics.reject()
+                            onDeleteProfile(target.id)
+                        }
                     },
                     colors = hyperDestructiveTextButtonColors(),
                     modifier = Modifier.weight(1f)
@@ -445,10 +557,11 @@ internal fun FingerprintCalibrationScreen(
                 TextButton(
                     text = "确认清理",
                     onClick = {
+                        haptics.confirm()
                         showClearCacheConfirm = false
                         onClearRuntimeCache()
                     },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = hyperWarningTonalTextButtonColors(),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -472,6 +585,7 @@ internal fun FingerprintCalibrationScreen(
                 TextButton(
                     text = "回滚",
                     onClick = {
+                        haptics.reject()
                         showRollbackConfirm = false
                         onRollbackToFactory()
                     },
@@ -529,8 +643,10 @@ private fun ProfileRow(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
             TextButton(
                 text = if (profile.isActive) "重新挂载" else "激活此快照",
                 onClick = onActivate,
@@ -540,14 +656,18 @@ private fun ProfileRow(
                 } else {
                     ButtonDefaults.textButtonColorsPrimary()
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
             )
-            TextButton(
-                text = "删除",
-                onClick = onDelete,
+            CompactIconActionButton(
+                symbol = MiuixIcons.Symbol.Delete,
+                contentDescription = "删除快照 ${profile.name}",
                 enabled = enabled,
-                colors = hyperDestructiveTextButtonColors(),
-                modifier = Modifier.weight(0.55f)
+                isDestructive = true,
+                containerColor = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
+                tint = if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C),
+                onClick = onDelete
             )
         }
     }

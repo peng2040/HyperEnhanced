@@ -33,12 +33,13 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
+import com.hyper.enhanced.ui.shell.settings.TopBarSaveIconButton
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -159,15 +160,12 @@ internal fun PifEditorScreen(
                     }
                 },
                 actions = {
-                    TextButton(
-                        text = "保存",
+                    TopBarSaveIconButton(
                         enabled = hasUnsavedChanges && draftModel.fingerprint.isNotBlank() && !state.isBusy,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
                         onClick = {
                             haptics.confirm()
                             saveAndExit()
-                        },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        }
                     )
                 }
             )
@@ -198,11 +196,10 @@ internal fun PifEditorScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        TabRowWithContour(
+                        HyperSlidingTabRow(
                             tabs = listOf("pif.prop", "pif.json"),
-                            selectedTabIndex = if (selectedFormat == PifFormat.JSON) 1 else 0,
-                            onTabSelected = { idx ->
-                                haptics.tick()
+                            selectedIndex = if (selectedFormat == PifFormat.JSON) 1 else 0,
+                            onSelect = { idx ->
                                 selectedPath = if (idx == 1) {
                                     if (selectedPath.contains("playintegrityfix")) {
                                         PifConfigCodec.PIF_MODULE_CUSTOM_JSON_PATH
@@ -219,42 +216,27 @@ internal fun PifEditorScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val isModulePath = selectedPath.contains("playintegrityfix")
-                            TextButton(
-                                text = "/data/adb/",
-                                colors = if (!isModulePath) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                                onClick = {
-                                    haptics.tick()
-                                    selectedPath = if (selectedFormat == PifFormat.JSON) {
-                                        PifConfigCodec.DEFAULT_PIF_JSON_PATH
-                                    } else {
-                                        PifConfigCodec.DEFAULT_PIF_PROP_PATH
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                            TextButton(
-                                text = "PIF 模块目录",
-                                colors = if (isModulePath) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-                                onClick = {
-                                    haptics.tick()
-                                    selectedPath = if (selectedFormat == PifFormat.JSON) {
+                        val isModulePath = selectedPath.contains("playintegrityfix")
+                        HyperSlidingTabRow(
+                            tabs = listOf("/data/adb/", "PIF 模块目录"),
+                            selectedIndex = if (isModulePath) 1 else 0,
+                            onSelect = { idx ->
+                                selectedPath = if (idx == 1) {
+                                    if (selectedFormat == PifFormat.JSON) {
                                         PifConfigCodec.PIF_MODULE_CUSTOM_JSON_PATH
                                     } else {
                                         PifConfigCodec.PIF_MODULE_CUSTOM_PROP_PATH
                                     }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                            )
-                        }
+                                } else {
+                                    if (selectedFormat == PifFormat.JSON) {
+                                        PifConfigCodec.DEFAULT_PIF_JSON_PATH
+                                    } else {
+                                        PifConfigCodec.DEFAULT_PIF_PROP_PATH
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Text(
                             text = "写入目标：${pathOptions.getOrElse(selectedPathIndex) { selectedPath }}",
                             style = MiuixTheme.textStyles.footnote1,

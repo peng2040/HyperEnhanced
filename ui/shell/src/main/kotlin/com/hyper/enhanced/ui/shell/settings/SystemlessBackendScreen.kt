@@ -1,6 +1,13 @@
 package com.hyper.enhanced.ui.shell.settings
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,13 +15,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -23,9 +36,11 @@ import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.SystemlessMountEntryView
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -35,8 +50,10 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -50,40 +67,71 @@ internal fun SystemlessBackendScreen(
     onRefresh: () -> Unit,
     onApplyMounts: () -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
+    var showApplyConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        delay(260L)
         onRefresh()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = "后端模块管理",
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Back,
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = "后端模块管理",
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onBack()
+                            }
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Back,
+                                contentDescription = "返回",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    },
+                    actions = {
+                        val refreshRotation = if (state.isBusy) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "backendRefreshSpin")
+                            infiniteTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 900, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "backendRefreshAngle"
+                            ).value
+                        } else {
+                            0f
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onRefresh()
+                            },
+                            enabled = !state.isBusy
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Refresh,
+                                contentDescription = "刷新",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = refreshRotation }
+                            )
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = onRefresh, enabled = !state.isBusy) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.Refresh,
-                            contentDescription = "刷新",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
+                )
+            }
+        ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -97,10 +145,15 @@ internal fun SystemlessBackendScreen(
             item { HyperSmallTitle(text = "HE-systemless-API 健康总览") }
 
             item {
+                val healthCardStyle = when (state.zygisk.state) {
+                    ZygiskStatusModel.ERROR, ZygiskStatusModel.VERSION_MISMATCH -> HyperCardSurfaceStyle.Danger
+                    else -> HyperCardSurfaceStyle.Standard
+                }
                 HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 12.dp),
+                    style = healthCardStyle
                 ) {
                     Column(
                         modifier = Modifier
@@ -198,7 +251,8 @@ internal fun SystemlessBackendScreen(
                 HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 12.dp),
+                    style = HyperCardSurfaceStyle.Warning
                 ) {
                     Column(
                         modifier = Modifier
@@ -230,13 +284,51 @@ internal fun SystemlessBackendScreen(
 
                         TextButton(
                             text = if (state.isBusy) "处理中…" else "立即应用全部挂载 (apply)",
-                            onClick = onApplyMounts,
+                            onClick = {
+                                haptics.tap()
+                                showApplyConfirm = true
+                            },
                             enabled = state.moduleInstalled && !state.isBusy,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.fillMaxWidth()
+                            colors = hyperWarningTonalTextButtonColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                         )
                     }
                 }
+            }
+        }
+        }
+
+        OverlayDialog(
+            show = showApplyConfirm,
+            title = "立即应用全部挂载？",
+            summary = "将重新执行 HE-systemless-API 的 mounts.d 挂载规则（apply）。请确认规则配置无误后再继续。",
+            onDismissRequest = { showApplyConfirm = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showApplyConfirm = false },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                )
+                TextButton(
+                    text = "确认应用",
+                    colors = hyperWarningTonalTextButtonColors(),
+                    onClick = {
+                        haptics.confirm()
+                        showApplyConfirm = false
+                        onApplyMounts()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                )
             }
         }
     }

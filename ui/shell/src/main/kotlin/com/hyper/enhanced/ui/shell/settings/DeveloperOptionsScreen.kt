@@ -345,11 +345,10 @@ internal fun DeveloperOptionsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "section_switcher") {
-                    SegmentedModeSwitcher(
-                        labels = listOf("统一日志", "诊断矩阵"),
+                    HyperSlidingTabRow(
+                        tabs = listOf("统一日志", "诊断矩阵"),
                         selectedIndex = activeSection,
                         onSelect = { idx ->
-                            haptics.tick()
                             activeSection = idx
                         },
                         modifier = Modifier
@@ -430,15 +429,14 @@ internal fun DeveloperOptionsScreen(
                         SmallTitle(text = "三源日志查看", insideMargin = DevSmallTitleMargin)
                     }
                     item(key = "log_source_tabs") {
-                        SegmentedModeSwitcher(
-                            labels = listOf(
+                        HyperSlidingTabRow(
+                            tabs = listOf(
                                 "主进程 · ${diagnostics.logEntries.size}",
                                 "Root 审计 · ${diagnostics.auditEntries.size}",
                                 "宿主 logcat · ${hostLogcatLines.size}"
                             ),
                             selectedIndex = activeLogSource.ordinal,
                             onSelect = { idx ->
-                                haptics.tick()
                                 activeLogSource = LogSourceTab.entries[idx]
                             },
                             modifier = Modifier
@@ -974,7 +972,7 @@ internal fun DeveloperOptionsScreen(
                     text = "确认清空",
                     colors = hyperDestructiveTextButtonColors(),
                     onClick = {
-                        haptics.confirm()
+                        haptics.reject()
                         showClearBufferDialog = false
                         actions.onClearLogBuffer("ui_developer_options")
                     },
@@ -1158,46 +1156,6 @@ internal fun DeveloperOptionsScreen(
                         }
                     },
                     modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SegmentedModeSwitcher(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainer)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        labels.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .springPressClickable(scaleDown = 0.96f) { onSelect(idx) }
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (selected) MiuixTheme.colorScheme.primary else Color.Transparent
-                    )
-                    .padding(horizontal = 8.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

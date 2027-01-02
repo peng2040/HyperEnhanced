@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -79,7 +78,6 @@ private val HMA_APP_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HmaOssTemplateEditorScreen(
     templateName: String,
@@ -102,6 +100,7 @@ internal fun HmaOssTemplateEditorScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -111,21 +110,32 @@ internal fun HmaOssTemplateEditorScreen(
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != AppListFilter.USER || selectedSort != AppListSort.SELECTED_FIRST
+
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
     }
 
     val requestBack: () -> Unit = {
-        if (searchQuery.isNotEmpty()) {
-            searchQuery = ""
+        if (isSearchExpanded || searchQuery.isNotEmpty()) {
+            closeSearch()
         } else if (hasUnsavedChanges) {
             showExitDialog = true
         } else {
             onBack()
         }
     }
-    BackHandler(enabled = searchQuery.isNotEmpty() || hasUnsavedChanges, onBack = requestBack)
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty() || hasUnsavedChanges, onBack = requestBack)
 
     val appsState by produceState<List<FilterableAppItem>?>(
         initialValue = null,
@@ -174,6 +184,22 @@ internal fun HmaOssTemplateEditorScreen(
                     }
                 },
                 actions = {
+                    TopBarSearchAndFilterActions(
+                        isSearchExpanded = isSearchExpanded,
+                        onToggleSearch = {
+                            if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                        },
+                        filters = HMA_APP_TABS,
+                        selectedFilter = selectedFilter,
+                        onSelectFilter = { selectedFilterName = it.name },
+                        filterLabel = { it.label },
+                        sorts = HMA_APP_SORTS,
+                        selectedSort = selectedSort,
+                        onSelectSort = { selectedSortName = it.name },
+                        sortLabel = { it.label },
+                        isFilterOrSortActive = isFilterOrSortActive,
+                        onBeforeFilterAction = { focusManager.clearFocus() }
+                    )
                     IconButton(
                         onClick = {
                             haptics.tap()
@@ -188,56 +214,61 @@ internal fun HmaOssTemplateEditorScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    TextButton(
-                        text = "保存",
+                    TopBarSaveIconButton(
                         enabled = hasUnsavedChanges,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
                         onClick = {
                             haptics.confirm()
                             saveAndExit()
-                        },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        }
                     )
                 }
             )
         }
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
                 .padding(top = innerPadding.calculateTopPadding())
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            stickyHeader {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.background)
-                        .padding(bottom = 4.dp)
-                ) {
-                    AppListFilterBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        filters = HMA_APP_TABS,
-                        selectedFilter = selectedFilter,
-                        onSelectFilter = { selectedFilterName = it.name },
-                        sorts = HMA_APP_SORTS,
-                        selectedSort = selectedSort,
-                        onSelectSort = { selectedSortName = it.name },
-                        resultCount = filteredApps.size,
-                        searchPlaceholder = "搜索应用名或包名",
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
+            ExpandableTopSearchBar(
+                expanded = isSearchExpanded,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onSearch = { focusManager.clearFocus() },
+                onClose = closeSearch,
+                placeholder = "搜索应用名或包名"
+            )
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                    item(key = "hma_tpl_filter_strip") {
+                        val summaryText = buildList {
+                            add("匹配 ${filteredApps.size} 项")
+                            if (selectedFilter != AppListFilter.USER) add("筛选：${selectedFilter.label}")
+                            if (selectedSort != AppListSort.SELECTED_FIRST) add("排序：${selectedSort.label}")
+                        }.joinToString(" · ")
+                        ActiveFilterStatusStrip(
+                            summaryText = summaryText,
+                            showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                            onReset = {
+                                searchQuery = ""
+                                selectedFilterName = AppListFilter.USER.name
+                                selectedSortName = AppListSort.SELECTED_FIRST.name
+                            }
+                        )
+                    }
                 }
-            }
 
             item {
                 HyperCard(
@@ -288,6 +319,7 @@ internal fun HmaOssTemplateEditorScreen(
                 }
             }
         }
+        }
     }
 
     OverlayDialog(
@@ -335,7 +367,6 @@ internal fun HmaOssTemplateEditorScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HmaOssScopeManagerScreen(
     config: HmaOssConfigModel,
@@ -363,6 +394,7 @@ internal fun HmaOssScopeManagerScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -372,21 +404,32 @@ internal fun HmaOssScopeManagerScreen(
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != AppListFilter.USER || selectedSort != AppListSort.SELECTED_FIRST
+
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
     }
 
     val requestBack: () -> Unit = {
-        if (searchQuery.isNotEmpty()) {
-            searchQuery = ""
+        if (isSearchExpanded || searchQuery.isNotEmpty()) {
+            closeSearch()
         } else if (hasUnsavedChanges) {
             showExitDialog = true
         } else {
             onBack()
         }
     }
-    BackHandler(enabled = searchQuery.isNotEmpty() || hasUnsavedChanges, onBack = requestBack)
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty() || hasUnsavedChanges, onBack = requestBack)
 
     val appsState by produceState<List<FilterableAppItem>?>(
         initialValue = null,
@@ -446,6 +489,22 @@ internal fun HmaOssScopeManagerScreen(
                     }
                 },
                 actions = {
+                    TopBarSearchAndFilterActions(
+                        isSearchExpanded = isSearchExpanded,
+                        onToggleSearch = {
+                            if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                        },
+                        filters = HMA_APP_TABS,
+                        selectedFilter = selectedFilter,
+                        onSelectFilter = { selectedFilterName = it.name },
+                        filterLabel = { it.label },
+                        sorts = HMA_APP_SORTS,
+                        selectedSort = selectedSort,
+                        onSelectSort = { selectedSortName = it.name },
+                        sortLabel = { it.label },
+                        isFilterOrSortActive = isFilterOrSortActive,
+                        onBeforeFilterAction = { focusManager.clearFocus() }
+                    )
                     IconButton(
                         onClick = {
                             haptics.tap()
@@ -460,56 +519,61 @@ internal fun HmaOssScopeManagerScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    TextButton(
-                        text = "保存",
+                    TopBarSaveIconButton(
                         enabled = hasUnsavedChanges && targetTemplate.isNotEmpty(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
                         onClick = {
                             haptics.confirm()
                             saveAndExit()
-                        },
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        }
                     )
                 }
             )
         }
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
                 .padding(top = innerPadding.calculateTopPadding())
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            stickyHeader {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.background)
-                        .padding(bottom = 4.dp)
-                ) {
-                    AppListFilterBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { focusManager.clearFocus() },
-                        filters = HMA_APP_TABS,
-                        selectedFilter = selectedFilter,
-                        onSelectFilter = { selectedFilterName = it.name },
-                        sorts = HMA_APP_SORTS,
-                        selectedSort = selectedSort,
-                        onSelectSort = { selectedSortName = it.name },
-                        resultCount = filteredApps.size,
-                        searchPlaceholder = "搜索目标应用或包名",
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
+            ExpandableTopSearchBar(
+                expanded = isSearchExpanded,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onSearch = { focusManager.clearFocus() },
+                onClose = closeSearch,
+                placeholder = "搜索目标应用或包名"
+            )
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                    item(key = "hma_scope_filter_strip") {
+                        val summaryText = buildList {
+                            add("匹配 ${filteredApps.size} 项")
+                            if (selectedFilter != AppListFilter.USER) add("筛选：${selectedFilter.label}")
+                            if (selectedSort != AppListSort.SELECTED_FIRST) add("排序：${selectedSort.label}")
+                        }.joinToString(" · ")
+                        ActiveFilterStatusStrip(
+                            summaryText = summaryText,
+                            showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                            onReset = {
+                                searchQuery = ""
+                                selectedFilterName = AppListFilter.USER.name
+                                selectedSortName = AppListSort.SELECTED_FIRST.name
+                            }
+                        )
+                    }
                 }
-            }
 
             if (templateNames.isEmpty()) {
                 item {
@@ -601,6 +665,7 @@ internal fun HmaOssScopeManagerScreen(
                     }
                 }
             }
+        }
         }
     }
 

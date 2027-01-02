@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +49,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -61,8 +61,13 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.PageDown
+import top.yukonga.miuix.kmp.icon.symbol.PageUp
+import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Unpin
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -77,7 +82,6 @@ private val PINNED_CANDIDATE_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IntentPinnedAppsScreen(
     prefs: ModulePreferences,
@@ -92,6 +96,7 @@ fun IntentPinnedAppsScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.NAME_ASC.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -104,9 +109,20 @@ fun IntentPinnedAppsScreen(
         .getOrDefault(AppListSort.NAME_ASC)
         .let { if (it in PINNED_CANDIDATE_SORTS) it else AppListSort.NAME_ASC }
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != AppListFilter.USER || selectedSort != AppListSort.NAME_ASC
 
-    BackHandler(enabled = searchQuery.isNotEmpty()) {
-        searchQuery = ""
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
+
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty()) {
+        closeSearch()
     }
 
     val appsState by produceState<List<FilterableAppItem>?>(
@@ -161,6 +177,22 @@ fun IntentPinnedAppsScreen(
                         }
                     },
                     actions = {
+                        TopBarSearchAndFilterActions(
+                            isSearchExpanded = isSearchExpanded,
+                            onToggleSearch = {
+                                if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                            },
+                            filters = PINNED_CANDIDATE_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { selectedFilterName = it.name },
+                            filterLabel = { it.label },
+                            sorts = PINNED_CANDIDATE_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = { selectedSortName = it.name },
+                            sortLabel = { it.label },
+                            isFilterOrSortActive = isFilterOrSortActive,
+                            onBeforeFilterAction = { focusManager.clearFocus() }
+                        )
                         IconButton(
                             onClick = {
                                 haptics.tap()
@@ -185,65 +217,73 @@ fun IntentPinnedAppsScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .imePadding()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = 8.dp,
-                    bottom = paddingValues.calculateBottomPadding() + 28.dp
-                )
             ) {
-                item(key = "pinned_intro") {
-                    HyperCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                ExpandableTopSearchBar(
+                    expanded = isSearchExpanded,
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = { focusManager.clearFocus() },
+                    onClose = closeSearch,
+                    placeholder = "搜索应用名或包名"
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 28.dp
+                    )
+                ) {
+                    if (!isSearchExpanded) {
+                        item(key = "pinned_intro") {
+                            HyperCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
                             ) {
-                                Text(
-                                    text = "已置顶 ${pinnedList.size} 个应用",
-                                    style = MiuixTheme.textStyles.headline2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                                if (pinnedList.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { showClearDialog = true }
-                                            .semantics(mergeDescendants = true) { role = Role.Button }
-                                            .padding(horizontal = 10.dp),
-                                        contentAlignment = Alignment.Center
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "清空",
-                                            style = MiuixTheme.textStyles.footnote1,
+                                            text = "已置顶 ${pinnedList.size} 个应用",
+                                            style = MiuixTheme.textStyles.headline2,
                                             fontWeight = FontWeight.Medium,
-                                            color = MiuixTheme.colorScheme.primary
+                                            color = MiuixTheme.colorScheme.onSurface
                                         )
+                                        if (pinnedList.isNotEmpty()) {
+                                            CompactIconActionButton(
+                                                symbol = MiuixIcons.Symbol.Delete,
+                                                contentDescription = "清空置顶列表",
+                                                isDestructive = true,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    showClearDialog = true
+                                                }
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = "置顶列表按此处顺序优先排在系统分享面板与打开方式最前面，并覆盖系统默认的笔记/小爱/互传插队排序。未添加任何应用时不启用置顶 Hook。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
                                 }
                             }
-                            Text(
-                                text = "置顶列表按此处顺序优先排在系统分享面板与打开方式最前面，并覆盖系统默认的笔记/小爱/互传插队排序。未添加任何应用时不启用置顶 Hook。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
 
                 if (pinnedList.isNotEmpty()) {
                     item(key = "pinned_header") {
@@ -297,13 +337,11 @@ fun IntentPinnedAppsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SmallOrderActionButton(
-                                    text = "↑",
-                                    accessibilityLabel = "上移 $label",
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.PageUp,
+                                    contentDescription = "上移 $label",
                                     enabled = index > 0,
-                                    bg = neutralBadgeBg,
-                                    isDark = isDark,
                                     onClick = {
                                         haptics.tick()
                                         val next = pinnedList.toMutableList()
@@ -312,12 +350,10 @@ fun IntentPinnedAppsScreen(
                                         updatePinned(next)
                                     }
                                 )
-                                SmallOrderActionButton(
-                                    text = "↓",
-                                    accessibilityLabel = "下移 $label",
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.PageDown,
+                                    contentDescription = "下移 $label",
                                     enabled = index < pinnedList.lastIndex,
-                                    bg = neutralBadgeBg,
-                                    isDark = isDark,
                                     onClick = {
                                         haptics.tick()
                                         val next = pinnedList.toMutableList()
@@ -326,12 +362,9 @@ fun IntentPinnedAppsScreen(
                                         updatePinned(next)
                                     }
                                 )
-                                SmallOrderActionButton(
-                                    text = "移除",
-                                    accessibilityLabel = "移除 $label",
-                                    enabled = true,
-                                    bg = neutralBadgeBg,
-                                    isDark = isDark,
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.Unpin,
+                                    contentDescription = "取消置顶 $label",
                                     isDestructive = true,
                                     onClick = {
                                         haptics.tick()
@@ -351,30 +384,21 @@ fun IntentPinnedAppsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                stickyHeader(key = "pinned_filter_bar") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
-                        AppListFilterBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onSearch = { focusManager.clearFocus() },
-                            filters = PINNED_CANDIDATE_FILTERS,
-                            selectedFilter = selectedFilter,
-                            onSelectFilter = {
-                                haptics.tick()
-                                selectedFilterName = it.name
-                            },
-                            sorts = PINNED_CANDIDATE_SORTS,
-                            selectedSort = selectedSort,
-                            onSelectSort = {
-                                haptics.tick()
-                                selectedSortName = it.name
-                            },
-                            resultCount = candidateApps.size,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                    item(key = "pinned_filter_strip") {
+                        val summaryText = buildList {
+                            add("候选 ${candidateApps.size} 项")
+                            if (selectedFilter != AppListFilter.USER) add("筛选：${selectedFilter.label}")
+                            if (selectedSort != AppListSort.NAME_ASC) add("排序：${selectedSort.label}")
+                        }.joinToString(" · ")
+                        ActiveFilterStatusStrip(
+                            summaryText = summaryText,
+                            showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                            onReset = {
+                                searchQuery = ""
+                                selectedFilterName = AppListFilter.USER.name
+                                selectedSortName = AppListSort.NAME_ASC.name
+                            }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                     }
@@ -456,21 +480,22 @@ fun IntentPinnedAppsScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(neutralBadgeBg)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(neutralBadgeBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "置顶",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.primary
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Pin,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
                 }
+            }
             }
         }
 
@@ -533,54 +558,6 @@ private fun AppIconBadge(
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SmallOrderActionButton(
-    text: String,
-    accessibilityLabel: String,
-    enabled: Boolean,
-    bg: Color,
-    isDark: Boolean,
-    isDestructive: Boolean = false,
-    onClick: () -> Unit
-) {
-    val containerColor = when {
-        !enabled -> bg.copy(alpha = 0.06f)
-        isDestructive -> if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
-        else -> bg
-    }
-    val textColor = when {
-        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-        isDestructive -> if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
-        else -> MiuixTheme.colorScheme.onSurface
-    }
-    Box(
-        modifier = Modifier
-            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = accessibilityLabel
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(containerColor)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = textColor
             )
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -54,6 +55,7 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
+import com.hyper.enhanced.ui.shell.settings.TopBarSaveIconButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -235,7 +237,12 @@ fun SystemUiIconPositionScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showResetDialog = true }) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                showResetDialog = true
+                            }
+                        ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Refresh,
                                 contentDescription = "重置默认顺序",
@@ -243,12 +250,12 @@ fun SystemUiIconPositionScreen(
                                 modifier = Modifier.size(21.dp)
                             )
                         }
-                        TextButton(
-                            text = "保存",
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        TopBarSaveIconButton(
                             enabled = hasUnsavedChanges,
-                            onClick = ::saveAndExit,
-                            modifier = Modifier.padding(end = 6.dp)
+                            onClick = {
+                                haptics.confirm()
+                                saveAndExit()
+                            }
                         )
                     }
                 )
@@ -454,7 +461,7 @@ fun SystemUiIconPositionScreen(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TextButton(
                     text = "保存并退出",
@@ -463,28 +470,29 @@ fun SystemUiIconPositionScreen(
                         showUnsavedExitDialog = false
                         saveAndExit()
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showUnsavedExitDialog = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "放弃更改",
-                        colors = hyperWarningTonalTextButtonColors(),
-                        onClick = {
-                            showUnsavedExitDialog = false
-                            haptics.reject()
-                            onBack()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                TextButton(
+                    text = "放弃更改",
+                    colors = hyperWarningTonalTextButtonColors(),
+                    onClick = {
+                        showUnsavedExitDialog = false
+                        haptics.reject()
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                )
+                TextButton(
+                    text = "取消",
+                    onClick = { showUnsavedExitDialog = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                )
             }
         }
     }

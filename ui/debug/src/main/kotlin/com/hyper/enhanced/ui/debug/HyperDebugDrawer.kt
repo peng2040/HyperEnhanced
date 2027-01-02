@@ -433,7 +433,7 @@ private fun TemplateControlsSection(
                 colors = hyperDestructiveTextButtonColors(),
                 onClick = {
                     showResetAllDialog = false
-                    haptics.confirm()
+                    haptics.reject()
                     controller.resetAll()
                 },
                 modifier = Modifier.weight(1f)

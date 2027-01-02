@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.design.motion.HyperMotion
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -69,6 +70,7 @@ fun NativePickerSheetFrame(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var shown by remember { mutableStateOf(false) }
@@ -152,6 +154,7 @@ fun NativePickerSheetFrame(
                             },
                             onDragStopped = { velocity ->
                                 if (dragOffsetY >= dismissThresholdPx || velocity > 900f) {
+                                    haptics.tap()
                                     requestDismiss()
                                 } else {
                                     dragOffsetY = 0f

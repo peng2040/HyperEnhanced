@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,9 +50,11 @@ import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SchemeRuleAction
 import com.hyper.enhanced.data.api.SchemeRuleEntry
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -169,7 +170,6 @@ internal fun filterAndSortSchemes(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SchemeManagerScreen(
     prefs: ModulePreferences,
@@ -185,6 +185,7 @@ fun SchemeManagerScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(SchemeListFilter.ALL.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(SchemeListSort.CONFIGURED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -195,9 +196,20 @@ fun SchemeManagerScreen(
     val selectedSort = runCatching { SchemeListSort.valueOf(selectedSortName) }
         .getOrDefault(SchemeListSort.CONFIGURED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != SchemeListFilter.ALL || selectedSort != SchemeListSort.CONFIGURED_FIRST
 
-    BackHandler(enabled = searchQuery.isNotEmpty()) {
-        searchQuery = ""
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
+
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty()) {
+        closeSearch()
     }
 
     val schemesState by produceState<List<RegisteredSchemeItem>?>(
@@ -206,6 +218,9 @@ fun SchemeManagerScreen(
         key2 = refreshToken
     ) {
         value = null
+        if (refreshToken == 0) {
+            delay(260L)
+        }
         value = runCatching { onScanSchemes() }.getOrDefault(emptyList())
     }
 
@@ -247,6 +262,22 @@ fun SchemeManagerScreen(
                         }
                     },
                     actions = {
+                        TopBarSearchAndFilterActions(
+                            isSearchExpanded = isSearchExpanded,
+                            onToggleSearch = {
+                                if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                            },
+                            filters = SCHEME_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { selectedFilterName = it.name },
+                            filterLabel = { it.label },
+                            sorts = SCHEME_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = { selectedSortName = it.name },
+                            sortLabel = { it.label },
+                            isFilterOrSortActive = isFilterOrSortActive,
+                            onBeforeFilterAction = { focusManager.clearFocus() }
+                        )
                         IconButton(
                             onClick = {
                                 haptics.tap()
@@ -271,80 +302,89 @@ fun SchemeManagerScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .imePadding()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = 8.dp,
-                    bottom = paddingValues.calculateBottomPadding() + 28.dp
-                )
             ) {
-                item(key = "scheme_summary_card") {
-                    val total = schemesState?.size
-                    val configured = irPrefs.configuredSchemeRuleCount()
-                    val lockHint = if (irPrefs.allowProtectedSystemSchemes) {
-                        "已解锁受保护的系统核心 Scheme，修改前请确认影响。"
-                    } else {
-                        "受保护的系统核心 Scheme 已锁定，防止误拦截影响通话、安装与文件打开。"
-                    }
-                    HyperCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = if (total == null) "正在扫描本机已注册 Scheme…" else "已扫描 $total 个协议 · 已配置 $configured 条规则",
-                                style = MiuixTheme.textStyles.headline2,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = lockHint,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                ExpandableTopSearchBar(
+                    expanded = isSearchExpanded,
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = { focusManager.clearFocus() },
+                    onClose = closeSearch,
+                    placeholder = "搜索协议名、应用名、包名或策略"
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 28.dp
+                    )
+                ) {
+                    if (!isSearchExpanded) {
+                        item(key = "scheme_summary_card") {
+                            val total = schemesState?.size
+                            val configured = irPrefs.configuredSchemeRuleCount()
+                            val isUnlocked = irPrefs.allowProtectedSystemSchemes
+                            val lockHint = if (isUnlocked) {
+                                "已解锁受保护的系统核心 Scheme，修改前请确认影响。"
+                            } else {
+                                "受保护的系统核心 Scheme 已锁定，防止误拦截影响通话、安装与文件打开。"
+                            }
+                            HyperCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp),
+                                style = if (isUnlocked) HyperCardSurfaceStyle.Danger else HyperCardSurfaceStyle.Standard
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = if (total == null) "正在扫描本机已注册 Scheme…" else "已扫描 $total 个协议 · 已配置 $configured 条规则",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isUnlocked) {
+                                            if (isDark) Color(0xFFFF8A90) else Color(0xFFB71C1C)
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    Text(
+                                        text = lockHint,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
 
-                stickyHeader(key = "scheme_search") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
-                        ListFilterSortBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onSearch = { focusManager.clearFocus() },
-                            filters = SCHEME_FILTERS,
-                            selectedFilter = selectedFilter,
-                            onSelectFilter = { filter ->
-                                haptics.tick()
-                                selectedFilterName = filter.name
-                            },
-                            filterLabel = { it.label },
-                            sorts = SCHEME_SORTS,
-                            selectedSort = selectedSort,
-                            onSelectSort = { sort ->
-                                haptics.tick()
-                                selectedSortName = sort.name
-                            },
-                            sortLabel = { it.label },
-                            resultCount = filteredSchemes.size,
-                            searchPlaceholder = "搜索协议名、应用名、包名或策略",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                    if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                        item(key = "scheme_filter_strip") {
+                            val summaryText = buildList {
+                                add("匹配 ${filteredSchemes.size} 项")
+                                if (selectedFilter != SchemeListFilter.ALL) add("筛选：${selectedFilter.label}")
+                                if (selectedSort != SchemeListSort.CONFIGURED_FIRST) add("排序：${selectedSort.label}")
+                            }.joinToString(" · ")
+                            ActiveFilterStatusStrip(
+                                summaryText = summaryText,
+                                showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                                onReset = {
+                                    searchQuery = ""
+                                    selectedFilterName = SchemeListFilter.ALL.name
+                                    selectedSortName = SchemeListSort.CONFIGURED_FIRST.name
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                     }
-                }
 
                 if (schemesState == null) {
                     item(key = "scheme_loading") {
@@ -437,6 +477,7 @@ fun SchemeManagerScreen(
                         )
                     }
                 }
+            }
             }
         }
 

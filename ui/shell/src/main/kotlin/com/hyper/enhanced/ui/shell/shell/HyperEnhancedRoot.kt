@@ -243,7 +243,7 @@ fun HyperEnhancedRoot(
                                             state = pagerState,
                                             userScrollEnabled = false,
                                             modifier = Modifier.fillMaxSize(),
-                                            beyondViewportPageCount = 3
+                                            beyondViewportPageCount = 1
                                         ) { tab ->
                                             when (tab) {
                                                 0 -> HomeAppsTab(

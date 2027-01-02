@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +29,9 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
+import com.hyper.enhanced.design.HyperStatusBadge
+import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -55,7 +60,9 @@ internal fun SettingsTab(
     onOpenDebugDrawer: () -> Unit = {},
     onGrantPermissionsRoot: () -> Unit
 ) {
+    val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     var showGrantConfirm by remember { mutableStateOf(false) }
     val showDeveloperSection = remember(buildInfo, prefs.developerOptionsUnlocked) {
         isDeveloperOptionsVisible(buildInfo, prefs)
@@ -84,7 +91,14 @@ internal fun SettingsTab(
                     title = "设置",
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        IconButton(onClick = { showGrantConfirm = true }) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                showGrantConfirm = true
+                            },
+                            minWidth = 44.dp,
+                            minHeight = 44.dp
+                        ) {
                             Symbol(
                                 symbol = MiuixIcons.Symbol.Key,
                                 contentDescription = "补齐权限",
@@ -118,7 +132,10 @@ internal fun SettingsTab(
                         ArrowPreference(
                             title = "主题设置",
                             summary = themeSummary,
-                            onClick = onOpenThemeSettings
+                            onClick = {
+                                haptics.tap()
+                                onOpenThemeSettings()
+                            }
                         )
                     }
                 }
@@ -129,23 +146,56 @@ internal fun SettingsTab(
                     val activeMountCount = systemlessBackend.mountEntries.count { it.active }
                     val backendSummary = buildList {
                         add(if (systemlessBackend.moduleInstalled) "HE-systemless-API ${systemlessBackend.moduleVersion}" else "HE-systemless-API")
-                        when (systemlessBackend.zygisk.state) {
-                            ZygiskStatusModel.ACTIVE -> add("Zygisk 已激活")
-                            ZygiskStatusModel.VERSION_MISMATCH -> add("Zygisk 版本不匹配")
-                            ZygiskStatusModel.ERROR -> add("Zygisk 异常")
-                            ZygiskStatusModel.NOT_INSTALLED -> if (!systemlessBackend.moduleInstalled) add("未检测到模块") else add("Zygisk 待激活")
-                        }
                         if (activeMountCount > 0) add("${activeMountCount} 项挂载")
                     }.joinToString(" · ")
+                    val (badgeText, badgeBg, badgeFg) = when (systemlessBackend.zygisk.state) {
+                        ZygiskStatusModel.ACTIVE -> if (isDark) {
+                            Triple("已激活", Color(0xFF1D3D27), Color(0xFF4ADE80))
+                        } else {
+                            Triple("已激活", Color(0xFFE6F4EA), Color(0xFF145E26))
+                        }
+                        ZygiskStatusModel.VERSION_MISMATCH -> if (isDark) {
+                            Triple("版本不匹配", Color(0xFF362814), Color(0xFFF5B94C))
+                        } else {
+                            Triple("版本不匹配", Color(0xFFFFF1DB), Color(0xFF7A4700))
+                        }
+                        ZygiskStatusModel.ERROR -> if (isDark) {
+                            Triple("异常", Color(0xFF3F1D21), Color(0xFFFF8A90))
+                        } else {
+                            Triple("异常", Color(0xFFFDECEE), Color(0xFFB71C1C))
+                        }
+                        ZygiskStatusModel.NOT_INSTALLED -> if (!systemlessBackend.moduleInstalled) {
+                            if (isDark) Triple("未安装", Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.65f))
+                            else Triple("未安装", Color.Black.copy(alpha = 0.06f), Color(0xFF525866))
+                        } else {
+                            if (isDark) Triple("待激活", Color(0xFF362814), Color(0xFFF5B94C))
+                            else Triple("待激活", Color(0xFFFFF1DB), Color(0xFF7A4700))
+                        }
+                    }
+                    val backendCardStyle = when (systemlessBackend.zygisk.state) {
+                        ZygiskStatusModel.ERROR, ZygiskStatusModel.VERSION_MISMATCH -> HyperCardSurfaceStyle.Danger
+                        else -> HyperCardSurfaceStyle.Warning
+                    }
                     HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 12.dp),
+                        style = backendCardStyle
                     ) {
                         ArrowPreference(
                             title = "后端模块管理",
                             summary = backendSummary,
-                            onClick = onOpenSystemlessBackend
+                            endActions = {
+                                HyperStatusBadge(
+                                    text = badgeText,
+                                    containerColor = badgeBg,
+                                    contentColor = badgeFg
+                                )
+                            },
+                            onClick = {
+                                haptics.tap()
+                                onOpenSystemlessBackend()
+                            }
                         )
                     }
                 }
@@ -166,12 +216,18 @@ internal fun SettingsTab(
                             ArrowPreference(
                                 title = "开发者选项",
                                 summary = devSummary,
-                                onClick = onOpenDeveloperOptions
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenDeveloperOptions()
+                                }
                             )
                             ArrowPreference(
                                 title = "打开诊断抽屉",
                                 summary = "随时拉起完整健康诊断与调试抽屉",
-                                onClick = onOpenDebugDrawer
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenDebugDrawer()
+                                }
                             )
                         }
                     }
@@ -202,6 +258,7 @@ internal fun SettingsTab(
                     text = "确认授权",
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
+                        haptics.confirm()
                         showGrantConfirm = false
                         onGrantPermissionsRoot()
                     },

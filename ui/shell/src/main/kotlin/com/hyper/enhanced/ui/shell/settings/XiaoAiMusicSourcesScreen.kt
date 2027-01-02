@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,6 +63,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -80,7 +80,6 @@ private val MUSIC_SOURCE_SORTS = listOf(
     AppListSort.PACKAGE_ASC
 )
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun XiaoAiMusicSourcesScreen(
     prefs: ModulePreferences,
@@ -94,6 +93,7 @@ fun XiaoAiMusicSourcesScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
     var selectedFilterName by rememberSaveable { mutableStateOf(AppListFilter.USER.name) }
     var selectedSortName by rememberSaveable { mutableStateOf(AppListSort.SELECTED_FIRST.name) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -102,9 +102,20 @@ fun XiaoAiMusicSourcesScreen(
     val selectedFilter = runCatching { AppListFilter.valueOf(selectedFilterName) }.getOrDefault(AppListFilter.USER)
     val selectedSort = runCatching { AppListSort.valueOf(selectedSortName) }.getOrDefault(AppListSort.SELECTED_FIRST)
     val debouncedQuery = rememberDebouncedQuery(searchQuery)
+    val isFilterOrSortActive = selectedFilter != AppListFilter.USER || selectedSort != AppListSort.SELECTED_FIRST
 
-    BackHandler(enabled = searchQuery.isNotEmpty()) {
-        searchQuery = ""
+    val closeSearch = {
+        focusManager.clearFocus()
+        if (searchQuery.isNotEmpty()) searchQuery = ""
+        isSearchExpanded = false
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) isSearchExpanded = true
+    }
+
+    BackHandler(enabled = isSearchExpanded || searchQuery.isNotEmpty()) {
+        closeSearch()
     }
 
     val appsState by produceState<List<MusicAppCandidate>?>(
@@ -174,6 +185,22 @@ fun XiaoAiMusicSourcesScreen(
                         }
                     },
                     actions = {
+                        TopBarSearchAndFilterActions(
+                            isSearchExpanded = isSearchExpanded,
+                            onToggleSearch = {
+                                if (isSearchExpanded) closeSearch() else isSearchExpanded = true
+                            },
+                            filters = MUSIC_SOURCE_FILTERS,
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { selectedFilterName = it.name },
+                            filterLabel = { if (it == AppListFilter.SELECTED) "已启用" else it.label },
+                            sorts = MUSIC_SOURCE_SORTS,
+                            selectedSort = selectedSort,
+                            onSelectSort = { selectedSortName = it.name },
+                            sortLabel = { it.label },
+                            isFilterOrSortActive = isFilterOrSortActive,
+                            onBeforeFilterAction = { focusManager.clearFocus() }
+                        )
                         IconButton(
                             onClick = {
                                 haptics.tap()
@@ -198,95 +225,94 @@ fun XiaoAiMusicSourcesScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .imePadding()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = 8.dp,
-                    bottom = paddingValues.calculateBottomPadding() + 28.dp
-                )
             ) {
-                item(key = "intro") {
-                    HyperCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        insideMargin = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (hasManualOverrides) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "已手动补充 ${prefs.xiaoAiMusicIncludePackages.size} · 排除 ${prefs.xiaoAiMusicExcludePackages.size}",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MiuixTheme.colorScheme.onSurface
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { showResetDialog = true }
-                                            .semantics(mergeDescendants = true) { role = Role.Button }
-                                            .padding(horizontal = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "恢复默认",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MiuixTheme.colorScheme.primary
-                                        )
+                ExpandableTopSearchBar(
+                    expanded = isSearchExpanded,
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = { focusManager.clearFocus() },
+                    onClose = closeSearch,
+                    placeholder = "搜索应用名或包名"
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = paddingValues.calculateBottomPadding() + 28.dp
+                    )
+                ) {
+                    if (!isSearchExpanded) {
+                        item(key = "intro") {
+                            HyperCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (hasManualOverrides) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "已手动补充 ${prefs.xiaoAiMusicIncludePackages.size} · 排除 ${prefs.xiaoAiMusicExcludePackages.size}",
+                                                style = MiuixTheme.textStyles.footnote1,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MiuixTheme.colorScheme.onSurface
+                                            )
+                                            CompactIconActionButton(
+                                                symbol = MiuixIcons.Symbol.Reset,
+                                                contentDescription = "恢复默认识别名单",
+                                                tint = MiuixTheme.colorScheme.primary,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    showResetDialog = true
+                                                }
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = "自动识别声明了 MediaSessionService、MediaBrowserService 或音频播放能力的本机应用（如 MD3music），官方 5 家合作应用仍由超级小爱原生列表管理。调整后将自动同步配置，重启超级小爱即可生效。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
                                 }
                             }
-                            Text(
-                                text = "自动识别声明了 MediaSessionService、MediaBrowserService 或音频播放能力的本机应用（如 MD3music），官方 5 家合作应用仍由超级小爱原生列表管理。调整后将自动同步配置，重启超级小爱即可生效。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
 
-                stickyHeader(key = "filter_bar") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.background)
-                    ) {
-                        AppListFilterBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onSearch = { focusManager.clearFocus() },
-                            filters = MUSIC_SOURCE_FILTERS,
-                            selectedFilter = selectedFilter,
-                            onSelectFilter = {
-                                haptics.tick()
-                                selectedFilterName = it.name
-                            },
-                            sorts = MUSIC_SOURCE_SORTS,
-                            selectedSort = selectedSort,
-                            onSelectSort = {
-                                haptics.tick()
-                                selectedSortName = it.name
-                            },
-                            resultCount = filteredOtherApps.size,
-                            selectedFilterLabelOverride = "已启用",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                    if (isFilterOrSortActive || isSearchExpanded || searchQuery.isNotBlank()) {
+                        item(key = "music_filter_strip") {
+                            val filterText = if (selectedFilter == AppListFilter.SELECTED) "已启用" else selectedFilter.label
+                            val summaryText = buildList {
+                                add("匹配 ${filteredOtherApps.size} 项")
+                                if (selectedFilter != AppListFilter.USER) add("筛选：$filterText")
+                                if (selectedSort != AppListSort.SELECTED_FIRST) add("排序：${selectedSort.label}")
+                            }.joinToString(" · ")
+                            ActiveFilterStatusStrip(
+                                summaryText = summaryText,
+                                showReset = isFilterOrSortActive || searchQuery.isNotBlank(),
+                                onReset = {
+                                    searchQuery = ""
+                                    selectedFilterName = AppListFilter.USER.name
+                                    selectedSortName = AppListSort.SELECTED_FIRST.name
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
-                }
 
                 if (appsState == null) {
                     item(key = "loading") {
@@ -407,6 +433,7 @@ fun XiaoAiMusicSourcesScreen(
                         }
                     }
                 }
+            }
             }
         }
 

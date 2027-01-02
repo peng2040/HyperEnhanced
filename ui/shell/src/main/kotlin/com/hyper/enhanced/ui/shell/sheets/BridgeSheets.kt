@@ -813,7 +813,9 @@ fun ClassAlarmControlBottomSheet(
                     haptics.tap()
                     onDismiss()
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
             )
             TextButton(
                 text = if (syncing) "同步中..." else "立即同步生效",
@@ -823,7 +825,9 @@ fun ClassAlarmControlBottomSheet(
                     haptics.confirm()
                     onSyncNow()
                 },
-                modifier = Modifier.weight(1.5f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
             )
         }
     }

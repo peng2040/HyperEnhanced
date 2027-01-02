@@ -458,7 +458,12 @@ internal fun HostAppDetailScreen(
                     },
                     actions = {
                         if (isSystemPackage) {
-                            IconButton(onClick = { confirmRebootForSystem = true }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    confirmRebootForSystem = true
+                                }
+                            ) {
                                 Symbol(
                                     symbol = MiuixIcons.Symbol.Refresh,
                                     contentDescription = "冷重启手机",
@@ -467,7 +472,12 @@ internal fun HostAppDetailScreen(
                                 )
                             }
                         } else if (isSystemUiPackage) {
-                            IconButton(onClick = { confirmRestartSystemUi = true }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    confirmRestartSystemUi = true
+                                }
+                            ) {
                                 Symbol(
                                     symbol = MiuixIcons.Symbol.Refresh,
                                     contentDescription = "重启 SystemUI",
@@ -476,7 +486,12 @@ internal fun HostAppDetailScreen(
                                 )
                             }
                         } else if (isKnownPackage) {
-                            IconButton(onClick = { restartTarget = packageName to title }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    restartTarget = packageName to title
+                                }
+                            ) {
                                 Symbol(
                                     symbol = MiuixIcons.Symbol.Refresh,
                                     contentDescription = "重启$title",
@@ -537,10 +552,15 @@ internal fun HostAppDetailScreen(
                         exactEnvMatch -> "工作中"
                         else -> "工作中"
                     }
-                    val heroSubtitle = if (exactEnvMatch || verifiedVersion.isBlank() || installedVersion == verifiedVersion) {
-                        "版本 $installedVersion"
-                    } else {
-                        "当前 $installedVersion / 适配 $verifiedVersion"
+                    val versionSuffix = installedVersion
+                        .takeIf { it.isNotBlank() && it != "未安装" && it != "未知" && it != "检测中" }
+                        ?.let { " · 版本 $it" }
+                        .orEmpty()
+                    val heroSubtitle = when {
+                        !prefs.globalEnabled -> "版本 $installedVersion"
+                        masterOff -> "点击卡片开启总开关$versionSuffix"
+                        isSubOff -> "已启用总开关，请勾选下方子项"
+                        else -> "已开启 $activeSubCount 项增强$versionSuffix"
                     }
                     val heroStatusHint = when {
                         !prefs.globalEnabled -> "主页全局总开关已关闭"

@@ -49,6 +49,7 @@ import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -352,10 +353,16 @@ internal fun SystemFeatureDetailScreen(
                         exactEnvMatch -> "工作中"
                         else -> "工作中"
                     }
+                    val versionSuffix = installedVersion
+                        .takeIf { it.isNotBlank() && it != "未安装" && it != "未知" && it != "检测中" }
+                        ?.let { " · 版本 $it" }
+                        .orEmpty()
                     val heroSubtitle = when {
-                        isPlaceholder -> verifiedVersion.takeIf { it.isNotBlank() }?.let { "适配 $it" } ?: "规划中"
-                        exactEnvMatch || verifiedVersion.isBlank() || installedVersion == verifiedVersion -> "版本 $installedVersion"
-                        else -> "当前 $installedVersion / 适配 $verifiedVersion"
+                        isPlaceholder -> "功能规划中"
+                        !prefs.globalEnabled -> "版本 $installedVersion"
+                        masterOff -> "点击卡片开启总开关$versionSuffix"
+                        isSubOff -> "已启用总开关，请勾选下方子项"
+                        else -> "已开启 $activeSubCount 项增强$versionSuffix"
                     }
                     val heroStatusHint = when {
                         isPlaceholder -> null
@@ -872,6 +879,16 @@ internal fun SystemFeatureDetailScreen(
                                         onOpenSchemeManager()
                                     }
                                 )
+                            }
+                        }
+                        item { HyperSmallTitle(text = "高风险操作（慎用）") }
+                        item {
+                            HyperCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                style = HyperCardSurfaceStyle.Danger
+                            ) {
                                 HyperSwitchPreference(
                                     title = "解锁受保护的系统核心 Scheme",
                                     summary = "默认锁定 content、file、package、tel 等系统关键协议以防误伤",

@@ -47,9 +47,8 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.monetPaletteStyleLabel
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.design.resolveMonetPaletteStyle
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -65,7 +64,6 @@ import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -521,19 +519,20 @@ private fun ThemePreviewCard(
                 .border(width = 2.5.dp, color = ringColor, shape = outerShape)
                 .padding(4.dp)
         ) {
-            Card(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(152.dp),
-                cornerRadius = 19.dp,
-                colors = CardDefaults.defaultColors(color = Color.Transparent),
-                pressFeedbackType = PressFeedbackType.Sink,
-                onClick = onClick
+                    .height(152.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(bgBrush)
+                    .springPressClickable(
+                        scaleDown = 0.97f,
+                        onClick = onClick
+                    )
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(bgBrush)
                         .padding(horizontal = 14.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                 ) {

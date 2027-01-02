@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,7 @@ import com.hyper.enhanced.data.api.SuperLyricApiAppItem
 import com.hyper.enhanced.data.api.SuperLyricMusicAppSpec
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
@@ -84,18 +84,20 @@ fun LazyListScope.superLyricSystemDetailItems(
 
     if (env?.standaloneSuperLyricInstalled == true) {
         item(key = "superlyric_conflict_card") {
+            val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
             HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
-                insideMargin = PaddingValues(16.dp)
+                insideMargin = PaddingValues(16.dp),
+                style = HyperCardSurfaceStyle.Warning
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "检测到独立版 SuperLyric",
                         style = MiuixTheme.textStyles.headline2,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.primary
+                        color = if (isDark) Color(0xFFF5B94C) else Color(0xFF7A4700)
                     )
                     Text(
                         text = "当前设备已安装 ${HostCatalogRegistry.PKG_SUPERLYRIC_STANDALONE}（${env.standaloneSuperLyricVersion}）。请先在 LSPosed 管理器中停用或卸载原版模块并冷重启，避免双 Hook 覆盖系统歌词服务。",

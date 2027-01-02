@@ -7,6 +7,13 @@ package com.hyper.enhanced.ui.shell.sections.sysui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,20 +56,23 @@ import com.hyper.enhanced.data.api.SystemUiIconsPrefs
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
+import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
+import com.hyper.enhanced.ui.shell.settings.CompactIconActionButton
+import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -103,7 +113,6 @@ fun SystemUiIconDetailScreen(
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    val listState = rememberLazyListState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showRestartDialog by remember { mutableStateOf(false) }
     var pendingSvgTarget by remember { mutableStateOf<SvgImportTarget?>(null) }
@@ -214,60 +223,73 @@ fun SystemUiIconDetailScreen(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                TabRowWithContour(
+                HyperSlidingTabRow(
                     tabs = DETAIL_TABS,
-                    selectedTabIndex = selectedTab,
-                    onTabSelected = {
-                        haptics.tick()
-                        selectedTab = it
-                    },
-                    maxWidth = 180.dp,
+                    selectedIndex = selectedTab,
+                    onSelect = { index -> selectedTab = index },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    contentPadding = PaddingValues(
-                        top = 4.dp,
-                        bottom = paddingValues.calculateBottomPadding() + 28.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    when (selectedTab) {
-                        0 -> mobileTabContent(
-                            icons = previewIcons,
-                            enabled = systemUiEnabled,
-                            onImportSvg = ::launchSvgImport,
-                            onRequestClearSvg = { pendingClearSvgTarget = it },
-                            onPreview = ::previewOnly,
-                            onCommit = ::commit
-                        )
-                        1 -> wlanTabContent(
-                            icons = previewIcons,
-                            enabled = systemUiEnabled,
-                            onImportSvg = ::launchSvgImport,
-                            onRequestClearSvg = { pendingClearSvgTarget = it },
-                            onPreview = ::previewOnly,
-                            onCommit = ::commit
-                        )
-                        2 -> netSpeedTabContent(
-                            icons = previewIcons,
-                            enabled = systemUiEnabled,
-                            onPreview = ::previewOnly,
-                            onCommit = ::commit
-                        )
-                        else -> batteryTabContent(
-                            icons = previewIcons,
-                            enabled = systemUiEnabled,
-                            onPreview = ::previewOnly,
-                            onCommit = ::commit
-                        )
+                AnimatedContent(
+                    targetState = selectedTab,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
+                            direction * (width / 8)
+                        } + fadeIn(animationSpec = HyperMotion.EffectSpring)) togetherWith
+                            (slideOutHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
+                                -direction * (width / 8)
+                            } + fadeOut(animationSpec = HyperMotion.EffectSpring)) using
+                            SizeTransform(clip = false)
+                    },
+                    label = "sysUiIconDetailTabTransition"
+                ) { tab ->
+                    val tabListState = rememberLazyListState()
+                    LazyColumn(
+                        state = tabListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        contentPadding = PaddingValues(
+                            top = 4.dp,
+                            bottom = paddingValues.calculateBottomPadding() + 28.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        when (tab) {
+                            0 -> mobileTabContent(
+                                icons = previewIcons,
+                                enabled = systemUiEnabled,
+                                onImportSvg = ::launchSvgImport,
+                                onRequestClearSvg = { pendingClearSvgTarget = it },
+                                onPreview = ::previewOnly,
+                                onCommit = ::commit
+                            )
+                            1 -> wlanTabContent(
+                                icons = previewIcons,
+                                enabled = systemUiEnabled,
+                                onImportSvg = ::launchSvgImport,
+                                onRequestClearSvg = { pendingClearSvgTarget = it },
+                                onPreview = ::previewOnly,
+                                onCommit = ::commit
+                            )
+                            2 -> netSpeedTabContent(
+                                icons = previewIcons,
+                                enabled = systemUiEnabled,
+                                onPreview = ::previewOnly,
+                                onCommit = ::commit
+                            )
+                            else -> batteryTabContent(
+                                icons = previewIcons,
+                                enabled = systemUiEnabled,
+                                onPreview = ::previewOnly,
+                                onCommit = ::commit
+                            )
+                        }
                     }
                 }
             }
@@ -463,38 +485,38 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
                         title = "导入单卡自定义 .svg 文件",
                         summary = svgSummary(icons.stackedSvgSingleCustom, "需包含 signal_1..signal_4 图层"),
                         enabled = enabled,
+                        endActions = {
+                            if (icons.stackedSvgSingleCustom.isNotBlank()) {
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.Delete,
+                                    contentDescription = "清除单卡自定义 SVG",
+                                    isDestructive = true,
+                                    enabled = enabled,
+                                    onClick = { onRequestClearSvg(SvgImportTarget.SINGLE) }
+                                )
+                            }
+                        },
                         onClick = { onImportSvg(SvgImportTarget.SINGLE) }
                     )
-                    if (icons.stackedSvgSingleCustom.isNotBlank()) {
-                        TextButton(
-                            text = "清除单卡自定义 SVG",
-                            colors = hyperWarningTonalTextButtonColors(),
-                            enabled = enabled,
-                            onClick = { onRequestClearSvg(SvgImportTarget.SINGLE) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
                 }
                 if (icons.stackedSvgStackedStyle == 2 || icons.stackedSvgStackedCustom.isNotBlank()) {
                     ArrowPreference(
                         title = "导入双排自定义 .svg 文件",
                         summary = svgSummary(icons.stackedSvgStackedCustom, "需包含 signal_1_1..signal_2_4 图层"),
                         enabled = enabled,
+                        endActions = {
+                            if (icons.stackedSvgStackedCustom.isNotBlank()) {
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.Delete,
+                                    contentDescription = "清除双排自定义 SVG",
+                                    isDestructive = true,
+                                    enabled = enabled,
+                                    onClick = { onRequestClearSvg(SvgImportTarget.STACKED) }
+                                )
+                            }
+                        },
                         onClick = { onImportSvg(SvgImportTarget.STACKED) }
                     )
-                    if (icons.stackedSvgStackedCustom.isNotBlank()) {
-                        TextButton(
-                            text = "清除双排自定义 SVG",
-                            colors = hyperWarningTonalTextButtonColors(),
-                            enabled = enabled,
-                            onClick = { onRequestClearSvg(SvgImportTarget.STACKED) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
                 }
                 LiveFloatSliderRow(
                     title = "信号图标缩放比例",
@@ -841,19 +863,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
                         title = "导入 Wi-Fi 自定义 .svg 文件",
                         summary = svgSummary(icons.customWifiSvgCustom, "需包含 wifi_1..wifi_N（1~4）图层"),
                         enabled = enabled,
+                        endActions = {
+                            if (icons.customWifiSvgCustom.isNotBlank()) {
+                                CompactIconActionButton(
+                                    symbol = MiuixIcons.Symbol.Delete,
+                                    contentDescription = "清除 Wi-Fi 自定义 SVG",
+                                    isDestructive = true,
+                                    enabled = enabled,
+                                    onClick = { onRequestClearSvg(SvgImportTarget.WIFI) }
+                                )
+                            }
+                        },
                         onClick = { onImportSvg(SvgImportTarget.WIFI) }
                     )
-                    if (icons.customWifiSvgCustom.isNotBlank()) {
-                        TextButton(
-                            text = "清除 Wi-Fi 自定义 SVG",
-                            colors = hyperWarningTonalTextButtonColors(),
-                            enabled = enabled,
-                            onClick = { onRequestClearSvg(SvgImportTarget.WIFI) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
                 }
                 LiveFloatSliderRow(
                     title = "Wi-Fi 图标缩放比例",
