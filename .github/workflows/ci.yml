@@ -1,7 +1,17 @@
 name: CI
 
 on:
-  # Automatic CI triggers disabled; run manually via workflow_dispatch.
+  # Never trigger on push to main/tags to avoid burning Actions minutes.
+  # Run on PRs targeting main (skipping docs-only changes) or manually via workflow_dispatch.
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+      - '.gitignore'
+      - '.gitattributes'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +25,7 @@ jobs:
   verify-and-build-public-stable:
     name: Guard, Unit Tests & PublicStable Build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -169,6 +179,8 @@ jobs:
             :features:fanqie:testDebugUnitTest \
             :features:coolapk:testDebugUnitTest \
             :features:bilibili:testDebugUnitTest \
+            :features:intentresolver:domain:testDebugUnitTest \
+            :features:intentresolver:hook:testDebugUnitTest \
             :features:system-tweaks:testDebugUnitTest \
             :features:systemui-icons:testDebugUnitTest \
             :features:superlyric:lyric-kernel:test \
@@ -202,6 +214,15 @@ jobs:
             echo "::error::publicStable merged manifest contains forbidden entry (DebugCommandProvider or third-party/music package)!"
             exit 1
           fi
+          if [ "${HAS_PUBLIC_KEYSTORE}" = "true" ]; then
+            PUBLIC_APK="APKS/HyperEnhanced-public-stable.apk"
+            test -f "${PUBLIC_APK}"
+            SCOPE_COUNT=$(unzip -p "${PUBLIC_APK}" META-INF/xposed/scope.list | awk 'NF' | wc -l | tr -d ' ')
+            if [ "${SCOPE_COUNT}" != "11" ]; then
+              echo "::error::publicStable scope.list must contain exactly 11 first-party scopes, found ${SCOPE_COUNT}!"
+              exit 1
+            fi
+          fi
           echo "Verified: publicStable merged manifest omits DebugCommandProvider and third-party/music queries."
 
       - name: Build HE-systemless-API publicStable package
@@ -215,6 +236,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hyperenhanced-public-stable-artifacts
+          retention-days: 7
           path: |
             APKS/HyperEnhanced-public-stable.apk
             app-ui/build/outputs/apk/release/app-ui-release.apk
@@ -226,6 +248,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hyperenhanced-public-stable-companions
+          retention-days: 7
           path: |
             app-ui/build/outputs/apk/release/app-ui-release.apk
             APKS/HE-systemless-API-public-stable.zip
@@ -236,5 +259,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-reports
+          retention-days: 3
           path: '**/build/reports/tests/**'
           if-no-files-found: ignore
