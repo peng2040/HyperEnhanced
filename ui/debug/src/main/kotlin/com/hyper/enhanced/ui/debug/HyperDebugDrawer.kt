@@ -23,12 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.contract.HookHealthState
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HostCatalogRegistry
@@ -39,17 +37,18 @@ import com.hyper.enhanced.data.api.ZygiskStatusView
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperConfirmDialog
 import com.hyper.enhanced.design.HyperDialogRisk
+import com.hyper.enhanced.design.HyperSemanticPalette
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
@@ -435,7 +434,7 @@ private fun ReadOnlyDiagnosticsSection(
     onCopyRedactedReport: () -> Unit,
     onResetUnitCircuitBreaker: ((String) -> Unit)? = null
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = rememberHyperSemanticColors()
 
     SmallTitle(text = "环境摘要")
     HyperCard(
@@ -464,9 +463,9 @@ private fun ReadOnlyDiagnosticsSection(
                 },
                 style = MiuixTheme.textStyles.footnote2,
                 color = when (diagnostics.zygiskStatus.state) {
-                    ZygiskStatusModel.ACTIVE -> if (isDark) Color(0xFF4ADE80) else Color(0xFF1E7E34)
-                    ZygiskStatusModel.VERSION_MISMATCH -> if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
-                    ZygiskStatusModel.ERROR -> if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    ZygiskStatusModel.ACTIVE -> semantic.success.foreground
+                    ZygiskStatusModel.VERSION_MISMATCH -> semantic.warning.foreground
+                    ZygiskStatusModel.ERROR -> semantic.danger.foreground
                     ZygiskStatusModel.NOT_INSTALLED -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                 }
             )
@@ -474,7 +473,7 @@ private fun ReadOnlyDiagnosticsSection(
                 Text(
                     text = "Zygisk 错误：${diagnostics.zygiskStatus.error}",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    color = semantic.danger.foreground
                 )
             }
             Text(
@@ -487,14 +486,14 @@ private fun ReadOnlyDiagnosticsSection(
                 color = if (diagnostics.missingScopes.isEmpty()) {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 } else {
-                    if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                    semantic.danger.foreground
                 }
             )
             if (diagnostics.conflictModules.isNotEmpty()) {
                 Text(
                     text = "冲突模块：${diagnostics.conflictModules.entries.joinToString("；") { "${it.key} (${it.value})" }}",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (isDark) Color(0xFFF5B94C) else Color(0xFFB45309)
+                    color = semantic.warning.foreground
                 )
             }
         }
@@ -515,7 +514,7 @@ private fun ReadOnlyDiagnosticsSection(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 diagnostics.hostRows.forEach { row ->
-                    val (bg, fg) = healthStateColors(row.state, isDark)
+                    val (bg, fg) = healthStateColors(row.state, semantic)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -561,8 +560,8 @@ private fun ReadOnlyDiagnosticsSection(
                                 if (row.circuitBroken) {
                                     HyperStatusBadge(
                                         text = "熔断",
-                                        containerColor = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE),
-                                        contentColor = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                        containerColor = semantic.danger.container,
+                                        contentColor = semantic.danger.foreground
                                     )
                                 }
                                 HyperStatusBadge(
@@ -587,10 +586,10 @@ private fun ReadOnlyDiagnosticsSection(
                                         if ((unit.slowCalls ?: 0) > 0) append(" slow=${unit.slowCalls}")
                                         if (unit.circuitBroken == true) append(" 熔断")
                                     },
-                                    fontSize = 11.sp,
+                                    style = MiuixTheme.textStyles.footnote2,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (unit.circuitBroken == true) {
-                                        if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                        semantic.danger.foreground
                                     } else {
                                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     },
@@ -609,7 +608,7 @@ private fun ReadOnlyDiagnosticsSection(
                             Text(
                                 text = "· $err",
                                 style = MiuixTheme.textStyles.footnote2,
-                                color = if (isDark) Color(0xFFFF8A90) else Color(0xFFC62828)
+                                color = semantic.danger.foreground
                             )
                         }
                     }
@@ -635,7 +634,7 @@ private fun ReadOnlyDiagnosticsSection(
                     val ts = DEBUG_TIME_FORMAT.format(Instant.ofEpochMilli(log.timestampMs))
                     Text(
                         text = "$ts [${log.level}] ${log.tag}: ${log.message}",
-                        fontSize = 11.sp,
+                        style = MiuixTheme.textStyles.footnote2,
                         fontFamily = FontFamily.Monospace,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -669,7 +668,7 @@ private fun ReadOnlyDiagnosticsSection(
                                 .size(7.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (audit.allowed) Color(0xFF28A745) else Color(0xFFD93025)
+                                    if (audit.allowed) semantic.success.accent else semantic.danger.accent
                                 )
                         )
                         Text(
@@ -750,9 +749,9 @@ private fun zygiskStateLabel(state: ZygiskStatusModel): String = when (state) {
     ZygiskStatusModel.NOT_INSTALLED -> "未安装"
 }
 
-private fun healthStateColors(state: HookHealthState, isDark: Boolean): Pair<Color, Color> = when (state) {
-    HookHealthState.OK -> if (isDark) Color(0xFF1D3D27) to Color(0xFF4ADE80) else Color(0xFFE6F4EA) to Color(0xFF1E7E34)
-    HookHealthState.PARTIAL -> if (isDark) Color(0xFF362814) to Color(0xFFF5B94C) else Color(0xFFFFF4E2) to Color(0xFFB45309)
-    HookHealthState.FAILED -> if (isDark) Color(0xFF3F1D21) to Color(0xFFFF8A90) else Color(0xFFFDECEE) to Color(0xFFC62828)
-    HookHealthState.UNKNOWN -> if (isDark) Color.White.copy(alpha = 0.10f) to Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.06f) to Color(0xFF6B7280)
+private fun healthStateColors(state: HookHealthState, semantic: HyperSemanticPalette): Pair<Color, Color> = when (state) {
+    HookHealthState.OK -> semantic.success.container to semantic.success.foreground
+    HookHealthState.PARTIAL -> semantic.warning.container to semantic.warning.foreground
+    HookHealthState.FAILED -> semantic.danger.container to semantic.danger.foreground
+    HookHealthState.UNKNOWN -> (if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)) to semantic.neutral.foreground
 }

@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -62,6 +61,7 @@ import com.hyper.enhanced.design.hyperInputSurface
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.design.motion.springPressClickable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -299,9 +299,9 @@ fun CalendarPresetsBottomSheet(
     var subName by remember { mutableStateOf("") }
     var pendingDeleteCollection by remember { mutableStateOf<CalendarCollectionItem?>(null) }
     val managedKeys = remember(collections) { collections.map { it.collectionKey }.toSet() }
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val warningBg = if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
-    val warningFg = if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+    val semantic = rememberHyperSemanticColors()
+    val warningBg = semantic.danger.container
+    val warningFg = semantic.danger.badgeText
 
     NativePickerSheetFrame(
         title = "预设与合订集管理",

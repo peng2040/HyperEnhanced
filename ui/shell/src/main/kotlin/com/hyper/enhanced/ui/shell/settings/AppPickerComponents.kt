@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
@@ -182,18 +183,18 @@ internal fun CompactIconActionButton(
     containerColor: Color? = null,
     onClick: () -> Unit
 ) {
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val neutralBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    val semantic = rememberHyperSemanticColors()
+    val neutralBg = if (semantic.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     val resolvedBg = when {
         !enabled -> neutralBg.copy(alpha = 0.05f)
         containerColor != null -> containerColor
-        isDestructive -> if (isDark) Color(0xFF3F1D21) else Color(0xFFFDECEE)
+        isDestructive -> semantic.danger.container
         else -> neutralBg
     }
     val resolvedTint = when {
         !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.40f)
         tint != null -> tint
-        isDestructive -> if (isDark) Color(0xFFFF9AA0) else Color(0xFFB71C1C)
+        isDestructive -> semantic.danger.badgeText
         else -> MiuixTheme.colorScheme.onSurface
     }
     Box(

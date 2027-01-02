@@ -11,8 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.DEFAULT_PREDICTIVE_BACK_CURVE_PERCENT
@@ -28,6 +26,7 @@ import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
 import com.hyper.enhanced.design.HyperSliderPreference
 import com.hyper.enhanced.design.HyperSwitchPreference
+import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -46,7 +45,7 @@ fun LazyListScope.miuiHomeDetailItems(
 ) {
     if (env?.standaloneHyperHelperInstalled == true) {
         item(key = "home_hyperhelper_conflict_card") {
-            val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+            val semantic = rememberHyperSemanticColors()
             HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -59,7 +58,7 @@ fun LazyListScope.miuiHomeDetailItems(
                         text = "检测到独立版 Hyper Helper",
                         style = MiuixTheme.textStyles.headline2,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isDark) Color(0xFFF5B94C) else Color(0xFF7A4700)
+                        color = semantic.warning.badgeText
                     )
                     Text(
                         text = "当前设备已安装 ${HostCatalogRegistry.PKG_HYPERHELPER_STANDALONE}（${env.standaloneHyperHelperVersion}）。如已在 Hyper Helper 中开启「修复预测性返回进度错误」，请关闭其一以避免重复 Hook 同一指令。",
