@@ -200,6 +200,7 @@ class SharedPrefsDataSource(
             .putInt("ui_scale_percent", updated.uiScalePercent.coerceIn(85, 110))
             .putBoolean("show_nav_badge", updated.showNavBadge)
             .putBoolean("legal_accepted", updated.legalAccepted)
+            .putInt("legal_accepted_version", updated.legalAcceptedVersion)
             .putBoolean("onboarding_completed", updated.onboardingCompleted)
             .putBoolean("dev_options_unlocked", updated.developerOptionsUnlocked)
             .putBoolean("dev_show_debug_floating_button", updated.showDebugFloatingButton)
@@ -348,6 +349,10 @@ class SharedPrefsDataSource(
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(85, 110),
             showNavBadge = prefs.getBoolean("show_nav_badge", true),
             legalAccepted = prefs.getBoolean("legal_accepted", false),
+            legalAcceptedVersion = prefs.getInt(
+                "legal_accepted_version",
+                if (prefs.getBoolean("legal_accepted", false)) 1 else 0
+            ),
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
             developerOptionsUnlocked = prefs.getBoolean("dev_options_unlocked", false),
             showDebugFloatingButton = prefs.getBoolean("dev_show_debug_floating_button", false),

@@ -538,13 +538,14 @@ fun AboutScreen(
 
         LegalDocumentDialog(
             docType = activeLegalDoc,
+            isFirstPartyOnly = buildInfo.isFirstPartyOnly,
             onDismiss = { activeLegalDoc = null }
         )
 
         OverlayDialog(
             show = showLicenseDialog,
             title = "开源协议与版权声明",
-            summary = "HyperEnhanced v$appVersion · GPL-3.0 / AGPL-3.0",
+            summary = "HyperEnhanced v$appVersion · GPL-3.0-or-later / AGPL-3.0",
             onDismissRequest = { showLicenseDialog = false }
         ) {
             Column(
@@ -554,36 +555,40 @@ fun AboutScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .heightIn(max = 390.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "本应用整合了以下开源项目与组件，对外分发时需随包提供对应完整源代码并保留原作者版权与修改声明。",
+                        text = "本项目主仓库以 GPL-3.0-or-later 协议开源。依 GPL-3.0 第 13 条，与 AGPL-3.0 组件的合并作品在对外再分发（无论是否收费）时，均须随包提供对应完整源代码并保留原作者版权与修改声明。\n\n无担保声明（GPL-3.0 第 15/16 条）：本软件按「现状（NO WARRANTY）」提供，作者与贡献者不承担任何明示或默示担保及赔偿责任。如认为存在归属或版权疑问，请通过仓库 SECURITY.md 或 GitHub Issues 联系核查处理。",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurface
                     )
                     Text(
                         text = buildString {
-                            append("• HyperPasskey（:features:passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归原作者 Howard20181 所有，基于 GPL-3.0 协议修改并整合。\n")
+                            append("• HyperCard / HyperEqualWidthCardRow / HyperSwitchPreference：HyperEnhanced 纯 Compose 原创自研组件（GPL-3.0-or-later）。\n")
+                            append("• HE-systemless-API（伴生独立子工程，不打入主 APK）：HyperEnhanced 独立自研 KernelSU 挂载与双运行时 Zygisk 后端（独立 GPL-3.0-or-later，零 AGPL 遗产）。\n")
+                            append("• HyperPasskey（:features:passkey）：移植自 Howard20181/HyperPasskey（v1.6.0-beta1），版权归 Howard20181 所有，GPL-3.0。\n")
                             if (buildInfo.isFirstPartyOnly) {
-                                append("• SuperLyric（:features:superlyric:system-plugin）：移植自 HChenX/SuperLyric（v4.2）系统服务部分，版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合（公开版不含音乐播放器 Hook）。\n")
+                                append("• SuperLyric（:features:superlyric:system-plugin）：移植自 HChenX/SuperLyric（v4.2）系统服务部分，版权归 HChenX 所有，GPL-3.0（公开版不含音乐播放器 Hook）。\n")
                             } else {
-                                append("• SuperLyric（:features:superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归原作者 HChenX 所有，基于 GPL-3.0 协议修改并整合。\n")
+                                append("• SuperLyric（:features:superlyric）：移植自 HChenX/SuperLyric（v4.2），版权归 HChenX 所有，GPL-3.0。\n")
                             }
-                            append("• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归原作者 HChenX 所有，基于 LGPL-2.1 协议。\n")
-                            append("• HyperCeiler（BgEffect 动态着色器、关于页结构与卡片材质、网络助手离线配置恢复、小米营业厅去广告与离线配置禁用）：移植自 ReChronoRain/HyperCeiler，版权归原作者 ReChronoRain 及贡献者所有，基于 AGPL-3.0 协议修改并整合（依 GPL-3.0 第 13 条兼容）。\n")
-                            append("• Hyper Helper（设置首页显示 Google 设置、桌面预测性返回原生修复、系统界面状态栏图标调整、组合图标、左侧容器、电池样式与双排信号/自定义 Wi-Fi 图标美化及内置 SVG 预设）：移植自 HowieHChen/XiaomiHelper，版权归原作者 HowieHChen 所有，基于 GPL-3.0-or-later 协议修改并整合。\n")
+                            append("• SuperLyricApi（com.github.HChenX:SuperLyricApi）：版权归 HChenX 所有，LGPL-2.1。\n")
+                            append("• HyperCeiler（BgEffect 动态着色器、关于页结构、网络助手离线配置恢复、小米营业厅去广告、IntentResolver 规则点参考）：移植/参考自 ReChronoRain/HyperCeiler，AGPL-3.0（依 GPL-3.0 第 13 条兼容）。\n")
+                            append("• Hyper Helper（Google 设置入口、桌面预测性返回原生修复、状态栏图标调整、双排信号/自定义 Wi-Fi 图标及内置 SVG）：移植自 HowieHChen/XiaomiHelper，GPL-3.0-or-later。\n")
                             if (!buildInfo.isFirstPartyOnly) {
-                                append("• FanqieHook（:features:fanqie）：移植自 afwfv/FanqieHook（v0.9.3），版权归原作者 afwfv 所有，基于 MIT 协议修改并整合。\n")
-                                append("• Coolapk Purifier（:features:coolapk）：移植自 yylsping/coolapk-purifier（v2.11.0），版权归原作者 yylsping 所有，基于 MIT 协议修改并整合。\n")
-                                append("• Bilibili 广告净化（:features:bilibili）：HyperEnhanced 原创自研轻量模块（GPL-3.0-or-later，未引入任何第三方闭源或协议冲突代码）。\n")
+                                append("• FanqieHook（:features:fanqie）：移植自 afwfv/FanqieHook（v0.9.3），MIT。\n")
+                                append("• Coolapk Purifier（:features:coolapk）：移植自 yylsping/coolapk-purifier（v2.11.0），MIT。\n")
+                                append("• Bilibili 广告净化（:features:bilibili）：HyperEnhanced 原创自研（GPL-3.0-or-later）。\n")
                             }
-                            append("• HookTool（com.github.HChenX:HookTool）：版权归原作者 HChenX 所有，用于 SuperLyric Hook 支撑。\n")
-                            append("• DexKit（org.luckypray:dexkit）：基于 LGPL-3.0 协议。\n")
-                            append("• Josefin Sans（Santiago Orozco）：关于页眉题展示字体，基于 SIL OFL-1.1 协议。\n")
-                            append("• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：移植自 Hybrid-Mount/meta-hybrid_mount（webui/src/components/DynamicLogo.vue），基于 Apache-2.0 协议。\n")
-                            append("• MIUIX、MIUIX BgEffect（HyperOS 3 极光参数）、libxposed、libsu、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：均基于 Apache-2.0 协议。")
+                            append("• MCP Kotlin SDK（io.modelcontextprotocol:kotlin-sdk-server）：MIT。\n")
+                            append("• Ktor CIO（io.ktor:ktor-server-*）：Apache-2.0。\n")
+                            append("• HookTool（com.github.HChenX:HookTool）：版权归 HChenX 所有，用于 SuperLyric Hook 支撑。\n")
+                            append("• DexKit（org.luckypray:dexkit）：LGPL-3.0。\n")
+                            append("• Josefin Sans（Santiago Orozco）：SIL OFL-1.1。\n")
+                            append("• Hybrid Mount（DynamicLogo 同心圆弧几何与动效）：Apache-2.0。\n")
+                            append("• MIUIX、libxposed、libsu、ShadowHook（MIT）、lyrics-core、OkHttp、Gson、Kotlin/kotlinx 与 Jetpack Compose / AndroidX：详见仓库 THIRD_PARTY_NOTICES.md。")
                         },
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -593,7 +598,9 @@ fun AboutScreen(
                     text = "我知道了",
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = { showLicenseDialog = false },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
                 )
             }
         }

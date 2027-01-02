@@ -2,6 +2,10 @@
 
 面向小米 **HyperOS** 系统应用的增强模块，基于 **KernelSU**（`libsu`）、**LSPosed**（`libxposed`）与 **MIUIX**（Jetpack Compose）构建。所有增强入口原生融入系统应用设置页，采用原生 Android Picker API 与底部浮层交互，零存储权限依赖。
 
+> [!WARNING]
+> **免责与安全声明**：本项目为独立个人免费开源项目，与小米 / Google / KernelSU / LSPosed 等无任何官方关联，**官方从未授权任何付费版本、倒卖包或过检服务**。本工具涉及高权限系统修改，按「现状（AS-IS）」提供且不提供任何稳定性或过检担保；请务必在操作前备份数据并掌握 **KernelSU 安全模式救砖**方法。  
+> 使用前请阅读：[用户协议与免责声明](DISCLAIMER.md) · [隐私协议](PRIVACY.md) · [第三方开源声明](THIRD_PARTY_NOTICES.md) · [安全政策](SECURITY.md) · [GPL-3.0 许可证](LICENSE)
+
 ---
 
 ## 核心功能

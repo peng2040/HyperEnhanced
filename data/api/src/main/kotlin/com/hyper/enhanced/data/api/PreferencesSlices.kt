@@ -106,10 +106,16 @@ data class ThemePrefs(
     val showNavBadge: Boolean = true
 )
 
+const val CURRENT_LEGAL_AGREEMENT_VERSION = 2
+
 data class OnboardingPrefs(
     val legalAccepted: Boolean = false,
+    val legalAcceptedVersion: Int = 0,
     val onboardingCompleted: Boolean = false
-)
+) {
+    val isLegalUpToDate: Boolean
+        get() = legalAccepted && legalAcceptedVersion >= CURRENT_LEGAL_AGREEMENT_VERSION
+}
 
 data class CoolApkPrefs(
     val coolapkMasterEnabled: Boolean = true,
@@ -211,6 +217,7 @@ data class ModulePreferences(
     val uiScalePercent: Int = 100,
     val showNavBadge: Boolean = true,
     val legalAccepted: Boolean = false,
+    val legalAcceptedVersion: Int = 0,
     val onboardingCompleted: Boolean = false,
     val developerOptionsUnlocked: Boolean = false,
     val showDebugFloatingButton: Boolean = false,
@@ -323,9 +330,13 @@ data class ModulePreferences(
             showNavBadge = showNavBadge
         )
 
+    val isLegalUpToDate: Boolean
+        get() = legalAccepted && legalAcceptedVersion >= CURRENT_LEGAL_AGREEMENT_VERSION
+
     val onboarding: OnboardingPrefs
         get() = OnboardingPrefs(
             legalAccepted = legalAccepted,
+            legalAcceptedVersion = legalAcceptedVersion,
             onboardingCompleted = onboardingCompleted
         )
 
@@ -433,6 +444,7 @@ data class ModulePreferences(
 
     fun withOnboarding(slice: OnboardingPrefs): ModulePreferences = copy(
         legalAccepted = slice.legalAccepted,
+        legalAcceptedVersion = slice.legalAcceptedVersion,
         onboardingCompleted = slice.onboardingCompleted
     )
 

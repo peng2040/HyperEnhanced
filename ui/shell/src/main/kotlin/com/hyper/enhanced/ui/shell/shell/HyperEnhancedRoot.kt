@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.AppBuildInfo
+import com.hyper.enhanced.data.api.CURRENT_LEGAL_AGREEMENT_VERSION
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
@@ -150,26 +151,40 @@ fun HyperEnhancedRoot(
             Scaffold(
                 modifier = Modifier.fillMaxSize()
             ) { _ ->
-                val showOnboarding = !prefs.legalAccepted || !prefs.onboardingCompleted || replayOnboarding
+                val needsLegalAcceptance = !prefs.isLegalUpToDate
+                val showOnboarding = needsLegalAcceptance || !prefs.onboardingCompleted || replayOnboarding
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showOnboarding) {
-                        BackHandler(enabled = replayOnboarding && prefs.legalAccepted && prefs.onboardingCompleted) {
+                        BackHandler(enabled = replayOnboarding && !needsLegalAcceptance && prefs.onboardingCompleted) {
                             replayOnboarding = false
                         }
                         OnboardingFlowScreen(
-                            requireLegalAgreement = !prefs.legalAccepted,
+                            requireLegalAgreement = needsLegalAcceptance,
+                            isFirstPartyOnly = buildInfo.isFirstPartyOnly,
+                            isLegalUpdateOnly = needsLegalAcceptance && prefs.onboardingCompleted,
                             onGrantPermissionsRoot = {
                                 haptics.confirm()
                                 actions.onGrantPermissionsRoot()
                             },
                             onExitApp = actions::onExitApp,
                             onAcceptLegal = {
-                                actions.onUpdatePrefs(prefs.copy(legalAccepted = true))
+                                actions.onUpdatePrefs(
+                                    prefs.copy(
+                                        legalAccepted = true,
+                                        legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION
+                                    )
+                                )
                             },
                             onCompleteOnboarding = {
                                 replayOnboarding = false
-                                if (!prefs.legalAccepted || !prefs.onboardingCompleted) {
-                                    actions.onUpdatePrefs(prefs.copy(legalAccepted = true, onboardingCompleted = true))
+                                if (needsLegalAcceptance || !prefs.onboardingCompleted) {
+                                    actions.onUpdatePrefs(
+                                        prefs.copy(
+                                            legalAccepted = true,
+                                            legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
+                                            onboardingCompleted = true
+                                        )
+                                    )
                                 }
                             }
                         )

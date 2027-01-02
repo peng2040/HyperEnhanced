@@ -74,6 +74,7 @@ class PreferencesSlicesTest {
             uiScalePercent = 95,
             showNavBadge = false,
             legalAccepted = true,
+            legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
             onboardingCompleted = true,
             developerOptionsUnlocked = true,
             showDebugFloatingButton = true,
@@ -101,6 +102,15 @@ class PreferencesSlicesTest {
             coolapk = CoolApkPrefs(coolapkMasterEnabled = false, coolapkHiddenBottomNavMask = 8),
             bilibili = BilibiliPrefs(bilibiliMasterEnabled = false, bilibiliRemoveFeedAds = false)
         ), rebuilt)
+
+        val legacyPrefs = OnboardingPrefs(legalAccepted = true, legalAcceptedVersion = 1)
+        assertFalse(legacyPrefs.isLegalUpToDate)
+        val currentPrefs = OnboardingPrefs(
+            legalAccepted = true,
+            legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION
+        )
+        assertTrue(currentPrefs.isLegalUpToDate)
+        assertEquals(CURRENT_LEGAL_AGREEMENT_VERSION, rebuilt.legalAcceptedVersion)
 
         val sysUi = SystemUiIconsPrefs(
             systemUiMasterEnabled = true,

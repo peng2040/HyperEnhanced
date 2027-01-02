@@ -1,6 +1,7 @@
 package com.hyper.enhanced.data.template
 
 import com.hyper.enhanced.contract.HookHealthState
+import com.hyper.enhanced.data.api.CURRENT_LEGAL_AGREEMENT_VERSION
 import com.hyper.enhanced.data.api.ActiveCountdownModel
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.AlarmSlotModel
@@ -212,6 +213,7 @@ internal object TemplatePresets {
                 systemMediaVolumeSteps = 30,
                 settingsShowGoogleEntry = true,
                 legalAccepted = true,
+                legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
                 onboardingCompleted = true,
                 developerOptionsUnlocked = true,
                 showDebugFloatingButton = true
@@ -284,6 +286,7 @@ internal object TemplatePresets {
                 systemMediaVolumeStepsEnabled = true,
                 settingsShowGoogleEntry = true,
                 legalAccepted = true,
+                legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
                 onboardingCompleted = true,
                 developerOptionsUnlocked = true,
                 showDebugFloatingButton = true
@@ -346,6 +349,7 @@ internal object TemplatePresets {
             preferences = ModulePreferences(
                 globalEnabled = false,
                 legalAccepted = true,
+                legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
                 onboardingCompleted = true,
                 developerOptionsUnlocked = true,
                 showDebugFloatingButton = true
@@ -389,6 +393,7 @@ internal object TemplatePresets {
                 superLyricLogLevel = 3,
                 superLyricDexKitCacheVersion = 2,
                 legalAccepted = true,
+                legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
                 onboardingCompleted = true,
                 developerOptionsUnlocked = true,
                 showDebugFloatingButton = true,
@@ -458,6 +463,7 @@ internal object TemplatePresets {
                 enableModuleReminder = true,
                 leadMinutes = 15,
                 legalAccepted = true,
+                legalAcceptedVersion = CURRENT_LEGAL_AGREEMENT_VERSION,
                 onboardingCompleted = true,
                 developerOptionsUnlocked = true,
                 showDebugFloatingButton = true
