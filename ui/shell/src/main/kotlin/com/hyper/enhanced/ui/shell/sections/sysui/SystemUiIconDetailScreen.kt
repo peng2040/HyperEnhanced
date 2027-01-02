@@ -7,13 +7,6 @@ package com.hyper.enhanced.ui.shell.sections.sysui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,11 +53,11 @@ import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
-import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import com.hyper.enhanced.ui.shell.settings.CompactIconActionButton
 import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
+import com.hyper.enhanced.ui.shell.settings.rememberSyncedTabPager
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -118,7 +110,7 @@ fun SystemUiIconDetailScreen(
     val context = LocalContext.current
     val haptics = rememberHyperHaptics()
     val scrollBehavior = MiuixScrollBehavior()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val tabPager = rememberSyncedTabPager(pageCount = DETAIL_TABS.size)
     var showRestartDialog by remember { mutableStateOf(false) }
     var pendingSvgTarget by remember { mutableStateOf<SvgImportTarget?>(null) }
 
@@ -221,28 +213,19 @@ fun SystemUiIconDetailScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 HyperSlidingTabRow(
                     tabs = DETAIL_TABS,
-                    selectedIndex = selectedTab,
-                    onSelect = { index -> selectedTab = index },
+                    selectedIndex = tabPager.selectedIndex,
+                    onSelect = { index -> tabPager.selectTab(index) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                AnimatedContent(
-                    targetState = selectedTab,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        val direction = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                            direction * (width / 8)
-                        } + fadeIn(animationSpec = HyperMotion.EffectSpring)) togetherWith
-                            (slideOutHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                                -direction * (width / 8)
-                            } + fadeOut(animationSpec = HyperMotion.EffectSpring)) using
-                            SizeTransform(clip = false)
-                    },
-                    label = "sysUiIconDetailTabTransition"
+                HorizontalPager(
+                    state = tabPager.pagerState,
+                    userScrollEnabled = true,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize()
                 ) { tab ->
                     val tabListState = rememberLazyListState()
                     LazyColumn(

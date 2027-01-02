@@ -21,13 +21,19 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +50,10 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -65,6 +74,7 @@ import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
 enum class AppListFilter(val label: String) {
     USER("用户应用"),
@@ -240,6 +250,67 @@ internal fun HyperSlidingTabRow(
         surfaceAlpha = 0f,
         shadow = null,
         modifier = modifier
+    )
+}
+
+@Stable
+internal class SyncedTabPager(
+    val pagerState: PagerState,
+    val selectedIndex: Int,
+    val selectTab: (Int) -> Unit
+)
+
+@Composable
+internal fun rememberSyncedTabPager(
+    pageCount: Int,
+    initialPage: Int = 0
+): SyncedTabPager {
+    val safeCount = pageCount.coerceAtLeast(1)
+    val pagerState = rememberPagerState(
+        initialPage = initialPage.coerceIn(0, safeCount - 1),
+        pageCount = { safeCount }
+    )
+    var selectedIndex by rememberSaveable { mutableIntStateOf(pagerState.currentPage) }
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHyperHaptics()
+    var isProgrammatic by remember { mutableStateOf(false) }
+    var navJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(pagerState.currentPage, isProgrammatic) {
+        if (!isProgrammatic && selectedIndex != pagerState.currentPage) {
+            selectedIndex = pagerState.currentPage
+            haptics.tick()
+        }
+    }
+
+    val selectTab = remember(pagerState, safeCount, scope) {
+        { targetIndex: Int ->
+            val clamped = targetIndex.coerceIn(0, safeCount - 1)
+            if (clamped != selectedIndex || pagerState.currentPage != clamped) {
+                navJob?.cancel()
+                selectedIndex = clamped
+                isProgrammatic = true
+                navJob = scope.launch {
+                    val myJob = coroutineContext.job
+                    try {
+                        pagerState.springAnimateToPage(clamped)
+                    } finally {
+                        if (navJob == myJob) {
+                            isProgrammatic = false
+                            if (pagerState.currentPage != clamped) {
+                                selectedIndex = pagerState.currentPage
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return SyncedTabPager(
+        pagerState = pagerState,
+        selectedIndex = selectedIndex.coerceIn(0, safeCount - 1),
+        selectTab = selectTab
     )
 }
 

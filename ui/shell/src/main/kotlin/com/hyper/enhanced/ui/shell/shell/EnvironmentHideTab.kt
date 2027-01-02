@@ -1,11 +1,5 @@
 package com.hyper.enhanced.ui.shell.shell
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,10 +29,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,10 +68,10 @@ import com.hyper.enhanced.design.HyperTopBarRefreshButton
 import com.hyper.enhanced.design.HyperVerticalActionDialog
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
-import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.settings.CompactIconActionButton
+import com.hyper.enhanced.ui.shell.settings.rememberSyncedTabPager
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -138,7 +131,8 @@ internal fun EnvironmentHideTab(
     val scrollBehavior = MiuixScrollBehavior()
 
     // 0 = HMA-OSS, 1 = PIF 指纹（顶部双列等宽等高卡片切换）
-    var selectedModule by rememberSaveable { mutableIntStateOf(0) }
+    val modulePager = rememberSyncedTabPager(pageCount = 2)
+    val selectedModule = modulePager.selectedIndex
 
     var showCreateTemplateDialog by remember { mutableStateOf(false) }
     val newTemplateNameState = rememberTextFieldState()
@@ -245,7 +239,7 @@ internal fun EnvironmentHideTab(
                             onClick = {
                                 if (selectedModule != 0) {
                                     haptics.tick()
-                                    selectedModule = 0
+                                    modulePager.selectTab(0)
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
@@ -262,7 +256,7 @@ internal fun EnvironmentHideTab(
                             onClick = {
                                 if (selectedModule != 1) {
                                     haptics.tick()
-                                    selectedModule = 1
+                                    modulePager.selectTab(1)
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
@@ -272,18 +266,12 @@ internal fun EnvironmentHideTab(
             }
 
             item(key = "hide_module_content") {
-                AnimatedContent(
-                    targetState = selectedModule,
-                    transitionSpec = {
-                        val direction = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                            direction * (width / 8)
-                        } + fadeIn(animationSpec = HyperMotion.EffectSpring)) togetherWith
-                            (slideOutHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                                -direction * (width / 8)
-                            } + fadeOut(animationSpec = HyperMotion.EffectSpring)) using null
-                    },
-                    label = "hideModuleTransition"
+                HorizontalPager(
+                    state = modulePager.pagerState,
+                    userScrollEnabled = true,
+                    verticalAlignment = Alignment.Top,
+                    beyondViewportPageCount = 0,
+                    modifier = Modifier.fillMaxWidth()
                 ) { moduleIndex ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),

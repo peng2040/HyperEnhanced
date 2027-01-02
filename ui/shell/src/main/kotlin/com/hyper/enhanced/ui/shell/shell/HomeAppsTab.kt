@@ -1,15 +1,9 @@
 package com.hyper.enhanced.ui.shell.shell
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,12 +26,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +67,7 @@ import com.hyper.enhanced.ui.shell.settings.ActiveFilterStatusStrip
 import com.hyper.enhanced.ui.shell.settings.ExpandableTopSearchBar
 import com.hyper.enhanced.ui.shell.settings.HyperSlidingTabRow
 import com.hyper.enhanced.ui.shell.settings.TopBarSearchAndFilterActions
+import com.hyper.enhanced.ui.shell.settings.rememberSyncedTabPager
 import com.hyper.enhanced.ui.shell.model.HealthCheckTarget
 import com.hyper.enhanced.ui.shell.model.HookBadgeState
 import com.hyper.enhanced.ui.shell.model.HostAppEntry
@@ -231,11 +226,13 @@ internal fun HomeAppsTab(
     val focusManager = LocalFocusManager.current
     val haptics = rememberHyperHaptics()
     var pendingPowerAction by remember { mutableStateOf<PowerMenuAction?>(null) }
-    var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
+    val segmentPager = rememberSyncedTabPager(
+        pageCount = if (isFirstPartyOnly) 1 else HOME_SEGMENTS.size
+    )
     var filterMode by rememberSaveable { mutableStateOf(HomeFilterMode.ALL) }
     var sortMode by rememberSaveable { mutableStateOf(HomeSortMode.DEFAULT) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
-    val effectiveSegment = if (isFirstPartyOnly) 0 else selectedSegment.coerceIn(0, 1)
+    val effectiveSegment = if (isFirstPartyOnly) 0 else segmentPager.selectedIndex.coerceIn(0, 1)
     val isSearching = searchQuery.trim().isNotEmpty()
     val isFilterOrSortActive = filterMode != HomeFilterMode.ALL || sortMode != HomeSortMode.DEFAULT
     val activeListState = systemListState
@@ -731,7 +728,7 @@ internal fun HomeAppsTab(
                         HyperSlidingTabRow(
                             tabs = HOME_SEGMENTS,
                             selectedIndex = effectiveSegment,
-                            onSelect = { index -> selectedSegment = index },
+                            onSelect = { index -> segmentPager.selectTab(index) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -881,18 +878,12 @@ internal fun HomeAppsTab(
                     }
                 } else {
                     item(key = "home_segment_content") {
-                        AnimatedContent(
-                            targetState = effectiveSegment,
-                            transitionSpec = {
-                                val direction = if (targetState > initialState) 1 else -1
-                                (slideInHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                                    direction * (width / 8)
-                                } + fadeIn(animationSpec = HyperMotion.EffectSpring)) togetherWith
-                                    (slideOutHorizontally(animationSpec = HyperMotion.SpatialSpring) { width ->
-                                        -direction * (width / 8)
-                                    } + fadeOut(animationSpec = HyperMotion.EffectSpring)) using null
-                            },
-                            label = "homeSegmentTransition"
+                        HorizontalPager(
+                            state = segmentPager.pagerState,
+                            userScrollEnabled = !isFirstPartyOnly,
+                            verticalAlignment = Alignment.Top,
+                            beyondViewportPageCount = 0,
+                            modifier = Modifier.fillMaxWidth()
                         ) { segment ->
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
