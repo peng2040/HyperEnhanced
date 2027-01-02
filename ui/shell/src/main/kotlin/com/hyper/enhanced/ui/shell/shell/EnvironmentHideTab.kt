@@ -38,6 +38,12 @@ import com.hyper.enhanced.data.api.HmaOssConfigCodec
 import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HmaOssTemplate
+import com.hyper.enhanced.data.api.PifBackupEntry
+import com.hyper.enhanced.data.api.PifConfigCodec
+import com.hyper.enhanced.data.api.PifConfigModel
+import com.hyper.enhanced.data.api.PifFormat
+import com.hyper.enhanced.data.api.PifStateView
+import com.hyper.enhanced.data.api.PixelBetaCandidate
 import com.hyper.enhanced.design.AppDetailHeroCard
 import com.hyper.enhanced.design.HyperCeilerCard
 import com.hyper.enhanced.design.HyperHeroVisualState
@@ -69,6 +75,7 @@ private val HMA_BACKUP_TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").
 @Composable
 internal fun EnvironmentHideTab(
     hmaOssState: HmaOssStateView,
+    pifState: PifStateView = PifStateView(),
     bottomNavPadding: Dp,
     listState: LazyListState = rememberLazyListState(),
     onRefresh: () -> Unit,
@@ -78,6 +85,15 @@ internal fun EnvironmentHideTab(
     onRequestImportConfigJson: ((String) -> Unit) -> Unit,
     onOpenTemplateEditor: (String) -> Unit,
     onOpenScopeManager: () -> Unit,
+    onRefreshPif: () -> Unit = {},
+    onSavePifConfig: (String, PifConfigModel, PifFormat) -> Unit = { _, _, _ -> },
+    onRestorePifBackup: (String, String) -> Unit = { _, _ -> },
+    onFetchPixelBetaCandidates: () -> Unit = {},
+    onRestartGmsUnstable: () -> Unit = {},
+    onExportPifText: (String, String) -> Unit = { _, _ -> },
+    onRequestImportPifText: ((String) -> Unit) -> Unit = {},
+    onReadClipboardText: () -> String? = { null },
+    onOpenPifEditor: () -> Unit = {},
     onShowFeedback: (String, Boolean) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
@@ -90,10 +106,25 @@ internal fun EnvironmentHideTab(
     var pendingImportModel by remember { mutableStateOf<HmaOssConfigModel?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingRestoreBackup by remember { mutableStateOf<HmaOssBackupEntry?>(null) }
+    var showPifCandidatesDialog by remember { mutableStateOf(false) }
+    var showPifBackupDialog by remember { mutableStateOf(false) }
+    var pendingRestorePifBackup by remember { mutableStateOf<PifBackupEntry?>(null) }
+    var showRestartGmsDialog by remember { mutableStateOf(false) }
+    var pendingCandidate by remember { mutableStateOf<PixelBetaCandidate?>(null) }
 
     LaunchedEffect(hmaOssState.probed, hmaOssState.loading) {
         if (!hmaOssState.probed && !hmaOssState.loading) {
             onRefresh()
+        }
+    }
+    LaunchedEffect(pifState.probed, pifState.loading) {
+        if (!pifState.probed && !pifState.loading) {
+            onRefreshPif()
+        }
+    }
+    LaunchedEffect(pifState.fetchedCandidates) {
+        if (pifState.fetchedCandidates.isNotEmpty() && !pifState.fetchingOnline) {
+            showPifCandidatesDialog = true
         }
     }
 
@@ -548,6 +579,18 @@ internal fun EnvironmentHideTab(
             item { HyperSmallTitle(text = "PIF 指纹配置") }
 
             item {
+                val pifBusy = pifState.loading || pifState.isBusy || pifState.fetchingOnline
+                val pifStatusText = when {
+                    pifState.fetchingOnline -> "拉取中"
+                    pifState.loading || pifState.isBusy -> "处理中"
+                    pifState.filePresent -> "已就绪"
+                    else -> "未创建"
+                }
+                val pifSummary = buildList {
+                    add(pifState.config.model.ifBlank { "未配置机型" })
+                    if (pifState.config.securityPatch.isNotBlank()) add("补丁 ${pifState.config.securityPatch}")
+                    add(pifState.format.displayLabel)
+                }.joinToString(" · ")
                 HyperCeilerCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -557,11 +600,12 @@ internal fun EnvironmentHideTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "PIF 快速配置",
@@ -570,15 +614,142 @@ internal fun EnvironmentHideTab(
                                 color = MiuixTheme.colorScheme.onSurface
                             )
                             HyperStatusBadge(
-                                text = "即将接入",
+                                text = pifStatusText,
                                 containerColor = MiuixTheme.colorScheme.secondaryContainer,
                                 contentColor = MiuixTheme.colorScheme.onSecondaryContainer
                             )
                         }
                         Text(
-                            text = "下一步将在此页接入 pif.prop 与 pif.json 编辑、spoof 开关及官方 Pixel Beta 指纹拉取。",
+                            text = pifSummary,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        Text(
+                            text = "路径：${pifState.targetPath}",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        val pifError = pifState.lastError
+                        if (!pifError.isNullOrBlank()) {
+                            Text(
+                                text = pifError,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.error
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                text = "编辑指纹与开关",
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                enabled = !pifBusy,
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenPifEditor()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                            )
+                            TextButton(
+                                text = if (pifState.fetchingOnline) "拉取中..." else "拉取官方 Beta",
+                                enabled = !pifBusy,
+                                onClick = {
+                                    haptics.tap()
+                                    onFetchPixelBetaCandidates()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                text = "剪贴板导入",
+                                enabled = !pifBusy,
+                                onClick = {
+                                    haptics.tap()
+                                    val raw = onReadClipboardText().orEmpty()
+                                    if (raw.isBlank()) {
+                                        onShowFeedback("剪贴板为空", true)
+                                        return@TextButton
+                                    }
+                                    val parsed = PifConfigCodec.parseAuto(raw)
+                                    val pair = parsed.getOrNull()
+                                    if (pair != null) {
+                                        onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
+                                    } else {
+                                        onShowFeedback("剪贴板内容无法识别为 PIF 配置", true)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                            )
+                            TextButton(
+                                text = "导入文件",
+                                enabled = !pifBusy,
+                                onClick = {
+                                    haptics.tap()
+                                    onRequestImportPifText { raw ->
+                                        val parsed = PifConfigCodec.parseAuto(raw)
+                                        val pair = parsed.getOrNull()
+                                        if (pair != null) {
+                                            onSavePifConfig(pifState.targetPath, pair.second, pifState.format)
+                                        } else {
+                                            onShowFeedback(
+                                                "导入失败：${parsed.exceptionOrNull()?.message.orEmpty()}",
+                                                true
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                            )
+                            TextButton(
+                                text = "导出文件",
+                                enabled = !pifBusy && pifState.config.fingerprint.isNotBlank(),
+                                onClick = {
+                                    haptics.tap()
+                                    val content = PifConfigCodec.encode(pifState.config, pifState.format)
+                                    onExportPifText(pifState.format.displayLabel, content)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                            )
+                        }
+                        ArrowPreference(
+                            title = "恢复 PIF 历史备份",
+                            summary = if (pifState.backups.isEmpty()) {
+                                "每次写入会自动备份，当前暂无记录"
+                            } else {
+                                "共 ${pifState.backups.size} 份自动备份，点击选择恢复"
+                            },
+                            enabled = !pifBusy && pifState.backups.isNotEmpty(),
+                            onClick = {
+                                haptics.tap()
+                                showPifBackupDialog = true
+                            }
+                        )
+                        TextButton(
+                            text = "重启 GMS Unstable 生效",
+                            colors = hyperWarningTonalTextButtonColors(),
+                            enabled = !pifBusy,
+                            onClick = {
+                                haptics.tap()
+                                showRestartGmsDialog = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                         )
                     }
                 }
@@ -831,6 +1002,232 @@ internal fun EnvironmentHideTab(
                     haptics.confirm()
                     pendingRestoreBackup = null
                     onRestoreBackup(target.fileName)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // 官方 Pixel Beta 候选指纹弹窗
+    OverlayDialog(
+        show = showPifCandidatesDialog && pifState.fetchedCandidates.isNotEmpty(),
+        title = "选择 Pixel Beta 指纹",
+        summary = "应用时仅更新机型、指纹与安全补丁，保留你当前的 spoof 开关。",
+        onDismissRequest = { showPifCandidatesDialog = false }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            pifState.fetchedCandidates.take(8).forEach { cand ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .clickable(role = Role.Button) {
+                            haptics.tap()
+                            showPifCandidatesDialog = false
+                            pendingCandidate = cand
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = cand.model,
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${cand.buildId} · ${cand.securityPatch.ifBlank { cand.channelLabel }}",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "预览",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                }
+            }
+            TextButton(
+                text = "取消",
+                onClick = { showPifCandidatesDialog = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // 确认应用单个候选指纹
+    val candToApply = pendingCandidate
+    OverlayDialog(
+        show = candToApply != null,
+        title = "应用候选指纹",
+        summary = if (candToApply != null) {
+            "机型：${candToApply.model}\n补丁：${candToApply.securityPatch}\n${candToApply.fingerprint}"
+        } else {
+            ""
+        },
+        onDismissRequest = { pendingCandidate = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingCandidate = null },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "写入生效",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = {
+                    val chosen = candToApply ?: return@TextButton
+                    haptics.confirm()
+                    pendingCandidate = null
+                    val updated = PifConfigCodec.applyFingerprintCandidate(pifState.config, chosen)
+                    onSavePifConfig(pifState.targetPath, updated, pifState.format)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // PIF 备份列表弹窗
+    OverlayDialog(
+        show = showPifBackupDialog,
+        title = "选择 PIF 历史备份",
+        onDismissRequest = { showPifBackupDialog = false }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            pifState.backups.forEach { bak ->
+                val timeLabel = if (bak.modifiedEpochSec > 0L) {
+                    HMA_BACKUP_TIME_FMT.format(Instant.ofEpochSecond(bak.modifiedEpochSec))
+                } else {
+                    "未知时间"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            haptics.tap()
+                            showPifBackupDialog = false
+                            pendingRestorePifBackup = bak
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = timeLabel,
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${bak.fileName} · ${bak.sizeBytes} B",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "恢复",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                }
+            }
+            TextButton(
+                text = "取消",
+                onClick = { showPifBackupDialog = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // 确认恢复 PIF 备份
+    val restorePifTarget = pendingRestorePifBackup
+    OverlayDialog(
+        show = restorePifTarget != null,
+        title = "恢复 PIF 备份",
+        summary = "确定用备份 ${restorePifTarget?.fileName.orEmpty()} 覆盖 ${pifState.targetPath} 吗？",
+        onDismissRequest = { pendingRestorePifBackup = null }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingRestorePifBackup = null },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "确认恢复",
+                colors = hyperWarningTonalTextButtonColors(),
+                onClick = {
+                    val target = restorePifTarget ?: return@TextButton
+                    haptics.confirm()
+                    pendingRestorePifBackup = null
+                    onRestorePifBackup(pifState.targetPath, target.fileName)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+        }
+    }
+
+    // 重启 GMS Unstable 二次确认
+    OverlayDialog(
+        show = showRestartGmsDialog,
+        title = "重启 GMS Unstable",
+        summary = "将结束 com.google.android.gms.unstable 进程，使其重新读取最新的 PIF 指纹配置。",
+        onDismissRequest = { showRestartGmsDialog = false }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { showRestartGmsDialog = false },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            )
+            TextButton(
+                text = "确认重启",
+                colors = hyperWarningTonalTextButtonColors(),
+                onClick = {
+                    haptics.confirm()
+                    showRestartGmsDialog = false
+                    onRestartGmsUnstable()
                 },
                 modifier = Modifier
                     .weight(1f)

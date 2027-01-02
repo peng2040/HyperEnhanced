@@ -238,6 +238,33 @@ sealed interface RootAction {
         override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
         override val auditName = "RestoreHmaOssBackup"
     }
+
+    data object ReadPifState : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadPifState"
+    }
+
+    data class WritePifConfig(
+        val targetPath: String,
+        val content: String,
+        val createBackup: Boolean = true
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "WritePifConfig"
+    }
+
+    data class RestorePifBackup(
+        val targetPath: String,
+        val backupName: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "RestorePifBackup"
+    }
+
+    data object RestartGmsUnstable : RootAction {
+        override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
+        override val auditName = "RestartGmsUnstable"
+    }
 }
 
 data class RootDispatchResult(

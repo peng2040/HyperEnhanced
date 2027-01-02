@@ -23,7 +23,8 @@ class GatewayBackedRootPorts(
     ScopedDiagnosticsLogPort,
     ScopedPackageResolverPort,
     SystemlessApiPort,
-    HmaOssConfigPort {
+    HmaOssConfigPort,
+    PifConfigPort {
 
     suspend fun isRootGranted(): Boolean = RootGateway.isRootGranted(callerId)
 
@@ -276,6 +277,36 @@ class GatewayBackedRootPorts(
             RootAction.RestoreHmaOssBackup(backupName = backupName),
             callerId
         ).toPortResult()
+    }
+
+    override suspend fun readPifState(): RootPortResult {
+        return RootGateway.dispatch(RootAction.ReadPifState, callerId).toPortResult()
+    }
+
+    override suspend fun writePifConfig(
+        targetPath: String,
+        content: String,
+        createBackup: Boolean
+    ): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.WritePifConfig(
+                targetPath = targetPath,
+                content = content,
+                createBackup = createBackup
+            ),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun restorePifBackup(targetPath: String, backupName: String): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.RestorePifBackup(targetPath = targetPath, backupName = backupName),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun restartGmsUnstable(): RootPortResult {
+        return RootGateway.dispatch(RootAction.RestartGmsUnstable, callerId).toPortResult()
     }
 
     private fun RootDispatchResult.toPortResult(): RootPortResult {

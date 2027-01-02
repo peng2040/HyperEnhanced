@@ -148,3 +148,11 @@ interface HmaOssConfigPort {
     suspend fun writeHmaOssConfig(content: String, createBackup: Boolean = true): RootPortResult
     suspend fun restoreHmaOssBackup(backupName: String): RootPortResult
 }
+
+/** 面向业务的 PIF (`pif.prop` / `pif.json`) 强类型网关端口。 */
+interface PifConfigPort {
+    suspend fun readPifState(): RootPortResult
+    suspend fun writePifConfig(targetPath: String, content: String, createBackup: Boolean = true): RootPortResult
+    suspend fun restorePifBackup(targetPath: String, backupName: String): RootPortResult
+    suspend fun restartGmsUnstable(): RootPortResult
+}

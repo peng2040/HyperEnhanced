@@ -737,4 +737,51 @@ class RootGatewayPolicyTest {
         assertTrue(okRestore.isSuccess)
         assertTrue(fakeExecutor.executedCommands.last().single().contains("config_20270102_134000.json"))
     }
+
+    @Test
+    fun `pif config actions enforce caller whitelist target paths and safe backup names`() = runBlocking {
+        val snapshot = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(callerId = "app_shell"),
+                RootPolicyDescriptor(callerId = "untrusted")
+            ),
+            systemlessApiCallers = setOf("app_shell")
+        )
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
+
+        val deniedCaller = RootGateway.dispatch(RootAction.ReadPifState, "untrusted")
+        assertFalse(deniedCaller.isSuccess)
+        assertTrue(deniedCaller.rejectedByPolicy)
+
+        val deniedKeybox = RootGateway.dispatch(
+            RootAction.WritePifConfig("/data/adb/tricky_store/keybox.xml", "evil"),
+            "app_shell"
+        )
+        assertFalse(deniedKeybox.isSuccess)
+        assertTrue(deniedKeybox.rejectedByPolicy)
+
+        val badBackup = RootGateway.dispatch(
+            RootAction.RestorePifBackup("/data/adb/pif.prop", "../pif_evil.prop"),
+            "app_shell"
+        )
+        assertFalse(badBackup.isSuccess)
+        assertTrue(badBackup.rejectedByPolicy)
+
+        val okRead = RootGateway.dispatch(RootAction.ReadPifState, "app_shell")
+        assertTrue(okRead.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("/data/adb/pif.prop"))
+
+        val okWrite = RootGateway.dispatch(
+            RootAction.WritePifConfig("/data/adb/pif.prop", "MODEL=Pixel 10a"),
+            "app_shell"
+        )
+        assertTrue(okWrite.isSuccess)
+        val writeScript = fakeExecutor.executedCommands.last().single()
+        assertTrue(writeScript.contains("base64 -d"))
+        assertTrue(writeScript.contains("chmod 0600"))
+
+        val okRestart = RootGateway.dispatch(RootAction.RestartGmsUnstable, "app_shell")
+        assertTrue(okRestart.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("com.google.android.gms.unstable"))
+    }
 }

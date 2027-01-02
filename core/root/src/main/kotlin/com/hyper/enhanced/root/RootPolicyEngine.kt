@@ -27,6 +27,16 @@ internal object RootPolicyEngine {
     const val HMA_OSS_BACKUP_DIR = "/data/system/hyper_enhanced/backups/hma_oss"
     val SAFE_HMA_BACKUP_NAME_REGEX = Regex("^config_[0-9A-Za-z_-]{1,64}\\.json$")
     const val MAX_HMA_CONFIG_BYTES = 2_000_000
+    const val PIF_BACKUP_DIR = "/data/system/hyper_enhanced/backups/pif"
+    val SAFE_PIF_BACKUP_NAME_REGEX = Regex("^pif_[0-9A-Za-z_-]{1,64}\\.(prop|json|bak)$")
+    const val MAX_PIF_CONFIG_BYTES = 65_536
+    val ALLOWED_PIF_PATHS: List<String> = listOf(
+        "/data/adb/pif.prop",
+        "/data/adb/pif.json",
+        "/data/adb/modules/playintegrityfix/custom.pif.prop",
+        "/data/adb/modules/playintegrityfix/custom.pif.json"
+    )
+    private val ALLOWED_PIF_PATH_SET: Set<String> = ALLOWED_PIF_PATHS.toSet()
 
     fun validate(
         snapshot: RootPolicySnapshot?,
@@ -287,6 +297,38 @@ internal object RootPolicyEngine {
                     ?: if (!SAFE_HMA_BACKUP_NAME_REGEX.matches(action.backupName)) {
                         "RootGateway 安全底线拒绝：非法 HMA-OSS 备份文件名 ${action.backupName}"
                     } else null
+            }
+
+            RootAction.ReadPifState -> {
+                validateSystemlessCaller(snapshot, callerId)
+            }
+
+            is RootAction.WritePifConfig -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: when {
+                        action.targetPath !in ALLOWED_PIF_PATH_SET ->
+                            "RootGateway 安全底线拒绝：禁止写入非白名单路径 ${action.targetPath}"
+                        action.content.isBlank() ->
+                            "RootGateway 策略拒绝：PIF 配置内容为空"
+                        action.content.length > MAX_PIF_CONFIG_BYTES ->
+                            "RootGateway 策略拒绝：PIF 配置超出大小限制"
+                        else -> null
+                    }
+            }
+
+            is RootAction.RestorePifBackup -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: when {
+                        action.targetPath !in ALLOWED_PIF_PATH_SET ->
+                            "RootGateway 安全底线拒绝：禁止写入非白名单路径 ${action.targetPath}"
+                        !SAFE_PIF_BACKUP_NAME_REGEX.matches(action.backupName) ->
+                            "RootGateway 安全底线拒绝：非法 PIF 备份文件名 ${action.backupName}"
+                        else -> null
+                    }
+            }
+
+            RootAction.RestartGmsUnstable -> {
+                validateSystemlessCaller(snapshot, callerId)
             }
         }
     }

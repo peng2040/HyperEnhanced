@@ -37,6 +37,9 @@ import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
 import com.hyper.enhanced.data.api.HmaOssConfigCodec
 import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.HmaOssStateView
+import com.hyper.enhanced.data.api.PifConfigModel
+import com.hyper.enhanced.data.api.PifFormat
+import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
@@ -91,8 +94,11 @@ class MainActivity : ComponentActivity() {
             var diagnostics by remember { mutableStateOf(DiagnosticsViewSnapshot()) }
             var systemlessBackend by remember { mutableStateOf(SystemlessBackendView()) }
             var hmaOssState by remember { mutableStateOf(HmaOssStateView()) }
+            var pifState by remember { mutableStateOf(PifStateView()) }
             var pendingHmaExportJson by remember { mutableStateOf<String?>(null) }
             var pendingHmaImportCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
+            var pendingPifExportText by remember { mutableStateOf<String?>(null) }
+            var pendingPifImportCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDiagnosticsDrawer by remember { mutableStateOf(false) }
@@ -186,6 +192,50 @@ class MainActivity : ComponentActivity() {
                         callback(text)
                     } else {
                         showFeedback("读取配置失败：${res.exceptionOrNull()?.message.orEmpty()}", isError = true)
+                    }
+                }
+            }
+            val exportPifLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("*/*")
+            ) { uri ->
+                val text = pendingPifExportText
+                pendingPifExportText = null
+                if (uri == null || text == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(text.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            } ?: error("无法写入目标文件")
+                        }
+                    }
+                    if (res.isSuccess) {
+                        showFeedback("已导出 PIF 配置")
+                    } else {
+                        showFeedback("导出失败：${res.exceptionOrNull()?.message.orEmpty()}", isError = true)
+                    }
+                }
+            }
+            val importPifLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                val callback = pendingPifImportCallback
+                pendingPifImportCallback = null
+                if (uri == null || callback == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openInputStream(uri)?.use { input ->
+                                input.bufferedReader(Charsets.UTF_8).readText()
+                            } ?: error("无法读取所选文件")
+                        }
+                    }
+                    val text = res.getOrNull()
+                    if (text != null) {
+                        callback(text)
+                    } else {
+                        showFeedback("读取 PIF 文件失败：${res.exceptionOrNull()?.message.orEmpty()}", isError = true)
                     }
                 }
             }
@@ -766,6 +816,93 @@ class MainActivity : ComponentActivity() {
                         pendingHmaImportCallback = onLoaded
                         importHmaConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     }
+
+                    override fun onRefreshPif() {
+                        scope.launch {
+                            pifState = pifState.copy(loading = true, lastError = null)
+                            val refreshed = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.pifController.refreshState(pifState.fetchedCandidates)
+                            }
+                            pifState = refreshed
+                        }
+                    }
+
+                    override fun onSavePifConfig(
+                        targetPath: String,
+                        config: PifConfigModel,
+                        format: PifFormat
+                    ) {
+                        scope.launch {
+                            pifState = pifState.copy(isBusy = true, lastError = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.pifController.saveConfig(
+                                    targetPath = targetPath,
+                                    model = config,
+                                    format = format,
+                                    previousCandidates = pifState.fetchedCandidates
+                                )
+                            }
+                            pifState = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onRestorePifBackup(targetPath: String, backupName: String) {
+                        scope.launch {
+                            pifState = pifState.copy(isBusy = true, lastError = null)
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.pifController.restoreBackup(
+                                    targetPath = targetPath,
+                                    backupName = backupName,
+                                    previousCandidates = pifState.fetchedCandidates
+                                )
+                            }
+                            pifState = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onFetchPixelBetaCandidates() {
+                        scope.launch {
+                            pifState = pifState.copy(fetchingOnline = true, lastError = null)
+                            val result = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.pifController.fetchLatestPixelBetaCandidates()
+                            }
+                            if (result.isSuccess) {
+                                val list = result.getOrThrow()
+                                pifState = pifState.copy(fetchingOnline = false, fetchedCandidates = list)
+                                showFeedback("已从 Google 官方页面拉取 ${list.size} 条 Pixel Beta 指纹")
+                            } else {
+                                val msg = "在线拉取失败：${result.exceptionOrNull()?.message.orEmpty()}"
+                                pifState = pifState.copy(fetchingOnline = false, lastError = msg)
+                                showFeedback(msg, isError = true)
+                            }
+                        }
+                    }
+
+                    override fun onRestartGmsUnstable() {
+                        scope.launch {
+                            val (ok, msg) = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.pifController.restartGmsUnstable()
+                            }
+                            showFeedback(msg, isError = !ok)
+                        }
+                    }
+
+                    override fun onExportPifText(suggestedFileName: String, content: String) {
+                        pendingPifExportText = content
+                        exportPifLauncher.launch(suggestedFileName)
+                    }
+
+                    override fun onRequestImportPifText(onLoaded: (String) -> Unit) {
+                        pendingPifImportCallback = onLoaded
+                        importPifLauncher.launch(arrayOf("text/plain", "application/json", "*/*"))
+                    }
+
+                    override fun onReadClipboardText(): String? {
+                        val cm = getSystemService(ClipboardManager::class.java) ?: return null
+                        return cm.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()
+                    }
                 }
             }
 
@@ -783,7 +920,8 @@ class MainActivity : ComponentActivity() {
                     feedbackBanner = feedback,
                     diagnostics = diagnostics,
                     systemlessBackend = systemlessBackend,
-                    hmaOssState = hmaOssState
+                    hmaOssState = hmaOssState,
+                    pifState = pifState
                 )
 
                 if (devOptionsVisible) {

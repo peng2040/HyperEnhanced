@@ -54,6 +54,9 @@ sealed interface HyperRoute : NavKey {
 
     @Serializable
     data object HmaOssScopeManager : HyperRoute
+
+    @Serializable
+    data object PifEditor : HyperRoute
 }
 
 fun NavBackStack.pushUnique(route: HyperRoute) {

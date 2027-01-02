@@ -7,6 +7,8 @@ import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
+import com.hyper.enhanced.data.api.PifConfigModel
+import com.hyper.enhanced.data.api.PifFormat
 import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.XiaoAiMcpUiState
@@ -73,4 +75,13 @@ interface HostShellActions {
     fun onRestoreHmaOssBackup(backupName: String) {}
     fun onExportHmaOssConfigJson(jsonContent: String) {}
     fun onRequestImportHmaOssConfigJson(onLoaded: (String) -> Unit) {}
+
+    fun onRefreshPif() {}
+    fun onSavePifConfig(targetPath: String, config: PifConfigModel, format: PifFormat) {}
+    fun onRestorePifBackup(targetPath: String, backupName: String) {}
+    fun onFetchPixelBetaCandidates() {}
+    fun onRestartGmsUnstable() {}
+    fun onExportPifText(suggestedFileName: String, content: String) {}
+    fun onRequestImportPifText(onLoaded: (String) -> Unit) {}
+    fun onReadClipboardText(): String? = null
 }

@@ -356,7 +356,96 @@ object RootGateway {
             is RootAction.RestoreHmaOssBackup -> {
                 executor.exec(buildRestoreHmaOssBackupScript(action)).toDispatchResult()
             }
+
+            RootAction.ReadPifState -> {
+                executor.exec(buildReadPifStateScript()).toDispatchResult()
+            }
+
+            is RootAction.WritePifConfig -> {
+                executor.exec(buildWritePifConfigScript(action)).toDispatchResult()
+            }
+
+            is RootAction.RestorePifBackup -> {
+                executor.exec(buildRestorePifBackupScript(action)).toDispatchResult()
+            }
+
+            RootAction.RestartGmsUnstable -> {
+                executor.exec("pkill -f com.google.android.gms.unstable 2>/dev/null || true; echo OK").toDispatchResult()
+            }
         }
+    }
+
+    private fun buildReadPifStateScript(): String {
+        val qBakDir = RootPolicyEngine.shellQuote(RootPolicyEngine.PIF_BACKUP_DIR)
+        val probeLines = RootPolicyEngine.ALLOWED_PIF_PATHS.joinToString("\n") { path ->
+            val q = RootPolicyEngine.shellQuote(path)
+            "if [ -z \"\$found\" ] && [ -f $q ]; then found=$q; fi"
+        }
+        return """
+            found=""
+            $probeLines
+            echo "===TARGET_PATH==="
+            echo "${'$'}found"
+            echo "===CONTENT==="
+            if [ -n "${'$'}found" ]; then cat "${'$'}found"; echo ""; fi
+            echo "===BACKUPS==="
+            if [ -d $qBakDir ]; then
+              for f in $qBakDir/pif_*; do
+                [ -f "${'$'}f" ] || continue
+                bn=$(basename "${'$'}f")
+                sz=$(stat -c %s "${'$'}f" 2>/dev/null || echo 0)
+                mt=$(stat -c %Y "${'$'}f" 2>/dev/null || echo 0)
+                echo "${'$'}bn|${'$'}sz|${'$'}mt"
+              done | sort -r
+            fi
+            echo "===END==="
+        """.trimIndent()
+    }
+
+    private fun buildWritePifConfigScript(action: RootAction.WritePifConfig): String {
+        val b64 = Base64.getEncoder().encodeToString(action.content.toByteArray(Charsets.UTF_8))
+        val qTarget = RootPolicyEngine.shellQuote(action.targetPath)
+        val qBakDir = RootPolicyEngine.shellQuote(RootPolicyEngine.PIF_BACKUP_DIR)
+        val ext = if (action.targetPath.endsWith(".json", ignoreCase = true)) "json" else "prop"
+        val doBackup = if (action.createBackup) "1" else "0"
+        return """
+            parent=$(dirname $qTarget)
+            mkdir -p "${'$'}parent" || exit 51
+            if [ "$doBackup" = "1" ] && [ -s $qTarget ]; then
+              mkdir -p $qBakDir && chmod 0755 $qBakDir
+              ts=$(date +%Y%m%d_%H%M%S)
+              bak="$qBakDir/pif_${'$'}ts.$ext"
+              cp -f $qTarget "${'$'}bak" && chmod 0600 "${'$'}bak"
+              ls -1t $qBakDir/pif_* 2>/dev/null | tail -n +11 | xargs -r rm -f
+            fi
+            tmp="${'$'}parent/.pif.he.tmp"
+            rm -f "${'$'}tmp"
+            printf '%s' '$b64' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 52; }
+            if [ ! -s "${'$'}tmp" ]; then
+              rm -f "${'$'}tmp"
+              echo "PIF_TMP_EMPTY" >&2
+              exit 53
+            fi
+            mv -f "${'$'}tmp" $qTarget || { rm -f "${'$'}tmp"; exit 54; }
+            chmod 0600 $qTarget 2>/dev/null || true
+            echo "OK:$qTarget"
+        """.trimIndent()
+    }
+
+    private fun buildRestorePifBackupScript(action: RootAction.RestorePifBackup): String {
+        val qBak = RootPolicyEngine.shellQuote("${RootPolicyEngine.PIF_BACKUP_DIR}/${action.backupName}")
+        val qTarget = RootPolicyEngine.shellQuote(action.targetPath)
+        return """
+            if [ ! -s $qBak ]; then
+              echo "PIF_BACKUP_MISSING" >&2
+              exit 55
+            fi
+            parent=$(dirname $qTarget)
+            mkdir -p "${'$'}parent" || exit 51
+            cp -f $qBak $qTarget || exit 56
+            chmod 0600 $qTarget 2>/dev/null || true
+            echo "OK:$qTarget"
+        """.trimIndent()
     }
 
     private fun buildReadHmaOssStateScript(): String {

@@ -37,6 +37,11 @@ import com.hyper.enhanced.data.api.HmaOssScopeEntry
 import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HmaOssTemplate
 import com.hyper.enhanced.data.api.LogEntryView
+import com.hyper.enhanced.data.api.PifBackupEntry
+import com.hyper.enhanced.data.api.PifConfigModel
+import com.hyper.enhanced.data.api.PifFormat
+import com.hyper.enhanced.data.api.PifStateView
+import com.hyper.enhanced.data.api.PixelBetaCandidate
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
 import com.hyper.enhanced.data.api.RegisteredSchemeItem
@@ -131,6 +136,24 @@ class PreviewMainActivity : ComponentActivity() {
                         ),
                         backups = listOf(
                             HmaOssBackupEntry("config_20270102_134000.json", 1280L, 1798868400L)
+                        )
+                    )
+                )
+            }
+            var pifState by remember {
+                mutableStateOf(
+                    PifStateView(
+                        probed = true,
+                        filePresent = true,
+                        config = PifConfigModel(
+                            fingerprint = "google/stallion_beta/stallion:CANARY/ZP11.260918.007/16484274:user/release-keys",
+                            manufacturer = "Google",
+                            model = "Pixel 10a",
+                            securityPatch = "2026-10-05",
+                            deviceInitialSdkInt = "35"
+                        ),
+                        backups = listOf(
+                            PifBackupEntry("pif_20270102_135500.prop", 309L, 1798869300L)
                         )
                     )
                 )
@@ -315,6 +338,52 @@ class PreviewMainActivity : ComponentActivity() {
                     override fun onRequestImportHmaOssConfigJson(onLoaded: (String) -> Unit) {
                         showFeedback("预览模式：请使用正式包通过文件选择器导入 JSON")
                     }
+
+                    override fun onRefreshPif() {
+                        showFeedback("预览模式：已刷新 PIF 模板状态")
+                    }
+
+                    override fun onSavePifConfig(
+                        targetPath: String,
+                        config: PifConfigModel,
+                        format: PifFormat
+                    ) {
+                        pifState = pifState.copy(targetPath = targetPath, format = format, config = config, filePresent = true)
+                        showFeedback("预览模式：已更新内存 PIF 配置")
+                    }
+
+                    override fun onRestorePifBackup(targetPath: String, backupName: String) {
+                        showFeedback("预览模式：已模拟恢复 PIF 备份 $backupName")
+                    }
+
+                    override fun onFetchPixelBetaCandidates() {
+                        pifState = pifState.copy(
+                            fetchedCandidates = listOf(
+                                PixelBetaCandidate(
+                                    model = "Pixel 10a (Template)",
+                                    device = "stallion",
+                                    product = "stallion_beta",
+                                    buildId = "ZP11.260918.007",
+                                    fingerprint = "google/stallion_beta/stallion:CANARY/ZP11.260918.007/16484274:user/release-keys",
+                                    securityPatch = "2026-10-05",
+                                    channelLabel = "Android 17 Canary"
+                                )
+                            )
+                        )
+                    }
+
+                    override fun onRestartGmsUnstable() {
+                        showFeedback("预览模式：已模拟重启 com.google.android.gms.unstable")
+                    }
+
+                    override fun onExportPifText(suggestedFileName: String, content: String) {
+                        copyToClipboard(content)
+                        showFeedback("预览模式：已将 $suggestedFileName 复制到剪贴板")
+                    }
+
+                    override fun onRequestImportPifText(onLoaded: (String) -> Unit) {
+                        showFeedback("预览模式：请使用正式包通过文件选择器导入 PIF 文件")
+                    }
                 }
             }
 
@@ -330,7 +399,8 @@ class PreviewMainActivity : ComponentActivity() {
                     appIconProvider = null,
                     feedbackBanner = feedbackBanner,
                     diagnostics = diagnostics,
-                    hmaOssState = hmaOssState
+                    hmaOssState = hmaOssState,
+                    pifState = pifState
                 )
 
                 HyperAppTheme(config = designConfig) {

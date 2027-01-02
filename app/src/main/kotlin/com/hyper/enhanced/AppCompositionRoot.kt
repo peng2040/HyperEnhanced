@@ -184,6 +184,10 @@ object AppCompositionRoot {
         private set
 
     @Volatile
+    internal lateinit var pifController: PifController
+        private set
+
+    @Volatile
     private lateinit var xiaoAiStoragePort: ScopedStoragePort
 
     @Volatile
@@ -466,6 +470,7 @@ object AppCompositionRoot {
         scopedDiagnosticsLogPort = appPorts
         systemlessBackendController = SystemlessBackendController(appPorts)
         hmaOssController = HmaOssController(appPorts)
+        pifController = PifController(appPorts)
         val calendarPorts = GatewayBackedRootPorts.forCaller(CalendarFeatureManifest.CALLER_ID)
         val xiaoAiPorts = GatewayBackedRootPorts.forCaller(XiaoAiFeatureManifest.CALLER_ID)
         xiaoAiStoragePort = xiaoAiPorts

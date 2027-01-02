@@ -31,6 +31,7 @@ import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LocalAppIconProvider
 import com.hyper.enhanced.data.api.ModulePreferences
+import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.design.FeedbackBannerMessage
 import com.hyper.enhanced.design.HyperAppTheme
@@ -54,6 +55,7 @@ import com.hyper.enhanced.ui.shell.settings.HmaOssTemplateEditorScreen
 import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
 import com.hyper.enhanced.ui.shell.settings.IntentPinnedAppsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
+import com.hyper.enhanced.ui.shell.settings.PifEditorScreen
 import com.hyper.enhanced.ui.shell.settings.SchemeManagerScreen
 import com.hyper.enhanced.ui.shell.settings.SystemlessBackendScreen
 import com.hyper.enhanced.ui.shell.settings.ThemeSettingsScreen
@@ -90,7 +92,8 @@ fun HyperEnhancedRoot(
     feedbackBanner: FeedbackBannerMessage? = null,
     diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot(),
     systemlessBackend: SystemlessBackendView = SystemlessBackendView(),
-    hmaOssState: HmaOssStateView = HmaOssStateView()
+    hmaOssState: HmaOssStateView = HmaOssStateView(),
+    pifState: PifStateView = PifStateView()
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
@@ -269,6 +272,7 @@ fun HyperEnhancedRoot(
                                                 )
                                                 1 -> EnvironmentHideTab(
                                                     hmaOssState = hmaOssState,
+                                                    pifState = pifState,
                                                     bottomNavPadding = bottomNavPadding,
                                                     onRefresh = actions::onRefreshHmaOss,
                                                     onSaveConfig = actions::onSaveHmaOssConfig,
@@ -280,6 +284,17 @@ fun HyperEnhancedRoot(
                                                     },
                                                     onOpenScopeManager = {
                                                         navBackStack.pushUnique(HyperRoute.HmaOssScopeManager)
+                                                    },
+                                                    onRefreshPif = actions::onRefreshPif,
+                                                    onSavePifConfig = actions::onSavePifConfig,
+                                                    onRestorePifBackup = actions::onRestorePifBackup,
+                                                    onFetchPixelBetaCandidates = actions::onFetchPixelBetaCandidates,
+                                                    onRestartGmsUnstable = actions::onRestartGmsUnstable,
+                                                    onExportPifText = actions::onExportPifText,
+                                                    onRequestImportPifText = actions::onRequestImportPifText,
+                                                    onReadClipboardText = actions::onReadClipboardText,
+                                                    onOpenPifEditor = {
+                                                        navBackStack.pushUnique(HyperRoute.PifEditor)
                                                     },
                                                     onShowFeedback = actions::onShowFeedback
                                                 )
@@ -621,6 +636,13 @@ fun HyperEnhancedRoot(
                                     onScanApps = actions::onScanFilterableApps,
                                     onInvalidateScanCache = actions::onInvalidateAppScanCache,
                                     onSaveConfig = actions::onSaveHmaOssConfig,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.PifEditor>(swipeDismiss = swipeBackDirection) {
+                                PifEditorScreen(
+                                    state = pifState,
+                                    onSaveConfig = actions::onSavePifConfig,
                                     onBack = { navBackStack.popSafe() }
                                 )
                             }
