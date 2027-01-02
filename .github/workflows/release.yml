@@ -71,7 +71,7 @@ jobs:
             exit 1
           fi
           KS_PATH="${RUNNER_TEMP}/hyperenhanced-release.p12"
-          printf '%s' "${HYPER_KEYSTORE_BASE64}" | base64 --decode > "${KS_PATH}"
+          printf '%s' "${HYPER_KEYSTORE_BASE64}" | tr -d ' \t\r\n' | base64 --decode > "${KS_PATH}"
           echo "HYPER_KEYSTORE_PATH=${KS_PATH}" >> "${GITHUB_ENV}"
           echo "HYPER_KEYSTORE_PASSWORD=${HYPER_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
           echo "HYPER_KEYSTORE_ALIAS=${HYPER_KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
