@@ -16,7 +16,8 @@ namespace {
 
 bool matches_beacon_app(const char *process_name) {
     if (!process_name) return false;
-    return std::strcmp(process_name, core::kMainAppPackage) == 0;
+    return std::strcmp(process_name, core::kMainAppPackage) == 0 ||
+           std::strcmp(process_name, core::kPublicMainAppPackage) == 0;
 }
 
 bool run_beacon_probe(const core::TargetContext &ctx) {
@@ -53,7 +54,8 @@ bool matches_hyos_beacon_app(const char *process_name, const char *package_name)
     const char *candidate_proc = process_name ? process_name : "";
     return std::strcmp(candidate_pkg, core::kHyosBeaconPackage) == 0 ||
            std::strcmp(candidate_proc, core::kHyosBeaconPackage) == 0 ||
-           std::strcmp(candidate_pkg, core::kMainAppPackage) == 0;
+           std::strcmp(candidate_pkg, core::kMainAppPackage) == 0 ||
+           std::strcmp(candidate_pkg, core::kPublicMainAppPackage) == 0;
 }
 
 // Post-fork safe: no threads, no heavy heap allocations, single short companion ping.

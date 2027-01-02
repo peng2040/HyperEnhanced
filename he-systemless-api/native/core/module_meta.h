@@ -35,6 +35,7 @@ inline constexpr const char *kRuntimeZygiskV4 = "zygisk_v4";
 inline constexpr const char *kRuntimeHyos = "hyos_runtime";
 
 inline constexpr const char *kMainAppPackage = "com.hyper.enhanced";
+inline constexpr const char *kPublicMainAppPackage = "io.github.peng2040.hyperenhanced";
 inline constexpr const char *kUiPreviewPackage = "com.hyper.enhanced.ui";
 inline constexpr const char *kHyosBeaconPackage = "com.miui.home";
 inline constexpr const char *kSystemConfigDir = "/data/system/hyper_enhanced";

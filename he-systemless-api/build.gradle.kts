@@ -10,8 +10,8 @@ plugins {
 }
 
 val moduleId = "he_systemless_api"
-val moduleVersion = "1.2.0-RC1"
-val moduleVersionCode = 6
+val moduleVersion = "1.1.4"
+val moduleVersionCode = 7
 val targetAbi = "arm64-v8a"
 val androidPlatform = "android-35"
 val defaultNdkVersion = "27.2.12479018"
