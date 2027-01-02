@@ -23,6 +23,10 @@ internal object RootPolicyEngine {
     const val FP_PROFILES_DIR = "$FP_CALIBRATION_DIR/profiles"
     const val FP_PROFILES_META_PATH = "$FP_CALIBRATION_DIR/profiles_meta.json"
     const val FP_PERSIST_DIR = "/mnt/vendor/persist/fingerprint"
+    const val HMA_OSS_MODULE_DIR = "/data/adb/modules/hma_oss_zygisk"
+    const val HMA_OSS_BACKUP_DIR = "/data/system/hyper_enhanced/backups/hma_oss"
+    val SAFE_HMA_BACKUP_NAME_REGEX = Regex("^config_[0-9A-Za-z_-]{1,64}\\.json$")
+    const val MAX_HMA_CONFIG_BYTES = 2_000_000
 
     fun validate(
         snapshot: RootPolicySnapshot?,
@@ -263,6 +267,26 @@ internal object RootPolicyEngine {
                     FpCalibrationOp.LAUNCH_GOODIX_CALIBRATION,
                     FpCalibrationOp.RESTORE_FACTORY_CALISTATE -> null
                 }
+            }
+
+            RootAction.ReadHmaOssState -> {
+                validateSystemlessCaller(snapshot, callerId)
+            }
+
+            is RootAction.WriteHmaOssConfig -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: when {
+                        action.content.isBlank() -> "RootGateway 策略拒绝：HMA-OSS 配置内容为空"
+                        action.content.length > MAX_HMA_CONFIG_BYTES -> "RootGateway 策略拒绝：HMA-OSS 配置超出大小限制"
+                        else -> null
+                    }
+            }
+
+            is RootAction.RestoreHmaOssBackup -> {
+                validateSystemlessCaller(snapshot, callerId)
+                    ?: if (!SAFE_HMA_BACKUP_NAME_REGEX.matches(action.backupName)) {
+                        "RootGateway 安全底线拒绝：非法 HMA-OSS 备份文件名 ${action.backupName}"
+                    } else null
             }
         }
     }

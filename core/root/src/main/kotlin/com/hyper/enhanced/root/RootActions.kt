@@ -218,6 +218,26 @@ sealed interface RootAction {
         override val level = RootCapabilityLevel.PRIVILEGED_CONTROL
         override val auditName = "ManageFpCalibration"
     }
+
+    data object ReadHmaOssState : RootAction {
+        override val level = RootCapabilityLevel.READ_ONLY
+        override val auditName = "ReadHmaOssState"
+    }
+
+    data class WriteHmaOssConfig(
+        val content: String,
+        val createBackup: Boolean = true
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "WriteHmaOssConfig"
+    }
+
+    data class RestoreHmaOssBackup(
+        val backupName: String
+    ) : RootAction {
+        override val level = RootCapabilityLevel.FEATURE_DATA_WRITE
+        override val auditName = "RestoreHmaOssBackup"
+    }
 }
 
 data class RootDispatchResult(

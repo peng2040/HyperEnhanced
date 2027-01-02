@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.contract.AppBuildInfo
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.LocalAppIconProvider
 import com.hyper.enhanced.data.api.ModulePreferences
@@ -48,6 +49,8 @@ import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiIconPositionScreen
 import com.hyper.enhanced.ui.shell.settings.AboutScreen
 import com.hyper.enhanced.ui.shell.settings.DeveloperOptionsScreen
 import com.hyper.enhanced.ui.shell.settings.FingerprintCalibrationScreen
+import com.hyper.enhanced.ui.shell.settings.HmaOssScopeManagerScreen
+import com.hyper.enhanced.ui.shell.settings.HmaOssTemplateEditorScreen
 import com.hyper.enhanced.ui.shell.settings.IntentFilterAppsScreen
 import com.hyper.enhanced.ui.shell.settings.IntentPinnedAppsScreen
 import com.hyper.enhanced.ui.shell.settings.OnboardingFlowScreen
@@ -64,6 +67,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.PrivacySecurity
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -85,11 +89,12 @@ fun HyperEnhancedRoot(
     appIconProvider: LocalAppIconProvider? = null,
     feedbackBanner: FeedbackBannerMessage? = null,
     diagnostics: DiagnosticsViewSnapshot = DiagnosticsViewSnapshot(),
-    systemlessBackend: SystemlessBackendView = SystemlessBackendView()
+    systemlessBackend: SystemlessBackendView = SystemlessBackendView(),
+    hmaOssState: HmaOssStateView = HmaOssStateView()
 ) {
     val haptics = rememberHyperHaptics()
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
     val navBackStack = rememberNavBackStack<HyperRoute>(HyperRoute.Main)
     val isOnRootRoute by remember(navBackStack) { derivedStateOf { navBackStack.size <= 1 } }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -98,6 +103,7 @@ fun HyperEnhancedRoot(
     val navItems = remember {
         listOf(
             HyperNavTab("主页", MiuixIcons.Symbol.HomeScreen),
+            HyperNavTab("隐藏", MiuixIcons.Symbol.PrivacySecurity),
             HyperNavTab("设置", MiuixIcons.Symbol.Settings),
             HyperNavTab("关于", MiuixIcons.Symbol.Info)
         )
@@ -200,7 +206,7 @@ fun HyperEnhancedRoot(
                                 val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                                 val bottomNavPadding = navBarInset + 86.dp
                                 val isAboutActiveProvider = remember(pagerState) {
-                                    { pagerState.settledPage == 2 && !pagerState.isScrollInProgress }
+                                    { pagerState.settledPage == 3 && !pagerState.isScrollInProgress }
                                 }
                                 Box(
                                     modifier = Modifier
@@ -219,7 +225,7 @@ fun HyperEnhancedRoot(
                                             state = pagerState,
                                             userScrollEnabled = false,
                                             modifier = Modifier.fillMaxSize(),
-                                            beyondViewportPageCount = 2
+                                            beyondViewportPageCount = 3
                                         ) { tab ->
                                             when (tab) {
                                                 0 -> HomeAppsTab(
@@ -261,7 +267,23 @@ fun HyperEnhancedRoot(
                                                     },
                                                     isFirstPartyOnly = buildInfo.isFirstPartyOnly
                                                 )
-                                                1 -> SettingsTab(
+                                                1 -> EnvironmentHideTab(
+                                                    hmaOssState = hmaOssState,
+                                                    bottomNavPadding = bottomNavPadding,
+                                                    onRefresh = actions::onRefreshHmaOss,
+                                                    onSaveConfig = actions::onSaveHmaOssConfig,
+                                                    onRestoreBackup = actions::onRestoreHmaOssBackup,
+                                                    onExportConfigJson = actions::onExportHmaOssConfigJson,
+                                                    onRequestImportConfigJson = actions::onRequestImportHmaOssConfigJson,
+                                                    onOpenTemplateEditor = { name ->
+                                                        navBackStack.pushUnique(HyperRoute.HmaOssTemplateEditor(name))
+                                                    },
+                                                    onOpenScopeManager = {
+                                                        navBackStack.pushUnique(HyperRoute.HmaOssScopeManager)
+                                                    },
+                                                    onShowFeedback = actions::onShowFeedback
+                                                )
+                                                2 -> SettingsTab(
                                                     prefs = prefs,
                                                     env = env,
                                                     buildInfo = buildInfo,
@@ -580,6 +602,25 @@ fun HyperEnhancedRoot(
                                     actions = actions,
                                     initialTag = route.initialTag,
                                     initialSection = route.initialSection,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.HmaOssTemplateEditor>(swipeDismiss = swipeBackDirection) { route ->
+                                HmaOssTemplateEditorScreen(
+                                    templateName = route.templateName,
+                                    config = hmaOssState.config,
+                                    onScanApps = actions::onScanFilterableApps,
+                                    onInvalidateScanCache = actions::onInvalidateAppScanCache,
+                                    onSaveConfig = actions::onSaveHmaOssConfig,
+                                    onBack = { navBackStack.popSafe() }
+                                )
+                            }
+                            entry<HyperRoute.HmaOssScopeManager>(swipeDismiss = swipeBackDirection) {
+                                HmaOssScopeManagerScreen(
+                                    config = hmaOssState.config,
+                                    onScanApps = actions::onScanFilterableApps,
+                                    onInvalidateScanCache = actions::onInvalidateAppScanCache,
+                                    onSaveConfig = actions::onSaveHmaOssConfig,
                                     onBack = { navBackStack.popSafe() }
                                 )
                             }

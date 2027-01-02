@@ -4,6 +4,7 @@ import com.hyper.enhanced.contract.HookConfigKeys
 import com.hyper.enhanced.logging.HyperLog
 import com.hyper.enhanced.logging.LogRedactor
 import java.util.ArrayDeque
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -343,7 +344,114 @@ object RootGateway {
             is RootAction.ManageFpCalibration -> {
                 executor.exec(buildFpCalibrationScript(action)).toDispatchResult()
             }
+
+            RootAction.ReadHmaOssState -> {
+                executor.exec(buildReadHmaOssStateScript()).toDispatchResult()
+            }
+
+            is RootAction.WriteHmaOssConfig -> {
+                executor.exec(buildWriteHmaOssConfigScript(action)).toDispatchResult()
+            }
+
+            is RootAction.RestoreHmaOssBackup -> {
+                executor.exec(buildRestoreHmaOssBackupScript(action)).toDispatchResult()
+            }
         }
+    }
+
+    private fun buildReadHmaOssStateScript(): String {
+        val qModProp = RootPolicyEngine.shellQuote("${RootPolicyEngine.HMA_OSS_MODULE_DIR}/module.prop")
+        val qBakDir = RootPolicyEngine.shellQuote(RootPolicyEngine.HMA_OSS_BACKUP_DIR)
+        return """
+            echo "===MOD_PROP==="
+            if [ -f $qModProp ]; then cat $qModProp; echo ""; fi
+            rt_dir=""
+            for d in /data/misc/hide_my_applist_*; do
+              if [ -d "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
+            done
+            echo "===RUNTIME_DIR==="
+            echo "${'$'}rt_dir"
+            echo "===STATUS_JSON==="
+            if [ -n "${'$'}rt_dir" ] && [ -f "${'$'}rt_dir/status.json" ]; then cat "${'$'}rt_dir/status.json"; echo ""; fi
+            echo "===PRESET_JSON==="
+            if [ -n "${'$'}rt_dir" ] && [ -f "${'$'}rt_dir/preset_cache_v2.json" ]; then cat "${'$'}rt_dir/preset_cache_v2.json"; echo ""; fi
+            echo "===CONFIG_JSON==="
+            if [ -n "${'$'}rt_dir" ] && [ -f "${'$'}rt_dir/config.json" ]; then cat "${'$'}rt_dir/config.json"; echo ""; fi
+            echo "===BACKUPS==="
+            if [ -d $qBakDir ]; then
+              for f in $qBakDir/config_*.json; do
+                [ -f "${'$'}f" ] || continue
+                bn=$(basename "${'$'}f")
+                sz=$(stat -c %s "${'$'}f" 2>/dev/null || echo 0)
+                mt=$(stat -c %Y "${'$'}f" 2>/dev/null || echo 0)
+                echo "${'$'}bn|${'$'}sz|${'$'}mt"
+              done | sort -r
+            fi
+            echo "===END==="
+        """.trimIndent()
+    }
+
+    private fun buildWriteHmaOssConfigScript(action: RootAction.WriteHmaOssConfig): String {
+        val b64 = Base64.getEncoder().encodeToString(action.content.toByteArray(Charsets.UTF_8))
+        val qBakDir = RootPolicyEngine.shellQuote(RootPolicyEngine.HMA_OSS_BACKUP_DIR)
+        val doBackup = if (action.createBackup) "1" else "0"
+        return """
+            rt_dir=""
+            for d in /data/misc/hide_my_applist_*; do
+              if [ -d "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
+            done
+            if [ -z "${'$'}rt_dir" ]; then
+              echo "HMA_RUNTIME_DIR_MISSING" >&2
+              exit 41
+            fi
+            cfg="${'$'}rt_dir/config.json"
+            tmp="${'$'}rt_dir/.config.json.he.tmp"
+            if [ "$doBackup" = "1" ] && [ -s "${'$'}cfg" ]; then
+              mkdir -p $qBakDir && chmod 0755 $qBakDir
+              ts=$(date +%Y%m%d_%H%M%S)
+              bak="$qBakDir/config_${'$'}ts.json"
+              cp -f "${'$'}cfg" "${'$'}bak" && chmod 0600 "${'$'}bak"
+              ls -1t $qBakDir/config_*.json 2>/dev/null | tail -n +11 | xargs -r rm -f
+            fi
+            rm -f "${'$'}tmp"
+            printf '%s' '$b64' | base64 -d > "${'$'}tmp" || { rm -f "${'$'}tmp"; exit 42; }
+            if [ ! -s "${'$'}tmp" ]; then
+              rm -f "${'$'}tmp"
+              echo "HMA_TMP_EMPTY" >&2
+              exit 43
+            fi
+            # 原位覆盖写入以保留 inode，触发 HMAService FileObserver(CLOSE_WRITE | ATTRIB) 热重载
+            cat "${'$'}tmp" > "${'$'}cfg" || { rm -f "${'$'}tmp"; exit 44; }
+            rm -f "${'$'}tmp"
+            chown system:system "${'$'}cfg" 2>/dev/null || true
+            chmod 0600 "${'$'}cfg" 2>/dev/null || true
+            touch "${'$'}cfg" 2>/dev/null || true
+            echo "OK:${'$'}cfg"
+        """.trimIndent()
+    }
+
+    private fun buildRestoreHmaOssBackupScript(action: RootAction.RestoreHmaOssBackup): String {
+        val qBak = RootPolicyEngine.shellQuote("${RootPolicyEngine.HMA_OSS_BACKUP_DIR}/${action.backupName}")
+        return """
+            if [ ! -s $qBak ]; then
+              echo "HMA_BACKUP_MISSING" >&2
+              exit 45
+            fi
+            rt_dir=""
+            for d in /data/misc/hide_my_applist_*; do
+              if [ -d "${'$'}d" ]; then rt_dir="${'$'}d"; break; fi
+            done
+            if [ -z "${'$'}rt_dir" ]; then
+              echo "HMA_RUNTIME_DIR_MISSING" >&2
+              exit 41
+            fi
+            cfg="${'$'}rt_dir/config.json"
+            cat $qBak > "${'$'}cfg" || exit 46
+            chown system:system "${'$'}cfg" 2>/dev/null || true
+            chmod 0600 "${'$'}cfg" 2>/dev/null || true
+            touch "${'$'}cfg" 2>/dev/null || true
+            echo "OK:${'$'}cfg"
+        """.trimIndent()
     }
 
     private fun buildReadSystemlessStateScript(): String {

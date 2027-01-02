@@ -48,6 +48,12 @@ sealed interface HyperRoute : NavKey {
         val initialTag: String = "",
         val initialSection: Int = 0
     ) : HyperRoute
+
+    @Serializable
+    data class HmaOssTemplateEditor(val templateName: String) : HyperRoute
+
+    @Serializable
+    data object HmaOssScopeManager : HyperRoute
 }
 
 fun NavBackStack.pushUnique(route: HyperRoute) {

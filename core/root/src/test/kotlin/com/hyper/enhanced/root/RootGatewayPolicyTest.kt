@@ -684,4 +684,57 @@ class RootGatewayPolicyTest {
             fakeExecutor.executedCommands.last().single()
         )
     }
+
+    @Test
+    fun `hma oss config actions enforce caller whitelist and safe backup names`() = runBlocking {
+        val snapshot = RootPolicySnapshot.fromDescriptors(
+            descriptors = listOf(
+                RootPolicyDescriptor(callerId = "app_shell"),
+                RootPolicyDescriptor(callerId = "untrusted")
+            ),
+            systemlessApiCallers = setOf("app_shell")
+        )
+        RootGateway.resetForTesting(snapshot = snapshot, customExecutor = fakeExecutor)
+
+        val deniedRead = RootGateway.dispatch(RootAction.ReadHmaOssState, "untrusted")
+        assertFalse(deniedRead.isSuccess)
+        assertTrue(deniedRead.rejectedByPolicy)
+
+        val badBackup = RootGateway.dispatch(
+            RootAction.RestoreHmaOssBackup("../../etc/passwd"),
+            "app_shell"
+        )
+        assertFalse(badBackup.isSuccess)
+        assertTrue(badBackup.rejectedByPolicy)
+
+        val blankWrite = RootGateway.dispatch(
+            RootAction.WriteHmaOssConfig("   "),
+            "app_shell"
+        )
+        assertFalse(blankWrite.isSuccess)
+        assertTrue(blankWrite.rejectedByPolicy)
+
+        val okRead = RootGateway.dispatch(RootAction.ReadHmaOssState, "app_shell")
+        assertTrue(okRead.isSuccess)
+        val readScript = fakeExecutor.executedCommands.last().single()
+        assertTrue(readScript.contains("/data/misc/hide_my_applist_*"))
+        assertTrue(readScript.contains("preset_cache_v2.json"))
+
+        val okWrite = RootGateway.dispatch(
+            RootAction.WriteHmaOssConfig("""{"configVersion":95}""", createBackup = true),
+            "app_shell"
+        )
+        assertTrue(okWrite.isSuccess)
+        val writeScript = fakeExecutor.executedCommands.last().single()
+        assertTrue(writeScript.contains("base64 -d"))
+        assertTrue(writeScript.contains("chown system:system"))
+        assertTrue(writeScript.contains("chmod 0600"))
+
+        val okRestore = RootGateway.dispatch(
+            RootAction.RestoreHmaOssBackup("config_20270102_134000.json"),
+            "app_shell"
+        )
+        assertTrue(okRestore.isSuccess)
+        assertTrue(fakeExecutor.executedCommands.last().single().contains("config_20270102_134000.json"))
+    }
 }

@@ -34,6 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.DiagnosticsViewSnapshot
+import com.hyper.enhanced.data.api.HmaOssConfigCodec
+import com.hyper.enhanced.data.api.HmaOssConfigModel
+import com.hyper.enhanced.data.api.HmaOssStateView
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
@@ -87,6 +90,9 @@ class MainActivity : ComponentActivity() {
             var env by remember { mutableStateOf<HostEnvironmentSnapshot?>(null) }
             var diagnostics by remember { mutableStateOf(DiagnosticsViewSnapshot()) }
             var systemlessBackend by remember { mutableStateOf(SystemlessBackendView()) }
+            var hmaOssState by remember { mutableStateOf(HmaOssStateView()) }
+            var pendingHmaExportJson by remember { mutableStateOf<String?>(null) }
+            var pendingHmaImportCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
             val latestPrefs by rememberUpdatedState(prefs)
             var feedback by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDiagnosticsDrawer by remember { mutableStateOf(false) }
@@ -139,6 +145,58 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.CreateDocument("text/markdown"),
                 onResult = ::writeExportPayloadToUri
             )
+            val exportHmaConfigLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                val json = pendingHmaExportJson
+                pendingHmaExportJson = null
+                if (uri == null || json == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(json.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            } ?: error("无法写入目标文件")
+                        }
+                    }
+                    if (res.isSuccess) {
+                        showFeedback("已导出 HMA-OSS 配置 JSON")
+                    } else {
+                        showFeedback("导出失败：${res.exceptionOrNull()?.message.orEmpty()}", isError = true)
+                    }
+                }
+            }
+            val importHmaConfigLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                val callback = pendingHmaImportCallback
+                pendingHmaImportCallback = null
+                if (uri == null || callback == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openInputStream(uri)?.use { input ->
+                                input.bufferedReader(Charsets.UTF_8).readText()
+                            } ?: error("无法读取所选文件")
+                        }
+                    }
+                    val text = res.getOrNull()
+                    if (text != null) {
+                        callback(text)
+                    } else {
+                        showFeedback("读取配置失败：${res.exceptionOrNull()?.message.orEmpty()}", isError = true)
+                    }
+                }
+            }
+
+            fun isHmaOssAppInstalled(): Boolean = runCatching {
+                packageManager.getPackageInfo(
+                    HmaOssConfigCodec.PACKAGE_HMA_OSS,
+                    PackageManager.PackageInfoFlags.of(0L)
+                )
+                true
+            }.getOrDefault(false)
 
             DisposableEffect(orchestrator) {
                 orchestrator.setHostSyncListener { synced ->
@@ -663,6 +721,51 @@ class MainActivity : ComponentActivity() {
                             showFeedback(outcome.message, isError = !outcome.ok)
                         }
                     }
+
+                    override fun onRefreshHmaOss() {
+                        scope.launch {
+                            hmaOssState = hmaOssState.copy(loading = true, lastError = null)
+                            val installed = isHmaOssAppInstalled()
+                            val refreshed = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.hmaOssController.refreshState(installed)
+                            }
+                            hmaOssState = refreshed
+                        }
+                    }
+
+                    override fun onSaveHmaOssConfig(config: HmaOssConfigModel) {
+                        scope.launch {
+                            hmaOssState = hmaOssState.copy(isBusy = true, lastError = null)
+                            val installed = isHmaOssAppInstalled()
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.hmaOssController.saveConfig(config, installed)
+                            }
+                            hmaOssState = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onRestoreHmaOssBackup(backupName: String) {
+                        scope.launch {
+                            hmaOssState = hmaOssState.copy(isBusy = true, lastError = null)
+                            val installed = isHmaOssAppInstalled()
+                            val outcome = withContext(Dispatchers.IO) {
+                                AppCompositionRoot.hmaOssController.restoreBackup(backupName, installed)
+                            }
+                            hmaOssState = outcome.state
+                            showFeedback(outcome.message, isError = !outcome.ok)
+                        }
+                    }
+
+                    override fun onExportHmaOssConfigJson(jsonContent: String) {
+                        pendingHmaExportJson = jsonContent
+                        exportHmaConfigLauncher.launch("hma-oss-config.json")
+                    }
+
+                    override fun onRequestImportHmaOssConfigJson(onLoaded: (String) -> Unit) {
+                        pendingHmaImportCallback = onLoaded
+                        importHmaConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
                 }
             }
 
@@ -679,7 +782,8 @@ class MainActivity : ComponentActivity() {
                     appIconProvider = AppCompositionRoot.appIconCache,
                     feedbackBanner = feedback,
                     diagnostics = diagnostics,
-                    systemlessBackend = systemlessBackend
+                    systemlessBackend = systemlessBackend,
+                    hmaOssState = hmaOssState
                 )
 
                 if (devOptionsVisible) {

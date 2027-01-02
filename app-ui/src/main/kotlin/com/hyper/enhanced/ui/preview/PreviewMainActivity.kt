@@ -30,6 +30,12 @@ import com.hyper.enhanced.data.api.CalendarImportSummary
 import com.hyper.enhanced.data.api.CombinedImportSummary
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.FilterableAppItem
+import com.hyper.enhanced.data.api.HmaOssBackupEntry
+import com.hyper.enhanced.data.api.HmaOssConfigModel
+import com.hyper.enhanced.data.api.HmaOssPresetCache
+import com.hyper.enhanced.data.api.HmaOssScopeEntry
+import com.hyper.enhanced.data.api.HmaOssStateView
+import com.hyper.enhanced.data.api.HmaOssTemplate
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
@@ -92,6 +98,43 @@ class PreviewMainActivity : ComponentActivity() {
 
             var feedbackBanner by remember { mutableStateOf<FeedbackBannerMessage?>(null) }
             var showDebugDrawer by remember { mutableStateOf(false) }
+            var hmaOssState by remember {
+                mutableStateOf(
+                    HmaOssStateView(
+                        probed = true,
+                        moduleInstalled = true,
+                        moduleVersion = "oss-179 (Template)",
+                        appInstalled = true,
+                        workMode = 1,
+                        managerUid = 10318,
+                        runtimeDir = "/data/misc/hide_my_applist_preview",
+                        configPresent = true,
+                        config = HmaOssConfigModel(
+                            templates = mapOf(
+                                HmaOssConfigModel.DEFAULT_TEMPLATE_NAME to HmaOssTemplate(
+                                    isWhitelist = false,
+                                    appList = listOf("com.resukisu.resukisu", "com.hyper.enhanced", "bin.mt.plus")
+                                )
+                            ),
+                            scope = mapOf(
+                                "com.eg.android.AlipayGphone" to HmaOssScopeEntry(
+                                    applyTemplates = listOf(HmaOssConfigModel.DEFAULT_TEMPLATE_NAME)
+                                )
+                            )
+                        ),
+                        presets = HmaOssPresetCache(
+                            categories = mapOf(
+                                "root_apps" to listOf("com.resukisu.resukisu"),
+                                "xposed" to listOf("com.hyper.enhanced", "com.lidesheng.hyperlyric"),
+                                "sus_apps" to listOf("bin.mt.plus", "bin.mt.termex")
+                            )
+                        ),
+                        backups = listOf(
+                            HmaOssBackupEntry("config_20270102_134000.json", 1280L, 1798868400L)
+                        )
+                    )
+                )
+            }
             var previewFloatingVisible by remember { mutableStateOf(true) }
             var activeBridgeSheet by remember { mutableStateOf<DebugBridgeSheetTarget?>(null) }
             var mockImportReport by remember { mutableStateOf<CombinedImportSummary?>(null) }
@@ -250,6 +293,28 @@ class PreviewMainActivity : ComponentActivity() {
                             countdownSummary = "上课前 30 分钟展示实时倒计时（只读预演）"
                         )
                     }
+
+                    override fun onRefreshHmaOss() {
+                        showFeedback("预览模式：已刷新 HMA-OSS 模板状态")
+                    }
+
+                    override fun onSaveHmaOssConfig(config: HmaOssConfigModel) {
+                        hmaOssState = hmaOssState.copy(config = config, configPresent = true)
+                        showFeedback("预览模式：已更新内存 HMA-OSS 配置")
+                    }
+
+                    override fun onRestoreHmaOssBackup(backupName: String) {
+                        showFeedback("预览模式：已模拟恢复备份 $backupName")
+                    }
+
+                    override fun onExportHmaOssConfigJson(jsonContent: String) {
+                        copyToClipboard(jsonContent)
+                        showFeedback("预览模式：已将 HMA-OSS JSON 复制到剪贴板")
+                    }
+
+                    override fun onRequestImportHmaOssConfigJson(onLoaded: (String) -> Unit) {
+                        showFeedback("预览模式：请使用正式包通过文件选择器导入 JSON")
+                    }
                 }
             }
 
@@ -264,7 +329,8 @@ class PreviewMainActivity : ComponentActivity() {
                     actions = shellActions,
                     appIconProvider = null,
                     feedbackBanner = feedbackBanner,
-                    diagnostics = diagnostics
+                    diagnostics = diagnostics,
+                    hmaOssState = hmaOssState
                 )
 
                 HyperAppTheme(config = designConfig) {

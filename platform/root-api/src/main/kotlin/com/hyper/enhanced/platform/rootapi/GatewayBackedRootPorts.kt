@@ -22,7 +22,8 @@ class GatewayBackedRootPorts(
     ScopedContentPort,
     ScopedDiagnosticsLogPort,
     ScopedPackageResolverPort,
-    SystemlessApiPort {
+    SystemlessApiPort,
+    HmaOssConfigPort {
 
     suspend fun isRootGranted(): Boolean = RootGateway.isRootGranted(callerId)
 
@@ -255,6 +256,24 @@ class GatewayBackedRootPorts(
         }
         return RootGateway.dispatch(
             RootAction.ManageFpCalibration(op = mapped, profileId = profileId),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun readHmaOssState(): RootPortResult {
+        return RootGateway.dispatch(RootAction.ReadHmaOssState, callerId).toPortResult()
+    }
+
+    override suspend fun writeHmaOssConfig(content: String, createBackup: Boolean): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.WriteHmaOssConfig(content = content, createBackup = createBackup),
+            callerId
+        ).toPortResult()
+    }
+
+    override suspend fun restoreHmaOssBackup(backupName: String): RootPortResult {
+        return RootGateway.dispatch(
+            RootAction.RestoreHmaOssBackup(backupName = backupName),
             callerId
         ).toPortResult()
     }

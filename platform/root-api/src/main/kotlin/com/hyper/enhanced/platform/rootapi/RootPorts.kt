@@ -141,3 +141,10 @@ interface SystemlessApiPort {
     suspend fun writeFpProfilesMeta(content: String): RootPortResult
     suspend fun manageFpCalibration(op: FpCalibrationPortOp, profileId: String? = null): RootPortResult
 }
+
+/** 面向业务的 HMA-OSS 配置强类型网关端口。 */
+interface HmaOssConfigPort {
+    suspend fun readHmaOssState(): RootPortResult
+    suspend fun writeHmaOssConfig(content: String, createBackup: Boolean = true): RootPortResult
+    suspend fun restoreHmaOssBackup(backupName: String): RootPortResult
+}

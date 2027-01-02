@@ -3,6 +3,7 @@ package com.hyper.enhanced.ui.shell.model
 import com.hyper.enhanced.data.api.AlarmDryRunResultView
 import com.hyper.enhanced.data.api.DiagnosticsExportFormat
 import com.hyper.enhanced.data.api.FilterableAppItem
+import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.LogEntryView
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.MusicAppCandidate
@@ -66,4 +67,10 @@ interface HostShellActions {
     fun onSyncFpCalibration() {}
     fun onClearFpRuntimeCache() {}
     fun onRollbackFpToFactory() {}
+
+    fun onRefreshHmaOss() {}
+    fun onSaveHmaOssConfig(config: HmaOssConfigModel) {}
+    fun onRestoreHmaOssBackup(backupName: String) {}
+    fun onExportHmaOssConfigJson(jsonContent: String) {}
+    fun onRequestImportHmaOssConfigJson(onLoaded: (String) -> Unit) {}
 }

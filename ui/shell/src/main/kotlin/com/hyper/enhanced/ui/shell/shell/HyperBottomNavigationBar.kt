@@ -85,7 +85,7 @@ internal fun HyperBottomNavigationBar(
             Box(
                 modifier = Modifier
                     .padding(horizontal = 24.dp)
-                    .widthIn(max = 248.dp)
+                    .widthIn(max = if (items.size >= 4) 320.dp else 248.dp)
             ) {
                 GlassNavigationBar(
                     items = glassItems,
