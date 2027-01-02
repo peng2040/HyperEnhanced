@@ -65,12 +65,12 @@ class SwitchAntiMistouchConsistencyTest {
     fun hyperSwitchPreferenceDisablesRowClick() {
         val cardFile = File(
             resolveRepoRoot(),
-            "core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCeilerCard.kt"
+            "core/design/src/main/kotlin/com/hyper/enhanced/design/HyperSwitchPreference.kt"
         )
-        assertTrue("HyperCeilerCard.kt must exist in :core:design", cardFile.isFile)
+        assertTrue("HyperSwitchPreference.kt must exist in :core:design", cardFile.isFile)
         val content = cardFile.readText()
         val fnIndex = content.indexOf("fun HyperSwitchPreference(")
-        assertTrue("HyperSwitchPreference must be declared in HyperCeilerCard.kt", fnIndex >= 0)
+        assertTrue("HyperSwitchPreference must be declared in HyperSwitchPreference.kt", fnIndex >= 0)
         val fnBody = content.substring(fnIndex)
         assertTrue(
             "HyperSwitchPreference must explicitly pass onClick = null to BasicComponent",

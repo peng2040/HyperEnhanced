@@ -54,7 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.design.DesignResources
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.motion.HyperMotion
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import kotlinx.coroutines.launch
@@ -393,7 +393,7 @@ private fun LegalGateContent(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(16.dp)
             ) {
@@ -416,7 +416,7 @@ private fun LegalGateContent(
                 }
             }
 
-            HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
                 ArrowPreference(
                     title = LegalDocumentType.USER_AGREEMENT.title,
                     summary = LegalDocumentType.USER_AGREEMENT.subtitle,
@@ -614,7 +614,7 @@ private fun GuidePagerContent(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(16.dp)
                 ) {

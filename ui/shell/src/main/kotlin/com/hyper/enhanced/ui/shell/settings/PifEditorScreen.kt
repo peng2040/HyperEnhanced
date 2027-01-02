@@ -27,7 +27,7 @@ import com.hyper.enhanced.data.api.PifConfigCodec
 import com.hyper.enhanced.data.api.PifConfigModel
 import com.hyper.enhanced.data.api.PifFormat
 import com.hyper.enhanced.data.api.PifStateView
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -158,7 +158,7 @@ internal fun PifEditorScreen(
             item { HyperSmallTitle(text = "目标路径与格式") }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -238,7 +238,7 @@ internal fun PifEditorScreen(
             item { HyperSmallTitle(text = "指纹字段") }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -286,7 +286,7 @@ internal fun PifEditorScreen(
             item { HyperSmallTitle(text = "伪装开关") }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)

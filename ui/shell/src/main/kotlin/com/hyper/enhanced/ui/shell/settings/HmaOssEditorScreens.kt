@@ -44,7 +44,7 @@ import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.HmaOssConfigModel
 import com.hyper.enhanced.data.api.HmaOssScopeEntry
 import com.hyper.enhanced.data.api.HmaOssTemplate
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -235,7 +235,7 @@ internal fun HmaOssTemplateEditorScreen(
             }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -510,7 +510,7 @@ internal fun HmaOssScopeManagerScreen(
                 }
             } else {
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -707,7 +707,7 @@ private fun HmaAppToggleRow(
 
 @Composable
 private fun HmaAppMessageCard(text: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

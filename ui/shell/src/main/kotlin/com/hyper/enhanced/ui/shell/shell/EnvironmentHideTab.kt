@@ -1,16 +1,12 @@
 package com.hyper.enhanced.ui.shell.shell
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -18,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -32,8 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +44,8 @@ import com.hyper.enhanced.data.api.PifConfigModel
 import com.hyper.enhanced.data.api.PifFormat
 import com.hyper.enhanced.data.api.PifStateView
 import com.hyper.enhanced.data.api.PixelBetaCandidate
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
+import com.hyper.enhanced.design.HyperEqualWidthCardRow
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -199,55 +193,49 @@ internal fun EnvironmentHideTab(
         ) {
             // 顶部并列双列等宽等高模块卡片（HMA-OSS | PIF 指纹）
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HideModuleSummaryCard(
-                        title = "HMA-OSS",
-                        badgeText = hmaBadgeLabel,
-                        isHealthy = hmaOssState.isServiceActive && hmaOssState.configPresent,
-                        line1 = hmaOssState.moduleVersion.ifBlank { "未检测模块" },
-                        line2 = "${config.templates.size} 模板 · ${config.scope.size} 作用域",
-                        selected = selectedModule == 0,
-                        onClick = {
-                            if (selectedModule != 0) {
-                                haptics.tick()
-                                selectedModule = 0
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    HideModuleSummaryCard(
-                        title = "PIF 指纹",
-                        badgeText = pifBadgeLabel,
-                        isHealthy = pifState.filePresent,
-                        line1 = pifState.config.model.ifBlank { "未配置机型" },
-                        line2 = pifState.config.securityPatch.ifBlank { pifState.format.displayLabel },
-                        selected = selectedModule == 1,
-                        onClick = {
-                            if (selectedModule != 1) {
-                                haptics.tick()
-                                selectedModule = 1
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                }
+                HyperEqualWidthCardRow(
+                    left = {
+                        HideModuleSummaryCard(
+                            title = "HMA-OSS",
+                            badgeText = hmaBadgeLabel,
+                            isHealthy = hmaOssState.isServiceActive && hmaOssState.configPresent,
+                            line1 = hmaOssState.moduleVersion.ifBlank { "未检测模块" },
+                            line2 = "${config.templates.size} 模板 · ${config.scope.size} 作用域",
+                            selected = selectedModule == 0,
+                            onClick = {
+                                if (selectedModule != 0) {
+                                    haptics.tick()
+                                    selectedModule = 0
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    right = {
+                        HideModuleSummaryCard(
+                            title = "PIF 指纹",
+                            badgeText = pifBadgeLabel,
+                            isHealthy = pifState.filePresent,
+                            line1 = pifState.config.model.ifBlank { "未配置机型" },
+                            line2 = pifState.config.securityPatch.ifBlank { pifState.format.displayLabel },
+                            selected = selectedModule == 1,
+                            onClick = {
+                                if (selectedModule != 1) {
+                                    haptics.tick()
+                                    selectedModule = 1
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                )
             }
 
             if (selectedModule == 0) {
                 val hmaError = hmaOssState.lastError
                 if (!hmaError.isNullOrBlank()) {
                     item {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -273,7 +261,7 @@ internal fun EnvironmentHideTab(
                             if (count > 0) "${HmaOssConfigCodec.CATEGORY_LABELS[key] ?: key} $count" else null
                         }.joinToString(" · ").ifEmpty { "预设缓存暂无可推荐项" }
                     }
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -398,7 +386,7 @@ internal fun EnvironmentHideTab(
                 }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -487,7 +475,7 @@ internal fun EnvironmentHideTab(
                     val appliedCount = config.scope.values.count {
                         it.applyTemplates.isNotEmpty() || it.extraAppList.isNotEmpty() || it.useWhitelist
                     }
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -519,7 +507,7 @@ internal fun EnvironmentHideTab(
                 item { HyperSmallTitle(text = "HMA-OSS 全局选项") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -591,7 +579,7 @@ internal fun EnvironmentHideTab(
                 val pifError = pifState.lastError
                 if (!pifError.isNullOrBlank()) {
                     item {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -609,7 +597,7 @@ internal fun EnvironmentHideTab(
                 item { HyperSmallTitle(text = "快捷操作") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -739,7 +727,7 @@ internal fun EnvironmentHideTab(
                 item { HyperSmallTitle(text = "当前指纹摘要与备份") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -1265,8 +1253,6 @@ private fun HideModuleSummaryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val borderColor = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent
     val badgeBg = if (isHealthy) {
         MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
     } else {
@@ -1278,11 +1264,11 @@ private fun HideModuleSummaryCard(
         MiuixTheme.colorScheme.onSecondaryContainer
     }
 
-    HyperCeilerCard(
-        modifier = modifier
-            .border(width = if (selected) 1.5.dp else 0.dp, color = borderColor, shape = shape)
-            .clip(shape)
-            .clickable(role = Role.Tab, onClick = onClick)
+    HyperCard(
+        modifier = modifier,
+        selected = selected,
+        onClick = onClick,
+        clickRole = Role.Tab
     ) {
         Column(
             modifier = Modifier

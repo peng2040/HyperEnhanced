@@ -50,7 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hyper.enhanced.data.api.ModulePreferences
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
@@ -266,7 +266,7 @@ fun SystemUiIconPositionScreen(
                 )
             ) {
                 item(key = "position_intro") {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),

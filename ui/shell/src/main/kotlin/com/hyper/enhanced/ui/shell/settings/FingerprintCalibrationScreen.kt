@@ -35,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FpCalibrationProfileView
 import com.hyper.enhanced.data.api.SystemlessBackendView
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
@@ -136,7 +136,7 @@ internal fun FingerprintCalibrationScreen(
                 item { HyperSmallTitle(text = "传感器与隔离状态") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -213,7 +213,7 @@ internal fun FingerprintCalibrationScreen(
                 item { HyperSmallTitle(text = "多档校准快照") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -255,7 +255,7 @@ internal fun FingerprintCalibrationScreen(
                 item { HyperSmallTitle(text = "安全校准与回滚") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)

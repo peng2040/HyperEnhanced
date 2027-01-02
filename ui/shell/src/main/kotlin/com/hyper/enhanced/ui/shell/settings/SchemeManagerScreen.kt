@@ -50,7 +50,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.RegisteredSchemeItem
 import com.hyper.enhanced.data.api.SchemeRuleAction
 import com.hyper.enhanced.data.api.SchemeRuleEntry
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
@@ -208,7 +208,7 @@ fun SchemeManagerScreen(
                     } else {
                         "受保护的系统核心 Scheme 已锁定，防止误拦截影响通话、安装与文件打开。"
                     }
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
@@ -262,7 +262,7 @@ fun SchemeManagerScreen(
 
                 if (schemesState == null) {
                     item(key = "scheme_loading") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),

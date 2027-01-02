@@ -161,7 +161,7 @@
   - 页面框架：`Scaffold` + `TopAppBar` + `MiuixScrollBehavior`；
   - 列表与交互：`Switch`、`HyperSwitchPreference`（禁止裸用 `SwitchPreference`）、`ArrowPreference`、`Slider(showKeyPoints = true)`、`OverlayIconDropdownMenu`、`OverlayDialog`；
   - 图标：`MiuixIcons.Symbol.*` 配合 `Symbol(...)`（目标系统应用行左侧通过 `LocalAppIconProvider` 加载真实图标）。
-- 卡片统一复用 [HyperCeilerCard.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCeilerCard.kt)，保持中性深浅色主题与克制强调色。
+- 卡片统一复用自研 [HyperCard.kt](../core/design/src/main/kotlin/com/hyper/enhanced/design/HyperCard.kt)（纯 Compose 自绘 + 常驻 `0.5.dp` 极细描边，双列并列模块复用 `HyperEqualWidthCardRow`），保持中性深浅色主题与克制强调色。
 - **共享资源归口**：字体、矢量图标与透明 Edge-to-Edge 主题（`Theme.HyperEnhanced` / `Theme.HyperEnhanced.BottomSheet`）统一沉淀至 `:core:design/src/main/res/`；在 `nonTransitiveRClass=true` 下统一经 `DesignResources` 或 `com.hyper.enhanced.design.R` 引用，供 `:app` 与 `:app-ui` 共用。
 - **禁止**手搓非 HyperOS 风格的自定义图标/指示控件；**禁止**重新引入高开销液态玻璃底栏渲染。
 

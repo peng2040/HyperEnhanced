@@ -53,10 +53,10 @@ import com.hyper.enhanced.data.api.CountdownPreviewModel
 import com.hyper.enhanced.data.api.SmartAlarmConfigModel
 import com.hyper.enhanced.data.api.SmartAlarmPlanItem
 import com.hyper.enhanced.data.api.SmartAlarmSyncSummary
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
-import com.hyper.enhanced.design.hyperCeilerInputSurface
+import com.hyper.enhanced.design.hyperInputSurface
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -129,7 +129,7 @@ fun IcsImportBottomSheet(
         )
 
         if (mode == "chooser") {
-            HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
                 HyperSwitchPreference(
                     title = "导入到小米日历",
                     summary = "写入独立子日历，随时可在日历设置里一键整组删除",
@@ -146,7 +146,7 @@ fun IcsImportBottomSheet(
         }
 
         if (toCalendar) {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(14.dp)
             ) {
@@ -199,7 +199,7 @@ fun IcsImportBottomSheet(
             }
         }
 
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCard(modifier = Modifier.fillMaxWidth()) {
             HyperSwitchPreference(
                 title = "同步更新课表起床闹钟",
                 summary = "导入后自动按新课表刷新小米时钟早课与午休起床闹钟",
@@ -209,7 +209,7 @@ fun IcsImportBottomSheet(
         }
 
         if (report != null) {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(14.dp)
             ) {
@@ -309,7 +309,7 @@ fun CalendarPresetsBottomSheet(
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(12.dp)
             ) {
@@ -322,7 +322,7 @@ fun CalendarPresetsBottomSheet(
         }
 
         SmallTitle(text = "已导入合订集 · ${collections.size}")
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         ) {
@@ -406,7 +406,7 @@ fun CalendarPresetsBottomSheet(
         }
 
         SmallTitle(text = "一键内置预设")
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         ) {
@@ -483,7 +483,7 @@ fun CalendarPresetsBottomSheet(
         }
 
         SmallTitle(text = "在线 .ics 订阅链接")
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(14.dp)
         ) {
@@ -577,7 +577,7 @@ fun CalendarExportBottomSheet(
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(12.dp)
             ) {
@@ -589,7 +589,7 @@ fun CalendarExportBottomSheet(
             }
         }
 
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         ) {
@@ -688,7 +688,7 @@ fun ClassAlarmControlBottomSheet(
         onDismiss = onDismiss
     ) {
         if (!statusMessage.isNullOrBlank()) {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(12.dp)
             ) {
@@ -702,7 +702,7 @@ fun ClassAlarmControlBottomSheet(
 
         if (preview != null) {
             SmallTitle(text = "当前联动预览")
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(14.dp)
             ) {
@@ -715,7 +715,7 @@ fun ClassAlarmControlBottomSheet(
         }
 
         SmallTitle(text = "早课起床闹钟")
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCard(modifier = Modifier.fillMaxWidth()) {
             HyperSwitchPreference(
                 title = "开启早课起床闹钟",
                 summary = "上午有课时按第一节课自动设闹钟，上午无课自动关闭",
@@ -737,7 +737,7 @@ fun ClassAlarmControlBottomSheet(
         }
 
         SmallTitle(text = "午休智能闹钟")
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCard(modifier = Modifier.fillMaxWidth()) {
             HyperSwitchPreference(
                 title = "开启午休起床闹钟",
                 summary = "仅当 12:05–14:20 无课（有午休）且 14:30 有课时开启，中午有课或无午课自动关闭",
@@ -759,7 +759,7 @@ fun ClassAlarmControlBottomSheet(
         }
 
         SmallTitle(text = "全课程实时上课倒计时")
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCard(modifier = Modifier.fillMaxWidth()) {
             HyperSwitchPreference(
                 title = "开启全课程实时倒计时",
                 summary = "覆盖全天每节课，采用系统原生实时倒计时胶囊/通知，开课后与无课日自动关闭",
@@ -780,7 +780,7 @@ fun ClassAlarmControlBottomSheet(
             }
         }
 
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(14.dp)
         ) {
@@ -1084,7 +1084,7 @@ private fun SheetTextField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .hyperCeilerInputSurface(cornerRadius = 14.dp)
+                .hyperInputSurface(cornerRadius = 14.dp)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             if (state.text.isEmpty()) {

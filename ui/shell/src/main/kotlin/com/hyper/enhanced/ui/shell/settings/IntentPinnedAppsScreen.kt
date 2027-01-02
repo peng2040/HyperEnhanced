@@ -47,7 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.ModulePreferences
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
@@ -198,7 +198,7 @@ fun IntentPinnedAppsScreen(
                 )
             ) {
                 item(key = "pinned_intro") {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
@@ -382,7 +382,7 @@ fun IntentPinnedAppsScreen(
 
                 if (appsState == null) {
                     item(key = "pinned_loading") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),

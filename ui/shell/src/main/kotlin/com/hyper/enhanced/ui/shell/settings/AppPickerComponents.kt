@@ -33,7 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
@@ -205,7 +205,7 @@ internal fun AppListFilterBar(
 
 /**
  * Virtualized grouped card list items using [LazyListScope.itemsIndexed] with segmented
- * rounded corners and hairline dividers matching `HyperCeilerCard`.
+ * rounded corners and hairline dividers matching `HyperCard`.
  */
 internal fun <T> LazyListScope.groupedCardItemsIndexed(
     items: List<T>,
@@ -265,7 +265,7 @@ internal fun EmptyFilterResultCard(
     resetLabel: String = "重置筛选",
     modifier: Modifier = Modifier
 ) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),

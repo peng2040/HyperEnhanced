@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.FilterableAppItem
 import com.hyper.enhanced.data.api.ModulePreferences
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
@@ -197,7 +197,7 @@ fun IntentFilterAppsScreen(
                 )
             ) {
                 item(key = "filter_intro") {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
@@ -276,7 +276,7 @@ fun IntentFilterAppsScreen(
 
                 if (appsState == null) {
                     item(key = "filter_loading") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),

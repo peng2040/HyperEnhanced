@@ -36,7 +36,7 @@ import com.hyper.enhanced.data.api.TemplateDebugController
 import com.hyper.enhanced.data.api.TemplateDebugScenario
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.data.api.ZygiskStatusView
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.NativePickerSheetFrame
@@ -120,7 +120,7 @@ fun HyperDebugDrawer(
         onDismiss = onDismiss
     ) {
         if (floatingTriggerVisible != null && onToggleFloatingTrigger != null) {
-            HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
                 HyperSwitchPreference(
                     title = "显示右下角调试悬浮按钮",
                     summary = "截图或录屏时可临时隐藏，后续仍可从设置页随时拉起本抽屉",
@@ -175,7 +175,7 @@ private fun TemplateControlsSection(
     val activeScenario by controller.activeScenario.collectAsState()
 
     SmallTitle(text = "模板场景预设 · 5 套")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {
@@ -230,7 +230,7 @@ private fun TemplateControlsSection(
 
     if (onOpenBridgeSheet != null) {
         SmallTitle(text = "Bridge 5 弹窗直通车")
-        HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+        HyperCard(modifier = Modifier.fillMaxWidth()) {
             DebugBridgeSheetTarget.entries.forEach { target ->
                 ArrowPreference(
                     title = target.title,
@@ -246,7 +246,7 @@ private fun TemplateControlsSection(
     }
 
     SmallTitle(text = "单包故障注入与恢复")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {
@@ -297,7 +297,7 @@ private fun TemplateControlsSection(
     }
 
     SmallTitle(text = "LSPosed 作用域模拟")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {
@@ -330,7 +330,7 @@ private fun TemplateControlsSection(
     }
 
     SmallTitle(text = "运行时与操作")
-    HyperCeilerCard(modifier = Modifier.fillMaxWidth()) {
+    HyperCard(modifier = Modifier.fillMaxWidth()) {
         HyperSwitchPreference(
             title = "Rust Runtime 在线状态",
             summary = if (diagnostics.rustRuntimeActive) {
@@ -451,7 +451,7 @@ private fun ReadOnlyDiagnosticsSection(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
     SmallTitle(text = "环境摘要")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(14.dp)
     ) {
@@ -514,7 +514,7 @@ private fun ReadOnlyDiagnosticsSection(
     }
 
     SmallTitle(text = "宿主健康明细 · ${diagnostics.hostRows.size}")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -632,7 +632,7 @@ private fun ReadOnlyDiagnosticsSection(
     }
 
     SmallTitle(text = "脱敏日志流水 · ${diagnostics.logEntries.size}")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {
@@ -658,7 +658,7 @@ private fun ReadOnlyDiagnosticsSection(
     }
 
     SmallTitle(text = "Root 审计记录 · ${diagnostics.auditEntries.size}")
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(12.dp)
     ) {

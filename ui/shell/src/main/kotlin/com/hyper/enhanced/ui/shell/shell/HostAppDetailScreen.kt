@@ -48,7 +48,7 @@ import com.hyper.enhanced.data.api.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -568,7 +568,7 @@ internal fun HostAppDetailScreen(
 
                     if (isPartial || isFailed) {
                         val logTag = remember(packageName) { hostLogTagForPackage(packageName) }
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 12.dp, end = 12.dp, top = 10.dp)
@@ -598,7 +598,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "通行密钥增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -642,7 +642,7 @@ internal fun HostAppDetailScreen(
                             }
                             val selectedIdx = stepValues.indexOf(effectiveSteps).coerceAtLeast(0)
                             val perPressDelta = 150 / effectiveSteps
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -732,7 +732,7 @@ internal fun HostAppDetailScreen(
                             } else {
                                 MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -954,7 +954,7 @@ internal fun HostAppDetailScreen(
                                 env.hyosSpawnerPresent -> "/system_ext/bin/hyos_spawner 已就绪"
                                 else -> "未发现 hyos_spawner"
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp),
@@ -997,7 +997,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "系统设置优化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1042,7 +1042,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "通行密钥防重置保护") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1060,7 +1060,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "网络助手增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1096,7 +1096,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "通行密钥扫码增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1122,7 +1122,7 @@ internal fun HostAppDetailScreen(
                         val calEnabled = prefs.globalEnabled && prefs.calendarMasterEnabled
                         item { HyperSmallTitle(text = "设置页注入项") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1158,7 +1158,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "导入默认行为") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1191,7 +1191,7 @@ internal fun HostAppDetailScreen(
                         val xiaoAiEnabled = prefs.globalEnabled && prefs.xiaoAiMasterEnabled
                         item { HyperSmallTitle(text = "小爱课程表增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1225,7 +1225,7 @@ internal fun HostAppDetailScreen(
                             } else {
                                 "已手动补充 $includeCount 项 · 排除 $excludeCount 项"
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1259,7 +1259,7 @@ internal fun HostAppDetailScreen(
                         item { HyperSmallTitle(text = "本机 MCP 服务（超级小爱工具桥）") }
                         item {
                             var mcpState by remember { mutableStateOf(onGetXiaoAiMcpState()) }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1314,7 +1314,7 @@ internal fun HostAppDetailScreen(
                         val contactsEnabled = prefs.globalEnabled && prefs.contactsMasterEnabled
                         item { HyperSmallTitle(text = "小米营业厅净化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1359,7 +1359,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "去广告与增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1423,7 +1423,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "核心广告净化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1459,7 +1459,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "帖子与推荐净化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1513,7 +1513,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "搜索与更新") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1559,7 +1559,7 @@ internal fun HostAppDetailScreen(
                                 }
                                 onUpdatePrefs(prefs.withCoolApk(coolapk.copy(coolapkHiddenBottomNavMask = nextMask)))
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1633,7 +1633,7 @@ internal fun HostAppDetailScreen(
                         }
                         item { HyperSmallTitle(text = "核心广告位净化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1711,7 +1711,7 @@ internal fun HostAppDetailScreen(
                         val clockEnabled = prefs.globalEnabled && prefs.deskClockMasterEnabled
                         item { HyperSmallTitle(text = "设置页注入项") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1746,7 +1746,7 @@ internal fun HostAppDetailScreen(
 
                     else -> {
                         item(key = "unknown_package_card") {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp),
@@ -1767,7 +1767,7 @@ internal fun HostAppDetailScreen(
                         HyperSmallTitle(text = "在查找其他设置吗？")
                     }
                     item(key = "related_settings_card") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -1874,7 +1874,7 @@ internal fun HostAppDetailScreen(
 
 @Composable
 private fun ConflictWarningCard(title: String, body: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1898,7 +1898,7 @@ private fun ConflictWarningCard(title: String, body: String) {
 
 @Composable
 private fun NoteCard(text: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),

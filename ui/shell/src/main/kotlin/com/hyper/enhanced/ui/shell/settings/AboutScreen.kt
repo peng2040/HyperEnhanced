@@ -62,7 +62,7 @@ import com.hyper.enhanced.design.DesignResources
 import com.hyper.enhanced.design.HyperAuroraBackground
 import com.hyper.enhanced.design.HyperAuroraMonetColors
 import com.hyper.enhanced.design.HyperCardSurfaceStyle
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperDynamicLogo
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.design.rememberHyperAuroraState
@@ -445,7 +445,7 @@ fun AboutScreen(
                 textColor = sectionLabelColor,
                 insideMargin = compactSmallTitleMargin
             )
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier.padding(horizontal = 12.dp),
                 style = HyperCardSurfaceStyle.Frosted
             ) {
@@ -649,7 +649,7 @@ private fun AboutGlassCard(
     items: List<AboutCreditItem>,
     onClick: (AboutCreditItem) -> Unit
 ) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier.padding(horizontal = 12.dp),
         style = HyperCardSurfaceStyle.Frosted
     ) {

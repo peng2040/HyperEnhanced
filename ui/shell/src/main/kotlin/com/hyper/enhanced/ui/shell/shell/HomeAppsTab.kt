@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperHeroIconKind
 import com.hyper.enhanced.design.HyperHeroWatermarkIcon
 import com.hyper.enhanced.design.HyperStatusBadge
@@ -779,7 +779,7 @@ internal fun HomeAppsTab(
                         if (filteredSystemFeatures.isNotEmpty()) {
                             item(key = "search_sys_sorted_title") { HyperSmallTitle(text = "系统功能 · $sortedTitle") }
                             item(key = "search_sys_sorted_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -796,7 +796,7 @@ internal fun HomeAppsTab(
                         if (filteredPurifyApps.isNotEmpty()) {
                             item(key = "search_purify_title") { HyperSmallTitle(text = "应用净化") }
                             item(key = "search_purify_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -813,7 +813,7 @@ internal fun HomeAppsTab(
                         if (filteredMusicApps.isNotEmpty()) {
                             item(key = "search_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
                             item(key = "search_music_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -833,7 +833,7 @@ internal fun HomeAppsTab(
                                 HyperSmallTitle(text = group.title)
                             }
                             item(key = "search_sys_card_${group.name}") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -850,7 +850,7 @@ internal fun HomeAppsTab(
                         if (filteredPurifyApps.isNotEmpty()) {
                             item(key = "search_purify_title") { HyperSmallTitle(text = "应用净化") }
                             item(key = "search_purify_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -867,7 +867,7 @@ internal fun HomeAppsTab(
                         if (filteredMusicApps.isNotEmpty()) {
                             item(key = "search_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
                             item(key = "search_music_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -900,7 +900,7 @@ internal fun HomeAppsTab(
                             HyperSmallTitle(text = sortedTitle)
                         }
                         item(key = "sys_sorted_card") {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -919,7 +919,7 @@ internal fun HomeAppsTab(
                                 HyperSmallTitle(text = group.title)
                             }
                             item(key = "sys_card_${group.name}") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -954,7 +954,7 @@ internal fun HomeAppsTab(
                         if (filteredPurifyApps.isNotEmpty()) {
                             item(key = "third_purify_title") { HyperSmallTitle(text = "应用净化") }
                             item(key = "third_purify_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -971,7 +971,7 @@ internal fun HomeAppsTab(
                         if (filteredMusicApps.isNotEmpty()) {
                             item(key = "third_music_title") { HyperSmallTitle(text = "超级歌词音乐应用") }
                             item(key = "third_music_card") {
-                                HyperCeilerCard(
+                                HyperCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp)
@@ -1106,7 +1106,7 @@ private fun HomeEmptyFilterCard(
     onReset: () -> Unit,
     resetLabel: String = "重置筛选"
 ) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),

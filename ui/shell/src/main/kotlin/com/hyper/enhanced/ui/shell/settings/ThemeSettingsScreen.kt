@@ -43,7 +43,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.design.DesignThemeConfig
 import com.hyper.enhanced.design.HYPER_MONET_KEY_COLOR_LABELS
 import com.hyper.enhanced.design.HYPER_MONET_SPEC_2025_STYLES
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.monetPaletteStyleLabel
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -158,7 +158,7 @@ fun ThemeSettingsScreen(
             }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -236,7 +236,7 @@ fun ThemeSettingsScreen(
 
             item { SmallTitle(text = "界面", insideMargin = ThemeSmallTitleMargin) }
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -357,7 +357,7 @@ fun ThemeSettingsScreen(
 
             item { SmallTitle(text = "关于页动态图标", insideMargin = ThemeSmallTitleMargin) }
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -454,7 +454,7 @@ fun ThemeSettingsScreen(
 
             item { SmallTitle(text = "导航", insideMargin = ThemeSmallTitleMargin) }
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.SystemlessMountEntryView
 import com.hyper.enhanced.data.api.ZygiskStatusModel
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -97,7 +97,7 @@ internal fun SystemlessBackendScreen(
             item { HyperSmallTitle(text = "HE-systemless-API 健康总览") }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -195,7 +195,7 @@ internal fun SystemlessBackendScreen(
             item { HyperSmallTitle(text = "Systemless 挂载状态（mounts.d）") }
 
             item {
-                HyperCeilerCard(
+                HyperCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)

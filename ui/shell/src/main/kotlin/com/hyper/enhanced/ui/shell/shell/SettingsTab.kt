@@ -26,7 +26,7 @@ import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemlessBackendView
 import com.hyper.enhanced.data.api.ZygiskStatusModel
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.ui.shell.model.isDeveloperOptionsVisible
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -110,7 +110,7 @@ internal fun SettingsTab(
                 item { HyperSmallTitle(text = "主题") }
 
                 item {
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -137,7 +137,7 @@ internal fun SettingsTab(
                         }
                         if (activeMountCount > 0) add("${activeMountCount} 项挂载")
                     }.joinToString(" · ")
-                    HyperCeilerCard(
+                    HyperCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -158,7 +158,7 @@ internal fun SettingsTab(
                             if (prefs.showDebugFloatingButton) add("悬浮按钮已开")
                             if (prefs.hostVerboseLogEnabled) add("宿主详细日志")
                         }.joinToString(" · ")
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)

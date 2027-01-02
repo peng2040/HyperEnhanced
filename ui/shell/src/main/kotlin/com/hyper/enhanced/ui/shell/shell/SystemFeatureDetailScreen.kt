@@ -48,7 +48,7 @@ import com.hyper.enhanced.data.api.SUPPORTED_MEDIA_VOLUME_STEPS
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
 import com.hyper.enhanced.data.api.XiaoAiMcpUiState
 import com.hyper.enhanced.design.AppDetailHeroCard
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperHeroVisualState
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -398,7 +398,7 @@ internal fun SystemFeatureDetailScreen(
 
                     if (isPartial || isFailed) {
                         val logTag = remember(featureId) { hostLogTagForFeature(featureId) }
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 12.dp, end = 12.dp, top = 10.dp)
@@ -467,7 +467,7 @@ internal fun SystemFeatureDetailScreen(
                             } else {
                                 MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -689,7 +689,7 @@ internal fun SystemFeatureDetailScreen(
                                 env.hyosSpawnerPresent -> "/system_ext/bin/hyos_spawner 已就绪"
                                 else -> "未发现 hyos_spawner"
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp),
@@ -740,7 +740,7 @@ internal fun SystemFeatureDetailScreen(
                             }
                             val selectedIdx = stepValues.indexOf(effectiveSteps).coerceAtLeast(0)
                             val perPressDelta = 150 / effectiveSteps
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -779,7 +779,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "系统设置优化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -808,7 +808,7 @@ internal fun SystemFeatureDetailScreen(
                         val irEnabled = prefs.globalEnabled && ir.intentResolverMasterEnabled
                         item { HyperSmallTitle(text = "链接与默认行为增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -854,7 +854,7 @@ internal fun SystemFeatureDetailScreen(
                         item { HyperSmallTitle(text = "全注册 Scheme 管控") }
                         item {
                             val ruleCount = ir.configuredSchemeRuleCount()
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -889,7 +889,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "分享与打开方式目标屏蔽") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -924,7 +924,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "面板净化") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -978,7 +978,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "体验、样式与排序") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1027,7 +1027,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "调试与信息增强") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1072,7 +1072,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "作用域功能开关") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1127,7 +1127,7 @@ internal fun SystemFeatureDetailScreen(
                         val purifyEnabled = prefs.globalEnabled && prefs.systemPurifyMasterEnabled
                         item { HyperSmallTitle(text = "手机管家 · 网络助手") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1145,7 +1145,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "通讯录与拨号 · 小米营业厅") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1179,7 +1179,7 @@ internal fun SystemFeatureDetailScreen(
                             } else {
                                 "已手动补充 $includeCount 项 · 排除 $excludeCount 项"
                             }
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1222,7 +1222,7 @@ internal fun SystemFeatureDetailScreen(
                         val scheduleEnabled = prefs.globalEnabled && prefs.scheduleMasterEnabled
                         item { HyperSmallTitle(text = "日历 · 设置页注入与覆盖策略") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1272,7 +1272,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "超级小爱 · 课程表") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1299,7 +1299,7 @@ internal fun SystemFeatureDetailScreen(
                         }
                         item { HyperSmallTitle(text = "时钟 · 托管闹钟与倒计时") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1351,7 +1351,7 @@ internal fun SystemFeatureDetailScreen(
                     SystemFeatureIds.XIAOAI_MCP -> {
                         item { HyperSmallTitle(text = "本机 MCP 服务（超级小爱工具桥）") }
                         item {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
@@ -1404,7 +1404,7 @@ internal fun SystemFeatureDetailScreen(
 
                     else -> {
                         item(key = "unknown_feature_card") {
-                            HyperCeilerCard(
+                            HyperCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp),
@@ -1425,7 +1425,7 @@ internal fun SystemFeatureDetailScreen(
                         HyperSmallTitle(text = "在查找其他设置吗？")
                     }
                     item(key = "related_features_card") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -1570,7 +1570,7 @@ internal fun SystemFeatureDetailScreen(
 
 @Composable
 private fun FeatureConflictWarningCard(title: String, body: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1594,7 +1594,7 @@ private fun FeatureConflictWarningCard(title: String, body: String) {
 
 @Composable
 private fun FeatureNoteCard(text: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),

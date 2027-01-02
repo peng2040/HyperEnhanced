@@ -39,7 +39,7 @@ import com.hyper.enhanced.data.api.HostCatalogRegistry
 import com.hyper.enhanced.data.api.HostEnvironmentSnapshot
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
@@ -80,7 +80,7 @@ fun LazyListScope.systemUiIconsDetailItems(
 
     if (env?.standaloneHyperHelperInstalled == true) {
         item(key = "sysui_hyperhelper_conflict_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
@@ -122,7 +122,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         } else {
             "已保存 $customOrderCount 个槽位的自定义排列顺序"
         }
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -180,7 +180,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "网络", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_slots_network_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -211,7 +211,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "连接", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_slots_connect_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -254,7 +254,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "其他", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_slots_other_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -280,7 +280,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         if (overriddenCount > 0) {
             val haptics = rememberHyperHaptics()
             var showResetSlotsDialog by remember { mutableStateOf(false) }
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
@@ -333,7 +333,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "组合图标", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_compound_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -381,7 +381,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "状态栏左侧容器", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_left_container_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -447,7 +447,7 @@ fun LazyListScope.systemUiIconsDetailItems(
         SmallTitle(text = "说明", insideMargin = SysUiTitleMargin)
     }
     item(key = "sysui_icons_note_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
@@ -479,7 +479,7 @@ private fun InterconnectedDevicesCard(
         ).count { it > 0 }
     }
 
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

@@ -48,7 +48,7 @@ import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SuperLyricApiAppItem
 import com.hyper.enhanced.data.api.SuperLyricMusicAppSpec
 import com.hyper.enhanced.data.api.SuperLyricProbeSnapshot
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
@@ -84,7 +84,7 @@ fun LazyListScope.superLyricSystemDetailItems(
 
     if (env?.standaloneSuperLyricInstalled == true) {
         item(key = "superlyric_conflict_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
@@ -140,7 +140,7 @@ fun LazyListScope.superLyricSystemDetailItems(
     }
 
     item(key = "superlyric_note_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
@@ -171,7 +171,7 @@ fun LazyListScope.superLyricMusicAppDetailItems(
 ) {
     if (!systemServiceActive) {
         item(key = "superlyric_system_inactive_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
@@ -195,7 +195,7 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     }
     if (standaloneInstalled) {
         item(key = "superlyric_music_conflict_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
@@ -223,7 +223,7 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     }
 
     item(key = "superlyric_music_switch_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -243,7 +243,7 @@ fun LazyListScope.superLyricMusicAppDetailItems(
     }
 
     item(key = "superlyric_music_note_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
@@ -291,7 +291,7 @@ private fun SuperLyricCoreServiceCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -337,7 +337,7 @@ private fun SuperLyricUninstalledReferenceCard(
     var expanded by remember { mutableStateOf(false) }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
@@ -429,7 +429,7 @@ private fun SuperLyricUninstalledReferenceCard(
 
 @Composable
 private fun SuperLyricApiEcosystemCard(apps: List<SuperLyricApiAppItem>) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -509,7 +509,7 @@ private fun SuperLyricDeveloperLinkCard(
     onOpenDeveloperLogs: (String) -> Unit
 ) {
     val haptics = rememberHyperHaptics()
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

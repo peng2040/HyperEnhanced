@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hyper.enhanced.data.api.ModulePreferences
 import com.hyper.enhanced.data.api.SystemUiIconsPrefs
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
@@ -371,7 +371,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
     item(key = "mobile_master_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -405,7 +405,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
             SmallTitle(text = "原生移动网络图标细节", insideMargin = DetailTitleMargin)
         }
         item(key = "native_mobile_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -431,7 +431,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
         item(key = "stacked_style_card") {
             val singleIdx = STACKED_SVG_STYLES.indexOfFirst { it.first == icons.stackedSvgSingleStyle }.coerceAtLeast(0)
             val dualIdx = STACKED_SVG_STYLES.indexOfFirst { it.first == icons.stackedSvgStackedStyle }.coerceAtLeast(0)
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -577,7 +577,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
             SmallTitle(text = "大网络类型标", insideMargin = DetailTitleMargin)
         }
         item(key = "stacked_large_type_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -648,7 +648,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
             SmallTitle(text = "小网络类型角标", insideMargin = DetailTitleMargin)
         }
         item(key = "stacked_small_type_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -688,7 +688,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mobileTabContent(
             SmallTitle(text = "自定义信号槽位显隐", insideMargin = DetailTitleMargin)
         }
         item(key = "stacked_slot_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -739,7 +739,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
     onCommit: ((SystemUiIconsPrefs) -> SystemUiIconsPrefs) -> Unit
 ) {
     item(key = "wlan_master_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -773,7 +773,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
             SmallTitle(text = "原生 Wi-Fi 图标细节", insideMargin = DetailTitleMargin)
         }
         item(key = "native_wlan_card") {
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -820,7 +820,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.wlanTabContent(
         }
         item(key = "custom_wlan_card") {
             val styleIdx = CUSTOM_WIFI_SVG_STYLES.indexOfFirst { it.first == icons.customWifiSvgStyle }.coerceAtLeast(0)
-            HyperCeilerCard(
+            HyperCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -935,7 +935,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.netSpeedTabContent(
         SmallTitle(text = "实时网速样式与采样", insideMargin = DetailTitleMargin)
     }
     item(key = "net_speed_style_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -983,7 +983,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.netSpeedTabContent(
         SmallTitle(text = "字重调节", insideMargin = DetailTitleMargin)
     }
     item(key = "net_speed_font_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -1164,7 +1164,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.batteryTabContent(
         SmallTitle(text = "电池指示器样式", insideMargin = DetailTitleMargin)
     }
     item(key = "battery_style_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -1207,7 +1207,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.batteryTabContent(
         SmallTitle(text = "边距与字号调节", insideMargin = DetailTitleMargin)
     }
     item(key = "battery_size_card") {
-        HyperCeilerCard(
+        HyperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)

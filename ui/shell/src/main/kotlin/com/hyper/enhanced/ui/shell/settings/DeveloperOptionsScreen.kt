@@ -65,7 +65,7 @@ import com.hyper.enhanced.data.api.UnitHealthDetailView
 import com.hyper.enhanced.data.api.XiaoAiRouteTraceEntry
 import com.hyper.enhanced.data.api.ZygiskStatusModel
 import com.hyper.enhanced.data.api.ZygiskStatusView
-import com.hyper.enhanced.design.HyperCeilerCard
+import com.hyper.enhanced.design.HyperCard
 import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
@@ -372,7 +372,7 @@ internal fun DeveloperOptionsScreen(
                             else ->
                                 "默认关闭，开启时需选 30 分钟或 2 小时自动回落防刷屏"
                         }
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -448,7 +448,7 @@ internal fun DeveloperOptionsScreen(
                     }
 
                     item(key = "log_filters_card") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),
@@ -661,7 +661,7 @@ internal fun DeveloperOptionsScreen(
                         SmallTitle(text = "调试控件与入口", insideMargin = DevSmallTitleMargin)
                     }
                     item(key = "dev_controls_card") {
-                        HyperCeilerCard(
+                        HyperCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -1256,7 +1256,7 @@ private fun ActionCapsuleChip(
 
 @Composable
 private fun EmptyHintCard(text: String) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1280,7 +1280,7 @@ private fun LogEntryCardRow(
         if (entry.timestampMs > 0L) DEV_TIME_FORMAT.format(Instant.ofEpochMilli(entry.timestampMs)) else "--:--:--"
     }
     val (badgeBg, badgeFg) = levelColors(entry.level, isDark)
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1343,7 +1343,7 @@ private fun AuditEntryCardRow(
     } else {
         if (isDark) Color(0xFF1D3D27) to Color(0xFF4ADE80) else Color(0xFFE6F4EA) to Color(0xFF1E7E34)
     }
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1428,7 +1428,7 @@ private fun ZygiskAndScopeCard(
         )
     }
 
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1501,7 +1501,7 @@ private fun HostPerformanceMatrixCard(
     onRequestResetCircuit: (String) -> Unit
 ) {
     val (bg, fg) = devHealthColors(row.state, isDark)
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
@@ -1657,7 +1657,7 @@ private fun ConfigPreviewAndSyncCard(
     onCopyConfig: () -> Unit,
     onForceResync: () -> Unit
 ) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
@@ -1762,7 +1762,7 @@ private fun CollapsibleTroubleshootCard(
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    HyperCeilerCard(
+    HyperCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
