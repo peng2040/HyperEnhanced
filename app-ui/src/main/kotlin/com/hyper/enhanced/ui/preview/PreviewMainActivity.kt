@@ -364,10 +364,6 @@ class PreviewMainActivity : ComponentActivity() {
                             diagnostics = diagnostics,
                             debugController = store,
                             onDismiss = { showDebugDrawer = false },
-                            onCopyRedactedReport = { report ->
-                                copyToClipboard(report)
-                                showFeedback("已复制脱敏诊断报告")
-                            },
                             onOpenBridgeSheet = { target ->
                                 mockImportReport = null
                                 mockSheetStatus = null
@@ -377,10 +373,6 @@ class PreviewMainActivity : ComponentActivity() {
                             onToggleFloatingTrigger = { visible ->
                                 previewFloatingVisible = visible
                                 store.save(prefs.copy(showDebugFloatingButton = visible), prefs)
-                            },
-                            onResetUnitCircuitBreaker = { unitId ->
-                                store.resetUnitCircuitBreaker(unitId)
-                                showFeedback("已重置单元「$unitId」熔断状态")
                             }
                         )
                     }
