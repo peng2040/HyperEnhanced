@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.PI
 
@@ -126,6 +127,8 @@ fun rememberHyperHaptics(): HyperHaptics {
 fun Modifier.springPressClickable(
     enabled: Boolean = true,
     scaleDown: Float = 0.975f,
+    onClickLabel: String? = null,
+    role: Role? = null,
     onHaptic: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -145,6 +148,8 @@ fun Modifier.springPressClickable(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
             onClick = {
                 onHaptic?.invoke()
                 onClick()

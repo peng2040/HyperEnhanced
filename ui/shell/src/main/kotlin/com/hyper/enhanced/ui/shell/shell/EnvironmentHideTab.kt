@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.shell
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -454,7 +453,7 @@ internal fun EnvironmentHideTab(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .heightIn(min = 56.dp)
-                                                    .clickable {
+                                                    .springPressClickable(scaleDown = 0.985f) {
                                                         haptics.tap()
                                                         onOpenTemplateEditor(name)
                                                     }
@@ -933,7 +932,7 @@ internal fun EnvironmentHideTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) {
+                            .springPressClickable(scaleDown = 0.985f, role = Role.Button) {
                                 haptics.tap()
                                 showBackupDialog = false
                                 pendingRestoreBackup = bak
@@ -1015,7 +1014,7 @@ internal fun EnvironmentHideTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 50.dp)
-                            .clickable(role = Role.Button) {
+                            .springPressClickable(scaleDown = 0.985f, role = Role.Button) {
                                 haptics.tap()
                                 showPifCandidatesDialog = false
                                 pendingCandidate = cand
@@ -1105,7 +1104,7 @@ internal fun EnvironmentHideTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) {
+                            .springPressClickable(scaleDown = 0.985f, role = Role.Button) {
                                 haptics.tap()
                                 showPifBackupDialog = false
                                 pendingRestorePifBackup = bak

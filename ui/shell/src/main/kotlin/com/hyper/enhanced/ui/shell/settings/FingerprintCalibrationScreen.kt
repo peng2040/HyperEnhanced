@@ -1,7 +1,6 @@
 package com.hyper.enhanced.ui.shell.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +48,7 @@ import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.HyperTopBarRefreshButton
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.shell.HyperSmallTitle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -414,7 +414,7 @@ internal fun FingerprintCalibrationScreen(
                                         MiuixTheme.colorScheme.surfaceVariant
                                     }
                                 )
-                                .clickable {
+                                .springPressClickable(scaleDown = 0.94f) {
                                     haptics.tick()
                                     newProfileNameState.setTextAndPlaceCursorAtEnd(suggestion)
                                 }

@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +57,7 @@ import com.hyper.enhanced.design.HyperDialogRisk
 import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.HyperVerticalActionDialog
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
 import com.hyper.enhanced.ui.shell.R
 import com.hyper.enhanced.ui.shell.settings.TopBarSaveIconButton
@@ -342,13 +342,12 @@ fun SystemUiIconPositionScreen(
                                         modifier = Modifier
                                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .clickable(enabled = index > 0) {
+                                            .springPressClickable(enabled = index > 0, scaleDown = 0.90f, role = Role.Button) {
                                                 haptics.tick()
                                                 val moved = localSlots.removeAt(index)
                                                 localSlots.add(index - 1, moved)
                                             }
                                             .semantics(mergeDescendants = true) {
-                                                role = Role.Button
                                                 contentDescription = "上移 ${item.label}"
                                             },
                                         contentAlignment = Alignment.Center
@@ -372,13 +371,12 @@ fun SystemUiIconPositionScreen(
                                         modifier = Modifier
                                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .clickable(enabled = index < localSlots.lastIndex) {
+                                            .springPressClickable(enabled = index < localSlots.lastIndex, scaleDown = 0.90f, role = Role.Button) {
                                                 haptics.tick()
                                                 val moved = localSlots.removeAt(index)
                                                 localSlots.add(index + 1, moved)
                                             }
                                             .semantics(mergeDescendants = true) {
-                                                role = Role.Button
                                                 contentDescription = "下移 ${item.label}"
                                             },
                                         contentAlignment = Alignment.Center

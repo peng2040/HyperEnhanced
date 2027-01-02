@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1156,7 +1155,7 @@ private fun LogEntryCardRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick),
+                .springPressClickable(scaleDown = 0.985f, onClick = onClick),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
@@ -1220,7 +1219,7 @@ private fun AuditEntryCardRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick),
+                .springPressClickable(scaleDown = 0.985f, onClick = onClick),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
@@ -1529,7 +1528,7 @@ private fun ConfigPreviewAndSyncCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggleExpand)
+                    .springPressClickable(scaleDown = 0.985f, onClick = onToggleExpand)
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1635,7 +1634,7 @@ private fun CollapsibleTroubleshootCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggle)
+                    .springPressClickable(scaleDown = 0.985f, onClick = onToggle)
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween

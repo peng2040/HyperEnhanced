@@ -2,7 +2,6 @@ package com.hyper.enhanced.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hyper.enhanced.design.motion.springPressClickable
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class HyperCardSurfaceStyle {
@@ -86,7 +86,7 @@ fun HyperCard(
         .background(bgColor, shape)
         .border(width = borderWidth, color = borderColor, shape = shape)
     val interactiveModifier = if (onClick != null) {
-        baseModifier.clickable(role = clickRole, onClick = onClick)
+        baseModifier.springPressClickable(scaleDown = 0.985f, role = clickRole, onClick = onClick)
     } else {
         baseModifier
     }

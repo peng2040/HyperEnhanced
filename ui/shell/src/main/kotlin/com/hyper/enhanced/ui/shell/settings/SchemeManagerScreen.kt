@@ -3,7 +3,6 @@ package com.hyper.enhanced.ui.shell.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +55,7 @@ import com.hyper.enhanced.design.HyperStatusBadge
 import com.hyper.enhanced.design.HyperTopBarBackButton
 import com.hyper.enhanced.design.HyperTopBarIconButton
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.design.rememberHyperSemanticColors
 import com.hyper.enhanced.ui.shell.shell.rememberShellAppIconBitmap
 import kotlinx.coroutines.delay
@@ -555,7 +555,7 @@ private fun SchemeRuleEditorDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(bgColor)
-                        .clickable {
+                        .springPressClickable(scaleDown = 0.97f) {
                             selectedAction = action
                             if (action == SchemeRuleAction.PIN_TARGET && pinnedPkg.isBlank()) {
                                 pinnedPkg = distinctTargets.firstOrNull()?.packageName.orEmpty()
@@ -589,7 +589,7 @@ private fun SchemeRuleEditorDialog(
                                 if (active) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
                                 else Color.Transparent
                             )
-                            .clickable { pinnedPkg = target.packageName }
+                            .springPressClickable(scaleDown = 0.97f) { pinnedPkg = target.packageName }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -638,7 +638,7 @@ private fun SchemeRuleEditorDialog(
                     color = MiuixTheme.colorScheme.primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { showManualInputs = !showManualInputs }
+                        .springPressClickable(scaleDown = 0.94f) { showManualInputs = !showManualInputs }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
                 if (showManualInputs) {
@@ -728,7 +728,7 @@ private fun CallerSelectionSummaryRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onOpenPicker)
+            .springPressClickable(scaleDown = 0.97f, onClick = onOpenPicker)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -876,7 +876,7 @@ private fun CallerAppPickerDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
+                                    .springPressClickable(scaleDown = 0.985f) {
                                         haptics.tick()
                                         draftSelected = if (checked) {
                                             draftSelected - app.packageName

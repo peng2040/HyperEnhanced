@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +45,7 @@ import com.hyper.enhanced.design.HyperSwitchPreference
 import com.hyper.enhanced.design.hyperDestructiveTextButtonColors
 import com.hyper.enhanced.design.hyperWarningTonalTextButtonColors
 import com.hyper.enhanced.design.motion.rememberHyperHaptics
+import com.hyper.enhanced.design.motion.springPressClickable
 import com.hyper.enhanced.ui.shell.R
 import com.hyper.enhanced.ui.shell.sections.sysui.SystemUiLivePreviewCard
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -479,7 +479,7 @@ private fun InterconnectedDevicesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable {
+                    .springPressClickable(scaleDown = 0.985f) {
                         haptics.tap()
                         expanded = !expanded
                     }
