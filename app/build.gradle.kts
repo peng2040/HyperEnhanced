@@ -37,7 +37,7 @@ android {
         applicationId = "com.hyper.enhanced"
         minSdk = 35
         targetSdk = 37
-        versionCode = 5
+        versionCode = 6
         versionName = "1.1.4"
         ndk {
             abiFilters += "arm64-v8a"
